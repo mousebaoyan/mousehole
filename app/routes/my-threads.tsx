@@ -1,6 +1,6 @@
 import { pageTitle } from "~/share-meta";
 import { data, redirect } from "react-router";
-import { apiContext } from "../api.server.ts";
+import { apiContext, apiError } from "../api.server.ts";
 import { ThreadPages } from "~/components/thread-feed";
 import { unixNow } from "~/time";
 import type { Route } from "./+types/my-threads.ts";
@@ -32,7 +32,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
   const cursor = new URL(request.url).searchParams.get("cursor") ?? undefined;
   const res = await context.get(apiContext).threads.$get({ query: { view: list.view, cursor } });
   if (res.status === 401) return redirect("/login");
-  if (!res.ok) throw data((await res.json()).error.message, { status: res.status });
+  if (!res.ok) throw await apiError(res);
   const page = await res.json();
   return { list, threads: page.items, next_cursor: page.next_cursor, now: unixNow() };
 }

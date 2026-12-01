@@ -1,7 +1,7 @@
 import { Form, Link, useNavigation } from "react-router";
 import { Check, ChevronRight, EyeOff, Flag } from "~/components/icons";
 import { pageTitle } from "~/share-meta";
-import { apiContext } from "../../api.server.ts";
+import { apiContext, failure } from "../../api.server.ts";
 import { readForm, Result, Time } from "~/components/form-parts";
 import { Button } from "~/components/ui/button";
 import { UserAvatar } from "~/components/user-avatar";
@@ -29,11 +29,11 @@ export async function action({ request, context }: Route.ActionArgs) {
       field("floor") === "1"
         ? await api.threads[":id"].$patch({ param: { id: field("thread_id") }, json })
         : await api.posts[":id"].$patch({ param: post, json });
-    if (!res.ok) return { ok: false, message: (await res.json()).error.message };
+    if (!res.ok) return failure(res);
   }
   const res = await api.admin["archive-flags"][":id"].$delete({ param: post });
   if (res.ok) return { ok: true, message: field("intent") === "hide" ? "已隐藏" : "已处理" };
-  return { ok: false, message: (await res.json()).error.message };
+  return failure(res);
 }
 
 // Floors collected from the group chats that members flagged as wrongly collected, the most

@@ -15,9 +15,9 @@ import {
   UserPlus,
 } from "~/components/icons";
 import { pageTitle } from "~/share-meta";
-import { data, Form, Link, redirect, useNavigation, useSubmit } from "react-router";
+import { Form, Link, redirect, useNavigation, useSubmit } from "react-router";
 import { cn } from "~/cn";
-import { apiContext } from "../api.server.ts";
+import { apiContext, apiError } from "../api.server.ts";
 import { type Loaded, Pages } from "~/components/pages";
 import { Button } from "~/components/ui/button";
 import { UserAvatar } from "~/components/user-avatar";
@@ -39,7 +39,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     query: { unread_only: unread ? "true" : "false", cursor: search.get("cursor") ?? undefined },
   });
   if (res.status === 401) return redirect("/login");
-  if (!res.ok) throw data((await res.json()).error.message, { status: res.status });
+  if (!res.ok) throw await apiError(res);
   const page = await res.json();
   return { unread, items: page.items, next_cursor: page.next_cursor, now: unixNow() };
 }

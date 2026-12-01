@@ -1,6 +1,6 @@
 import { pageTitle } from "~/share-meta";
 import { Form, useNavigation } from "react-router";
-import { apiContext } from "../../api.server.ts";
+import { apiContext, failure } from "../../api.server.ts";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import type { Route } from "./+types/groups.ts";
@@ -33,7 +33,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       intent === "link" ? "已关联，等待 bot 推送成员名单" : "已修改，相关成员的身份已重算";
     return { ok: true, message };
   }
-  return { ok: false, message: (await res.json()).error.message };
+  return failure(res);
 }
 
 export default function Groups({ loaderData: { groups }, actionData }: Route.ComponentProps) {

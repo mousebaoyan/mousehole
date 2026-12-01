@@ -1,6 +1,6 @@
 import { data, Link, redirect } from "react-router";
 import { Lock } from "~/components/icons";
-import { apiContext } from "../api.server.ts";
+import { apiContext, apiError } from "../api.server.ts";
 import { feedTitle, readCounts, readFilter, ThreadFeed } from "~/components/thread-feed";
 import { buttonVariants } from "~/components/ui/button";
 import { useMe } from "~/forum";
@@ -31,7 +31,7 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
   if (res.status === 403) {
     return { board: await boardRes.json(), locked: (await res.json()).error.message };
   }
-  if (!res.ok) throw data((await res.json()).error.message, { status: res.status });
+  if (!res.ok) throw await apiError(res);
   const page = await res.json();
   return {
     board: await boardRes.json(),

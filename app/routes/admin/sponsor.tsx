@@ -1,4 +1,4 @@
-import { data, Form, Link, useNavigation, useSubmit } from "react-router";
+import { Form, Link, useNavigation, useSubmit } from "react-router";
 import { cn } from "~/cn";
 import { Badge, choice, Field, readForm, Result, Section, Time } from "~/components/form-parts";
 import { Check, Trash2 } from "~/components/icons";
@@ -11,7 +11,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { UserAvatar } from "~/components/user-avatar";
 import { pageTitle } from "~/share-meta";
 import { fromWallClock, unixNow, wallClock } from "~/time";
-import { apiContext } from "../../api.server.ts";
+import { apiContext, apiError } from "../../api.server.ts";
 import type { Route } from "./+types/sponsor.ts";
 import {
   codeImagePath,
@@ -41,7 +41,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     api.sponsorships.$get({ query: { status, cursor: search.get("cursor") ?? undefined } }),
     api.settings.$get(),
   ]);
-  if (!list.ok) throw data((await list.json()).error.message, { status: list.status });
+  if (!list.ok) throw await apiError(list);
   return {
     status,
     list: await list.json(),

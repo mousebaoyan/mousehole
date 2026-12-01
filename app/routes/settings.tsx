@@ -2,7 +2,7 @@ import { AppWindow, Copy, Download, KeyRound, LogOut, Monitor } from "~/componen
 import { pageTitle } from "~/share-meta";
 import { useEffect, useRef, useState } from "react";
 import { redirect, useFetcher, useRevalidator } from "react-router";
-import { apiContext } from "../api.server.ts";
+import { apiContext, failure } from "../api.server.ts";
 import { browserApi } from "~/browser-api";
 import { Check, Field, readForm, Section, Time } from "~/components/form-parts";
 import { SettingsForm } from "~/components/settings-form";
@@ -85,7 +85,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       json: { name: field("name"), scopes: field("act") === "on" ? ["read", "act"] : ["read"] },
     });
     if (res.ok) return { ok: true, message: "已生成", ...(await res.json()) };
-    return { ok: false, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (field("intent") === "revoke-token") {
     await api.me.tokens[":id"].$delete({ param: { id: field("id") } });
@@ -94,7 +94,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   if (field("intent") === "qq-avatar") {
     const res = await api.me.avatar.$delete();
     if (res.ok) return { ok: true, message: "头像已改回 QQ 头像" };
-    return { ok: false, message: (await res.json()).error.message };
+    return failure(res);
   }
   const on = (name: string) => field(name) === "on";
   // Only the switches changed here are sent: the rest keep following the owner's defaults.
@@ -145,7 +145,7 @@ export async function action({ request, context }: Route.ActionArgs) {
     },
   });
   if (res.ok) return { ok: true, message: "已保存" };
-  return { ok: false, message: (await res.json()).error.message };
+  return failure(res);
 }
 
 // When a status clears by itself: the time it had, or one counted from now.

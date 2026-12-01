@@ -2,7 +2,7 @@ import { Check, Eye, EyeOff } from "~/components/icons";
 import { pageTitle } from "~/share-meta";
 import { Form, Link, useNavigation } from "react-router";
 import { cn } from "~/cn";
-import { apiContext } from "../../api.server.ts";
+import { apiContext, failure } from "../../api.server.ts";
 import { readForm, Result, Time } from "~/components/form-parts";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -42,7 +42,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       ? await api.threads[":id"].$patch({ param: { id: field("thread_id") }, json })
       : await api.posts[":id"].$patch({ param: { id: field("id") }, json });
   if (res.ok) return { ok: true, message: json.status === "visible" ? "已公开" : "已隐藏" };
-  return { ok: false, message: (await res.json()).error.message };
+  return failure(res);
 }
 
 // What waits for review in boards reviewed before publishing, and what moderators have hidden.

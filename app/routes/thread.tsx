@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { data, redirect, useFetcher, useNavigate } from "react-router";
 import { ArrowDown, Reply } from "~/components/icons";
-import { apiContext } from "../api.server.ts";
+import { apiContext, apiError, failure } from "../api.server.ts";
 import type { PostItem, UserBrief } from "~/api-types";
 import { useComposer } from "~/components/composer";
 import { CopyLinkButton } from "~/components/copy-link-button";
@@ -56,7 +56,7 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
   ]);
   // Its author keeps it from guests, or its board wants a higher level (design §8.10).
   if (threadRes.status === 401 || threadRes.status === 403) {
-    throw data((await threadRes.json()).error.message, { status: threadRes.status });
+    throw await apiError(threadRes);
   }
   // Merged into another (design §8.20): on to where the floor asked for is now.
   if (afterRes.status === 404) {
@@ -123,7 +123,7 @@ export async function action({ params, request, context }: Route.ActionArgs) {
       },
     });
     if (res.ok) return { ok: true as const, floor };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "suggest") {
     const res = await api.threads[":id"].suggestions.$post({
@@ -137,7 +137,7 @@ export async function action({ params, request, context }: Route.ActionArgs) {
     });
     if (res.ok)
       return { ok: true as const, floor, message: "修改建议已提交，楼主或版主同意后生效" };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "summary") {
     const res = await api.threads[":id"].summary.$patch({
@@ -145,7 +145,7 @@ export async function action({ params, request, context }: Route.ActionArgs) {
       json: { disabled: text("disabled") === "true" },
     });
     if (res.ok) return { ok: true as const, floor };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "decide-suggestion") {
     const res = await api.suggestions[":id"].$patch({
@@ -153,7 +153,7 @@ export async function action({ params, request, context }: Route.ActionArgs) {
       json: { status: text("decision") === "accepted" ? "accepted" : "rejected" },
     });
     if (res.ok) return { ok: true as const, floor };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "react") {
     const emoji = REACTIONS.find((r) => r.key === text("emoji"))?.key;
@@ -161,7 +161,7 @@ export async function action({ params, request, context }: Route.ActionArgs) {
       ? await api.posts[":id"].reaction.$put({ param: post, json: { emoji } })
       : await api.posts[":id"].reaction.$delete({ param: post });
     if (res.ok) return { ok: true as const, saved: emoji ?? null };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "boost") {
     const body = text("body");
@@ -169,19 +169,19 @@ export async function action({ params, request, context }: Route.ActionArgs) {
       ? await api.posts[":id"].boost.$put({ param: post, json: { body } })
       : await api.posts[":id"].boost.$delete({ param: post });
     if (res.ok) return { ok: true as const, saved: body || null };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "remove-boost") {
     const res = await api.boosts[":id"].$delete({ param: { id: text("boost_id") }, json: {} });
     if (res.ok) return { ok: true as const };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "archive-flag") {
     const flagged = text("flagged") === "true";
     const flag = api.posts[":id"]["archive-flag"];
     const res = flagged ? await flag.$put({ param: post }) : await flag.$delete({ param: post });
     if (res.ok) return { ok: true as const, saved: flagged };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "bookmark") {
     const bookmarked = text("bookmarked") === "true";
@@ -189,14 +189,14 @@ export async function action({ params, request, context }: Route.ActionArgs) {
       ? await api.threads[":id"].bookmark.$put({ param: thread })
       : await api.threads[":id"].bookmark.$delete({ param: thread });
     if (res.ok) return { ok: true as const, saved: bookmarked };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "notify") {
     const level = NOTIFY_LEVELS.find((l) => l.level === text("level"))?.level;
     if (!level) throw data("关注级别无效", { status: 400 });
     const res = await api.threads[":id"].subscription.$put({ param: thread, json: { level } });
     if (res.ok) return { ok: true as const, saved: level };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "report") {
     const note = text("note").trim();
@@ -205,7 +205,7 @@ export async function action({ params, request, context }: Route.ActionArgs) {
       ? await api.boosts[":id"].report.$post({ param: { id: text("boost_id") }, json })
       : await api.posts[":id"].report.$post({ param: post, json });
     if (res.ok) return { ok: true as const, message: "举报已提交，版主会尽快处理" };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "accept" || text("intent") === "unaccept") {
     const answer = api.threads[":id"].answers[":post"];
@@ -213,7 +213,7 @@ export async function action({ params, request, context }: Route.ActionArgs) {
     const res =
       text("intent") === "accept" ? await answer.$put({ param }) : await answer.$delete({ param });
     if (res.ok) return { ok: true as const, floor };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "vote" || text("intent") === "close-poll") {
     const res =
@@ -224,7 +224,7 @@ export async function action({ params, request, context }: Route.ActionArgs) {
           })
         : await api.threads[":id"].poll.close.$post({ param: thread });
     if (res.ok) return { ok: true as const, poll: await res.json() };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "enter-lottery" || text("intent") === "leave-lottery") {
     const res =
@@ -232,17 +232,17 @@ export async function action({ params, request, context }: Route.ActionArgs) {
         ? await api.threads[":id"].lottery.entry.$put({ param: thread })
         : await api.threads[":id"].lottery.entry.$delete({ param: thread });
     if (res.ok) return { ok: true as const, lottery: await res.json() };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "cancel-lottery") {
     const res = await api.threads[":id"].lottery.cancel.$post({ param: thread });
     if (res.ok) return { ok: true as const, lottery: await res.json() };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (text("intent") === "delete-thread") {
     const res = await api.threads[":id"].$delete({ param: thread });
     if (res.ok) return redirect(`/b/${text("board")}`);
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   const res =
     text("intent") === "delete-post"
@@ -255,7 +255,7 @@ export async function action({ params, request, context }: Route.ActionArgs) {
               : { content: { markdown: text("markdown") } },
         });
   if (res.ok) return { ok: true as const, floor };
-  return { ok: false as const, message: (await res.json()).error.message };
+  return failure(res);
 }
 
 export default function Thread({ loaderData }: Route.ComponentProps) {

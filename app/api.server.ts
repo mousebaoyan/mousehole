@@ -1,5 +1,5 @@
 import { hc } from "hono/client";
-import { createContext } from "react-router";
+import { createContext, data } from "react-router";
 import { app, type ApiType } from "../server/app.ts";
 import { asVisitor, type Visitor } from "../server/modules/auth/routes.ts";
 
@@ -26,4 +26,16 @@ export function cookiesFrom(res: Response) {
   const headers = new Headers();
   for (const cookie of res.headers.getSetCookie()) headers.append("set-cookie", cookie);
   return headers;
+}
+
+type Failed = { ok: false; status: number; json(): Promise<{ error: { message: string } }> };
+
+// A failed call for the page's error boundary: the API's message, with its status.
+export async function apiError(res: Failed) {
+  return data((await res.json()).error.message, { status: res.status });
+}
+
+// A failed call as an action answers its form.
+export async function failure(res: Failed) {
+  return { ok: false as const, message: (await res.json()).error.message };
 }

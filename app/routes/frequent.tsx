@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
-import { data, Link } from "react-router";
+import { Link } from "react-router";
 import { cn } from "~/cn";
 import { Sparkle, Users } from "~/components/icons";
 import { Pages, type Loaded } from "~/components/pages";
 import { ThreadList, ThreadRow } from "~/components/thread-list";
 import { shareMeta } from "~/share-meta";
 import { unixNow } from "~/time";
-import { apiContext } from "../api.server.ts";
+import { apiContext, apiError } from "../api.server.ts";
 import type { Route } from "./+types/frequent.ts";
 
 export function meta({ loaderData }: Route.MetaArgs) {
@@ -20,7 +20,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const res = await context.get(apiContext).threads.frequent.$get({
     query: { tag: tag ?? undefined, cursor: params.get("cursor") ?? undefined },
   });
-  if (!res.ok) throw data((await res.json()).error.message, { status: res.status });
+  if (!res.ok) throw await apiError(res);
   const page = await res.json();
   return { tag, ...page, now: unixNow() };
 }

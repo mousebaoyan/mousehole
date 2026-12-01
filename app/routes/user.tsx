@@ -13,7 +13,7 @@ import { pageTitle } from "~/share-meta";
 import { useEffect, useRef, useState } from "react";
 import { data, Link } from "react-router";
 import { cn } from "~/cn";
-import { apiContext } from "../api.server.ts";
+import { apiContext, failure } from "../api.server.ts";
 import { Pages } from "~/components/pages";
 import { BadgeChip, TIER_STYLES } from "~/components/badge-chip";
 import { Backdrop } from "~/components/backdrop";
@@ -160,7 +160,7 @@ export async function action({ params, request, context }: Route.ActionArgs) {
       json: { reason: typeof reason === "string" ? reason : "" },
     });
     if (res.ok) return { ok: true as const, saved: true };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   if (intent === "restrict" || intent === "lift") {
     const days = Number(form.get("days"));
@@ -177,7 +177,7 @@ export async function action({ params, request, context }: Route.ActionArgs) {
             },
           });
     if (res.ok) return { ok: true as const, saved: true };
-    return { ok: false as const, message: (await res.json()).error.message };
+    return failure(res);
   }
   const follow = intent === "follow";
   const on = form.get(follow ? "followed" : "endorsed") === "true";
@@ -185,7 +185,7 @@ export async function action({ params, request, context }: Route.ActionArgs) {
     ? await (on ? api.follow.$put({ param }) : api.follow.$delete({ param }))
     : await (on ? api.endorsement.$put({ param }) : api.endorsement.$delete({ param }));
   if (res.ok) return { ok: true as const, saved: on };
-  return { ok: false as const, message: (await res.json()).error.message };
+  return failure(res);
 }
 
 // "3.5 小时", "40 分钟".

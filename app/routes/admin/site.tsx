@@ -1,5 +1,5 @@
 import { pageTitle } from "~/share-meta";
-import { apiContext } from "../../api.server.ts";
+import { apiContext, failure } from "../../api.server.ts";
 import { Input } from "~/components/ui/input";
 import type { Route } from "./+types/site.ts";
 import { Check, Field, readForm, Section } from "~/components/form-parts";
@@ -37,7 +37,7 @@ export async function action({ request, context }: Route.ActionArgs) {
     },
   });
   if (res.ok) return { ok: true, message: "已保存，立即生效" };
-  return { ok: false, message: (await res.json()).error.message };
+  return failure(res);
 }
 
 export default function Site({
