@@ -1,17 +1,9 @@
-import { sql, type RawBuilder, type Transaction } from "kysely";
-import type { DB } from "../../../db/types.ts";
+import { type RawBuilder, sql } from "kysely";
 import { db } from "../../platform/db.ts";
 import { deviceSummary } from "../auth/device.ts";
+import { daysAgo, GUEST, PEOPLE, type Sent, startOf, TODAY } from "./recording.ts";
 
-// The admin's stats (design §10.1). Days are Beijing days; bots and the owner aren't people here.
-
-const TODAY = sql<Date>`(now() AT TIME ZONE 'Asia/Shanghai')::date`;
-const PEOPLE = sql<boolean>`users.role NOT IN ('bot', 'owner')`;
-
-// Active days and members' visits are kept this long, enough for a year's monthly actives;
-// guests' visits for a season.
-const KEEP_DAYS = 400;
-const GUEST_DAYS = 90;
+// The admin's stats (design §10.1), summed up over a range of days.
 
 export const RANGES = [7, 30, 90, 365] as const;
 export type Range = (typeof RANGES)[number];
@@ -22,175 +14,6 @@ type Login = "code" | "link" | "email";
 // Where coins come from and what they go on (design §8.17), as the ledger's reasons.
 type Earning = "check_in" | "liked" | "accepted" | "bounty";
 type Spending = "question" | "look";
-
-// Where someone was active that day: on the site, or in the groups (speaking there, content
-// archived from there, or acting through the bot). A day already marked for the place isn't
-// written again.
-export async function recordActive(
-  trx: Transaction<DB>,
-  userIds: number[],
-  day: RawBuilder<Date>,
-  where: "site" | "qq",
-) {
-  await sql`INSERT INTO active_days AS a (user_id, day, ${sql.ref(where)})
-    SELECT unnest(${userIds}::integer[]), ${day}, true
-    ON CONFLICT (user_id, day) DO UPDATE SET ${sql.ref(where)} = true
-    WHERE NOT ${sql.ref(`a.${where}`)}`.execute(trx);
-}
-
-// ---- Visits and bytes sent: counted in memory and written once a minute, to the day it is then.
-
-export type Sent = "page" | "api" | "image" | "asset";
-
-let sent = { page: 0, api: 0, image: 0, asset: 0 };
-
-type Visit = {
-  ip: string;
-  user_agent: string;
-  user_id: number | null;
-  views: number;
-  referrer: string | null;
-  landing: string;
-};
-
-let visits = new Map<string, Visit>();
-
-export function recordSent(kind: Sent, bytes: number) {
-  sent[kind] += bytes;
-}
-
-// A page opened. `referrer` is the host of another site it was opened from, `landing` its path;
-// the day keeps the first of each.
-export function recordVisit(visit: Omit<Visit, "views">) {
-  const userAgent = visit.user_agent.slice(0, 500);
-  const key = `${visit.ip} ${visit.user_id ?? ""} ${userAgent}`;
-  const known = visits.get(key);
-  if (known) {
-    known.views++;
-    known.referrer ??= visit.referrer;
-  } else {
-    visits.set(key, { ...visit, user_agent: userAgent, views: 1 });
-  }
-}
-
-export async function flushVisits() {
-  const opened = [...visits.values()];
-  const bytes = sent;
-  visits = new Map();
-  sent = { page: 0, api: 0, image: 0, asset: 0 };
-  if (opened.length > 0) {
-    await sql`
-      INSERT INTO visits AS v (day, ip, user_agent, user_id, views, referrer, landing)
-      SELECT ${TODAY}, * FROM unnest(
-        ${opened.map((o) => o.ip)}::inet[],
-        ${opened.map((o) => o.user_agent)}::text[],
-        ${opened.map((o) => o.user_id)}::integer[],
-        ${opened.map((o) => o.views)}::integer[],
-        ${opened.map((o) => o.referrer)}::text[],
-        ${opened.map((o) => o.landing)}::text[])
-      ON CONFLICT (day, ip, user_agent, user_id) DO UPDATE
-      SET views = v.views + excluded.views, referrer = coalesce(v.referrer, excluded.referrer)
-    `.execute(db);
-  }
-  await sql`
-    INSERT INTO daily_stats AS s (day, page_bytes, api_bytes, image_bytes, asset_bytes)
-    VALUES (${TODAY}, ${bytes.page}, ${bytes.api}, ${bytes.image}, ${bytes.asset})
-    ON CONFLICT (day) DO UPDATE
-    SET page_bytes = coalesce(s.page_bytes, 0) + excluded.page_bytes,
-      api_bytes = coalesce(s.api_bytes, 0) + excluded.api_bytes,
-      image_bytes = coalesce(s.image_bytes, 0) + excluded.image_bytes,
-      asset_bytes = coalesce(s.asset_bytes, 0) + excluded.asset_bytes`.execute(db);
-}
-
-// ---- Someone's visits, for the owner to check who used an account (design §10.1).
-
-const VISITS_PAGE = 50;
-const OTHERS = 20;
-
-// Newest first; `next` is the offset of the following page.
-export async function listVisits(userId: number, offset: number) {
-  const rows = await db
-    .selectFrom("visits")
-    .select([sql<string>`day::text`.as("day"), "ip", "user_agent", "views"])
-    .where("user_id", "=", userId)
-    .orderBy("day", "desc")
-    .orderBy("views", "desc")
-    .offset(offset)
-    .limit(VISITS_PAGE)
-    .execute();
-  return {
-    items: rows.map((v) => ({ ...v, device: deviceSummary(v.user_agent) })),
-    next: rows.length === VISITS_PAGE ? offset + VISITS_PAGE : null,
-  };
-}
-
-// The other accounts seen at the addresses someone used, those sharing the most first.
-export async function othersAtAddresses(userId: number) {
-  const { rows } = await sql<{ user_id: number; ips: string[] }>`
-    SELECT v.user_id, array_agg(DISTINCT host(v.ip) ORDER BY host(v.ip)) AS ips
-    FROM visits v
-    WHERE v.ip IN (SELECT ip FROM visits WHERE user_id = ${userId}) AND v.user_id <> ${userId}
-    GROUP BY v.user_id
-    ORDER BY count(DISTINCT v.ip) DESC, max(v.day) DESC, v.user_id
-    LIMIT ${OTHERS}`.execute(db);
-  return rows;
-}
-
-// A guest is an address and browser nobody signed in from that day, which leaves out the pages
-// people opened before logging in.
-const GUEST = sql<boolean>`v.user_id IS NULL AND NOT EXISTS (
-  SELECT 1 FROM visits m
-  WHERE m.day = v.day AND m.ip = v.ip AND m.user_agent = v.user_agent AND m.user_id IS NOT NULL)`;
-
-// Hourly: the reading and visits of today and yesterday, as user_days and guests' visits are kept
-// only some weeks, and today's member counts.
-export async function summarizeDays() {
-  await sql`INSERT INTO daily_stats (day, read_seconds, posts_read)
-    SELECT d.day, sum(d.read_seconds), sum(d.posts_read)
-    FROM user_days d JOIN users ON users.id = d.user_id
-    WHERE d.day >= ${TODAY} - 1 AND ${PEOPLE}
-    GROUP BY d.day
-    ON CONFLICT (day) DO UPDATE
-    SET read_seconds = excluded.read_seconds, posts_read = excluded.posts_read`.execute(db);
-  await sql`INSERT INTO daily_stats (day, guests, guest_views, member_views)
-    SELECT v.day, count(*) FILTER (WHERE ${GUEST}),
-      coalesce(sum(v.views) FILTER (WHERE ${GUEST}), 0),
-      coalesce(sum(v.views) FILTER (WHERE v.user_id IS NOT NULL AND ${PEOPLE}), 0)
-    FROM visits v LEFT JOIN users ON users.id = v.user_id
-    WHERE v.day >= ${TODAY} - 1
-    GROUP BY v.day
-    ON CONFLICT (day) DO UPDATE
-    SET guests = excluded.guests, guest_views = excluded.guest_views,
-      member_views = excluded.member_views`.execute(db);
-  await sql`INSERT INTO daily_stats (day, members, activated)
-    SELECT ${TODAY}, count(*), count(*) FILTER (WHERE activated_at IS NOT NULL)
-    FROM users WHERE member_status = 'member' AND ${PEOPLE}
-    ON CONFLICT (day) DO UPDATE
-    SET members = excluded.members, activated = excluded.activated`.execute(db);
-}
-
-// The day this many days before today.
-function daysAgo(days: number) {
-  return sql<Date>`${TODAY} - ${days}::integer`;
-}
-
-// Beijing midnight at the start of the last `days` days, today included.
-function startOf(days: number) {
-  return sql<Date>`(${daysAgo(days - 1)})::timestamp AT TIME ZONE 'Asia/Shanghai'`;
-}
-
-export async function clearOldStats() {
-  await db.deleteFrom("active_days").where("day", "<=", daysAgo(KEEP_DAYS)).execute();
-  await db
-    .deleteFrom("visits")
-    .where((eb) =>
-      eb.or([
-        eb("day", "<=", daysAgo(KEEP_DAYS)),
-        eb.and([eb("user_id", "is", null), eb("day", "<=", daysAgo(GUEST_DAYS))]),
-      ]),
-    )
-    .execute();
-}
 
 // Day by day over the range and the one before it, oldest first.
 async function series(range: Range) {
@@ -457,7 +280,7 @@ function noContent(): Content {
 }
 
 // Shown and not deleted, in a thread that is too.
-const PUBLIC = sql<boolean>`p.status = 'visible' AND p.deleted_at IS NULL
+export const PUBLIC = sql<boolean>`p.status = 'visible' AND p.deleted_at IS NULL
   AND t.status = 'visible' AND t.deleted_at IS NULL`;
 
 // Each day of the range and the one before it that had any.
@@ -661,74 +484,4 @@ export async function getStats(range: Range) {
     searches,
     top,
   };
-}
-
-// ---- Active users: who did the most on the forum itself over the range (design §10.1). Nothing
-// archived from the groups or left through the bot counts, nor anything anonymous, which would
-// tell who wrote it; what others gave counts only on what they wrote here.
-
-export const USER_SORTS = ["posts", "days", "accepted", "likes", "votes", "boosts"] as const;
-export type UserSort = (typeof USER_SORTS)[number];
-const USERS_SHOWN = 30;
-
-// Written on the site under their name, and public as the content figures count it.
-const WRITTEN = sql<boolean>`p.via = 'web' AND NOT p.anonymous AND ${PUBLIC}`;
-
-// Those with any of the sorted figure, the most first; `posts` is threads and replies together.
-// `staff` keeps moderators and admins in.
-export async function activeUsers(range: Range, sort: UserSort, staff: boolean) {
-  const since = startOf(range);
-  const { rows } = await sql<{
-    id: number;
-    days: number;
-    threads: number;
-    replies: number;
-    accepted: number;
-    likes: number;
-    votes: number;
-    boosts: number;
-  }>`
-    SELECT id, days, threads, replies, accepted, likes, votes, boosts FROM (
-      SELECT users.id, coalesce(d.days, 0) AS days, coalesce(w.threads, 0) AS threads,
-        coalesce(w.replies, 0) AS replies, coalesce(w.threads + w.replies, 0) AS posts,
-        coalesce(a.accepted, 0) AS accepted, coalesce(l.likes, 0) AS likes,
-        coalesce(v.votes, 0) AS votes, coalesce(b.boosts, 0) AS boosts
-      FROM users
-      LEFT JOIN (
-        SELECT user_id, count(*)::integer AS days FROM active_days
-        WHERE site AND day >= ${daysAgo(range - 1)} GROUP BY user_id
-      ) d ON d.user_id = users.id
-      LEFT JOIN (
-        SELECT p.author_id, count(*) FILTER (WHERE p.floor = 1)::integer AS threads,
-          count(*) FILTER (WHERE p.floor > 1)::integer AS replies
-        FROM posts p JOIN threads t ON t.id = p.thread_id
-        WHERE p.created_at >= ${since} AND ${WRITTEN} GROUP BY p.author_id
-      ) w ON w.author_id = users.id
-      LEFT JOIN (
-        SELECT p.author_id, count(*)::integer AS accepted
-        FROM posts p JOIN threads t ON t.id = p.thread_id
-        WHERE p.accepted_at >= ${since} AND p.accepted_by <> p.author_id AND ${WRITTEN}
-        GROUP BY p.author_id
-      ) a ON a.author_id = users.id
-      LEFT JOIN (
-        SELECT p.author_id, count(*)::integer AS likes
-        FROM reactions r JOIN posts p ON p.id = r.post_id JOIN threads t ON t.id = p.thread_id
-        WHERE r.via = 'web' AND r.created_at >= ${since} AND ${WRITTEN} GROUP BY p.author_id
-      ) l ON l.author_id = users.id
-      LEFT JOIN (
-        SELECT user_id, count(DISTINCT thread_id)::integer AS votes FROM poll_votes
-        WHERE created_at >= ${since} GROUP BY user_id
-      ) v ON v.user_id = users.id
-      LEFT JOIN (
-        SELECT b.user_id, count(*)::integer AS boosts
-        FROM boosts b JOIN posts p ON p.id = b.post_id JOIN threads t ON t.id = p.thread_id
-        WHERE b.via = 'web' AND NOT b.anonymous AND b.created_at >= ${since} AND ${PUBLIC}
-        GROUP BY b.user_id
-      ) b ON b.user_id = users.id
-      WHERE ${PEOPLE} ${staff ? sql`` : sql`AND users.role NOT IN ('moderator', 'admin')`}
-    ) s
-    WHERE ${sql.ref(sort)} > 0
-    ORDER BY ${sql.ref(sort)} DESC, posts DESC, days DESC, id
-    LIMIT ${USERS_SHOWN}`.execute(db);
-  return rows;
 }

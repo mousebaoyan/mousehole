@@ -5,7 +5,7 @@ import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { checkIn } from "../coins/service.ts";
-import { recordActive } from "../stats/service.ts";
+import { recordActive } from "../stats/recording.ts";
 import {
   applyStanding,
   ensureMembers,

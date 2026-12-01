@@ -20,7 +20,7 @@ import {
 import { promoteActive, recheckL4 } from "./modules/levels/service.ts";
 import { clearOldSearchTerms, indexMissingPosts } from "./modules/search/service.ts";
 import { countVisits } from "./modules/stats/routes.ts";
-import { clearOldStats, flushVisits, summarizeDays } from "./modules/stats/service.ts";
+import { clearOldStats, flushVisits, summarizeDays } from "./modules/stats/recording.ts";
 import { startBounties } from "./modules/threads/bounties.ts";
 import { drawDue } from "./modules/threads/lotteries.ts";
 import { countFrequent } from "./modules/threads/frequent.ts";

@@ -8,7 +8,7 @@ import { db } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
 import type { AppEnv } from "../../platform/http.ts";
 import { countVisits } from "./routes.ts";
-import { clearOldStats, flushVisits, summarizeDays } from "./service.ts";
+import { clearOldStats, flushVisits, summarizeDays } from "./recording.ts";
 
 const api = testClient(app).api.v1;
 

@@ -5,7 +5,7 @@ import { db } from "../../platform/db.ts";
 import { checkIn } from "../coins/service.ts";
 import { recordEvent } from "../events/service.ts";
 import { RECENT_DAYS } from "../levels/rules.ts";
-import { recordActive } from "../stats/service.ts";
+import { recordActive } from "../stats/recording.ts";
 
 // A day someone was active, in Beijing time: they visited, read, or had content synced from the
 // groups, on the day it was said there. Returns 1 for the first of a day, which counts as a day
