@@ -18,7 +18,7 @@ import {
   listMemberTokens,
   revokeBotToken,
   revokeMemberToken,
-} from "./service.ts";
+} from "./tokens.ts";
 
 const BotTokenSchema = z
   .object({

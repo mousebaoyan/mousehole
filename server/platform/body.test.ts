@@ -5,7 +5,7 @@ import { getRequestListener } from "@hono/node-server";
 import { describe, expect, test } from "vitest";
 import { nextQq } from "../../test/fixtures.ts";
 import { app } from "../app.ts";
-import { createBotToken } from "../modules/auth/service.ts";
+import { createBotToken } from "../modules/auth/tokens.ts";
 import { linkGroup } from "../modules/members/service.ts";
 import { db } from "./db.ts";
 

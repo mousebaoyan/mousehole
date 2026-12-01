@@ -29,10 +29,10 @@ import {
   loginWithLink,
   pollLoginCode,
   requestEmailCode,
-  resolveToken,
   resolveSession,
   SESSION_TTL_MS,
 } from "./service.ts";
+import { resolveToken } from "./tokens.ts";
 import { UserRefSchema } from "../users/schemas.ts";
 import { deviceSummary } from "./device.ts";
 

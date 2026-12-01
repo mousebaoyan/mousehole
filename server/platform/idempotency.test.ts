@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { sql } from "kysely";
 import { beforeEach, describe, expect, test } from "vitest";
 import { authenticate } from "../modules/auth/routes.ts";
-import { createBotToken } from "../modules/auth/service.ts";
+import { createBotToken } from "../modules/auth/tokens.ts";
 import { db } from "./db.ts";
 import { AppError } from "./errors.ts";
 import { handleError, type AppEnv } from "./http.ts";

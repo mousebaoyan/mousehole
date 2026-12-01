@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { as, createUser, login, nextQq, ownerSession } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
-import { createBotToken } from "../auth/service.ts";
+import { createBotToken } from "../auth/tokens.ts";
 import { recordSeen } from "../users/activity.ts";
 import { settleCoins } from "./service.ts";
 

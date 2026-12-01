@@ -6,7 +6,7 @@ import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import { hashToken, newToken } from "../../platform/tokens.ts";
 import { recordAudit } from "../audit/service.ts";
-import { MEMBER_TOKEN_IDLE_MS } from "./service.ts";
+import { MEMBER_TOKEN_IDLE_MS } from "./tokens.ts";
 
 // What an app may ask for (design §6.7); our own sites usually want `profile` alone.
 export const APP_SCOPES = ["profile", "read", "act"] as const;

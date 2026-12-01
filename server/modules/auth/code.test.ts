@@ -5,7 +5,7 @@ import { as, createUser, nextQq, ownerSession, sessionCookie } from "../../../te
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
-import { createBotToken } from "./service.ts";
+import { createBotToken } from "./tokens.ts";
 
 const api = testClient(app).api.v1;
 
