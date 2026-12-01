@@ -19,6 +19,9 @@ import {
   createRouter,
   errorResponse,
   Int,
+  jsonBody,
+  jsonResponse,
+  pageOf,
   requireWeb,
   unix,
   UnixSeconds,
@@ -319,14 +322,10 @@ export const usersRoutes = createRouter()
       summary: "找成员，最多 8 个，匹配和排序同 /users/search，不含冻结的账号；编辑器的 @ 补全用",
       request: { query: z.object({ q: z.string().trim().min(1).max(20) }) },
       responses: {
-        200: {
-          description: "找到的成员",
-          content: {
-            "application/json": {
-              schema: z.object({ items: z.array(UserBriefSchema.extend({ qq: z.number() })) }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "找到的成员",
+          z.object({ items: z.array(UserBriefSchema.extend({ qq: z.number() })) }),
+        ),
         401: errorResponse("没有登录"),
       },
     }),
@@ -349,35 +348,28 @@ export const usersRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "找到的用户",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(
-                  UserBriefSchema.extend({
-                    qq: z.number(),
-                    frozen: z.boolean().meta({ description: "已冻结（退了所有的群）" }),
-                    thread_count: z.number(),
-                    post_count: z.number(),
-                    match: z
-                      .object({
-                        field: z.enum(["card", "qq_nickname"]),
-                        text: z.string(),
-                        group: z.string().nullable(),
-                      })
-                      .nullable()
-                      .meta({
-                        description:
-                          "名字以外对上的：card 是 group 群里的群名片，qq_nickname 是 QQ 昵称；名字或 QQ 号对上的为 null",
-                      }),
-                  }),
-                ),
-                next_cursor: z.string().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "找到的用户",
+          pageOf(
+            UserBriefSchema.extend({
+              qq: z.number(),
+              frozen: z.boolean().meta({ description: "已冻结（退了所有的群）" }),
+              thread_count: z.number(),
+              post_count: z.number(),
+              match: z
+                .object({
+                  field: z.enum(["card", "qq_nickname"]),
+                  text: z.string(),
+                  group: z.string().nullable(),
+                })
+                .nullable()
+                .meta({
+                  description:
+                    "名字以外对上的：card 是 group 群里的群名片，qq_nickname 是 QQ 昵称；名字或 QQ 号对上的为 null",
+                }),
+            }),
+          ),
+        ),
         401: errorResponse("没有登录"),
         403: errorResponse("不是成员"),
       },
@@ -396,14 +388,10 @@ export const usersRoutes = createRouter()
       summary: "资料卡：群里的资料和论坛里的统计",
       request: { params: UserParam },
       responses: {
-        200: {
-          description: "用户；本人设置了不给访客看时，访客只拿到名字和头像，members_only 为 true",
-          content: {
-            "application/json": {
-              schema: z.discriminatedUnion("members_only", [UserSchema, MembersOnlyUserSchema]),
-            },
-          },
-        },
+        200: jsonResponse(
+          "用户；本人设置了不给访客看时，访客只拿到名字和头像，members_only 为 true",
+          z.discriminatedUnion("members_only", [UserSchema, MembersOnlyUserSchema]),
+        ),
         404: errorResponse("用户不存在"),
       },
     }),
@@ -483,25 +471,21 @@ export const usersRoutes = createRouter()
       summary: "个人主页上的展柜和代表作（总体设计 §8.16）",
       request: { params: UserParam },
       responses: {
-        200: {
-          description: "看的人打不开的代表作不在里面；TA 不给访客看时，访客拿到的都是空的",
-          content: {
-            "application/json": {
-              schema: z.object({
-                showcase_html: z.string().nullable(),
-                pins: z.array(
-                  z.object({
-                    id: z.number(),
-                    title: z.string(),
-                    board: z.object({ slug: z.string(), name: z.string(), color: z.string() }),
-                    reply_count: z.number(),
-                    like_count: z.number(),
-                  }),
-                ),
+        200: jsonResponse(
+          "看的人打不开的代表作不在里面；TA 不给访客看时，访客拿到的都是空的",
+          z.object({
+            showcase_html: z.string().nullable(),
+            pins: z.array(
+              z.object({
+                id: z.number(),
+                title: z.string(),
+                board: z.object({ slug: z.string(), name: z.string(), color: z.string() }),
+                reply_count: z.number(),
+                like_count: z.number(),
               }),
-            },
-          },
-        },
+            ),
+          }),
+        ),
         404: errorResponse("用户不存在"),
       },
     }),
@@ -534,14 +518,7 @@ export const usersRoutes = createRouter()
       summary: "清除不合适的状态或展柜，理由必填，记操作日志（总体设计 §8.16）",
       request: {
         params: UserParam.extend({ item: z.enum(CLEARABLE) }),
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({ reason: z.string().trim().min(1).max(200) }),
-            },
-          },
-        },
+        body: jsonBody(z.object({ reason: z.string().trim().min(1).max(200) })),
       },
       responses: {
         204: { description: "已清除" },
@@ -570,17 +547,10 @@ export const usersRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "关掉了公开的人不在名单里",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(z.object({ user: UserBriefSchema, created_at: z.number() })),
-                next_cursor: z.string().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "关掉了公开的人不在名单里",
+          pageOf(z.object({ user: UserBriefSchema, created_at: z.number() })),
+        ),
         403: errorResponse("不是成员，或者 TA 没有公开（relations_hidden）"),
         404: errorResponse("用户不存在"),
       },
@@ -659,7 +629,7 @@ export const usersRoutes = createRouter()
       path: "/me/settings",
       summary: "自己的设置：名字、个性签名、是否允许代发、通知开关",
       responses: {
-        200: { description: "设置", content: { "application/json": { schema: SettingsSchema } } },
+        200: jsonResponse("设置", SettingsSchema),
         401: errorResponse("没有登录"),
       },
     }),
@@ -672,10 +642,7 @@ export const usersRoutes = createRouter()
       summary:
         "导出自己的全部内容，作为附件下载：资料、发过的主楼和回复（Markdown 原文，含待审核和已隐藏的）、短评和收藏；每小时最多 3 次，只能在网页上",
       responses: {
-        200: {
-          description: "JSON 文件",
-          content: { "application/json": { schema: ExportSchema } },
-        },
+        200: jsonResponse("JSON 文件", ExportSchema),
         401: errorResponse("没有登录"),
         403: errorResponse("bot 不能代为导出"),
         429: errorResponse("导出太频繁"),
@@ -716,106 +683,98 @@ export const usersRoutes = createRouter()
       summary:
         "修改自己的设置，只改带了的字段；notify_prefs 里也只改带了的开关，没改过的开关跟着站长设的默认值",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                custom_name: z
-                  .string()
-                  .trim()
-                  .min(1)
-                  .max(24)
-                  .regex(/^[^\n\r]*$/, "名字不能换行")
-                  .nullable()
-                  .optional()
-                  .meta({ description: "最多 24 个字；null 是改回跟着 QQ" }),
-                custom_bio: z
-                  .string()
-                  .trim()
-                  .max(MAX_BIO)
-                  .nullable()
-                  .optional()
-                  .meta({ description: "最多 60 个字；null 是改回跟着 QQ" }),
-                allow_proxy: z.boolean().optional(),
-                hide_from_guests: z.boolean().optional(),
-                relations_public: z.boolean().optional(),
-                title_badge_id: Int.nullable()
-                  .optional()
-                  .meta({ description: "自己得到的金徽章或银徽章；null 改回 QQ 的专属头衔" }),
-                shown_badge_ids: z
-                  .array(Int)
-                  .max(SHOWN_BADGES)
-                  .refine((ids) => new Set(ids).size === ids.length, "展示徽章不能重复")
-                  .nullable()
-                  .optional()
-                  .meta({
-                    description: "最多 3 枚自己得到的徽章，按顺序；[] 是不展示，null 改回默认规则",
-                  }),
-                theme: z.enum(THEMES).nullable().optional().meta({ description: "null 改回默认" }),
-                frame: z.enum(FRAMES).nullable().optional().meta({ description: "null 是不用" }),
-                background: z.enum(BACKGROUNDS).nullable().optional().meta({
-                  description: "预设背景的 key，null 是不用背景；上传的用 PUT /me/background",
-                }),
-                background_opacity: z
-                  .number()
-                  .int()
-                  .min(BACKGROUND_OPACITY.min)
-                  .max(BACKGROUND_OPACITY.max)
-                  .optional()
-                  .meta({ description: "背景浓淡，20–100 的百分数" }),
-                user_status: z
-                  .object({
-                    emoji: z
-                      .string()
-                      .max(32)
-                      .refine(
-                        (e) =>
-                          [...new Intl.Segmenter().segment(e)].length === 1 &&
-                          /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(e),
-                        "请选择一个表情",
-                      ),
-                    text: z.string().trim().min(1).max(STATUS_MAX),
-                    until: UnixSeconds.nullable(),
-                  })
-                  .nullable()
-                  .optional()
-                  .meta({
-                    description:
-                      "表情加一句话，until 是自动清除的 Unix 秒，null 是不清除；整个为 null 是清除状态",
-                  }),
-                pins: z
-                  .array(Int)
-                  .max(PINS_MAX)
-                  .refine((ids) => new Set(ids).size === ids.length, "代表作不能重复")
-                  .optional()
-                  .meta({ description: "代表作：自己公开发布的帖子 ID，按顺序" }),
-                showcase: z
-                  .string()
-                  .trim()
-                  .min(1)
-                  .max(SHOWCASE_MAX)
-                  .nullable()
-                  .optional()
-                  .meta({ description: "展柜的 Markdown，null 是不要展柜" }),
-                weekly_email: z.boolean().optional(),
-                notify_email: z.boolean().optional(),
-                notify_prefs: z
-                  .partialRecord(
-                    z.enum(NOTIFICATION_TYPES),
-                    z.object({ site: z.boolean().optional(), email: z.boolean().optional() }),
-                  )
-                  .optional(),
+        body: jsonBody(
+          z.object({
+            custom_name: z
+              .string()
+              .trim()
+              .min(1)
+              .max(24)
+              .regex(/^[^\n\r]*$/, "名字不能换行")
+              .nullable()
+              .optional()
+              .meta({ description: "最多 24 个字；null 是改回跟着 QQ" }),
+            custom_bio: z
+              .string()
+              .trim()
+              .max(MAX_BIO)
+              .nullable()
+              .optional()
+              .meta({ description: "最多 60 个字；null 是改回跟着 QQ" }),
+            allow_proxy: z.boolean().optional(),
+            hide_from_guests: z.boolean().optional(),
+            relations_public: z.boolean().optional(),
+            title_badge_id: Int.nullable()
+              .optional()
+              .meta({ description: "自己得到的金徽章或银徽章；null 改回 QQ 的专属头衔" }),
+            shown_badge_ids: z
+              .array(Int)
+              .max(SHOWN_BADGES)
+              .refine((ids) => new Set(ids).size === ids.length, "展示徽章不能重复")
+              .nullable()
+              .optional()
+              .meta({
+                description: "最多 3 枚自己得到的徽章，按顺序；[] 是不展示，null 改回默认规则",
               }),
-            },
-          },
-        },
+            theme: z.enum(THEMES).nullable().optional().meta({ description: "null 改回默认" }),
+            frame: z.enum(FRAMES).nullable().optional().meta({ description: "null 是不用" }),
+            background: z.enum(BACKGROUNDS).nullable().optional().meta({
+              description: "预设背景的 key，null 是不用背景；上传的用 PUT /me/background",
+            }),
+            background_opacity: z
+              .number()
+              .int()
+              .min(BACKGROUND_OPACITY.min)
+              .max(BACKGROUND_OPACITY.max)
+              .optional()
+              .meta({ description: "背景浓淡，20–100 的百分数" }),
+            user_status: z
+              .object({
+                emoji: z
+                  .string()
+                  .max(32)
+                  .refine(
+                    (e) =>
+                      [...new Intl.Segmenter().segment(e)].length === 1 &&
+                      /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(e),
+                    "请选择一个表情",
+                  ),
+                text: z.string().trim().min(1).max(STATUS_MAX),
+                until: UnixSeconds.nullable(),
+              })
+              .nullable()
+              .optional()
+              .meta({
+                description:
+                  "表情加一句话，until 是自动清除的 Unix 秒，null 是不清除；整个为 null 是清除状态",
+              }),
+            pins: z
+              .array(Int)
+              .max(PINS_MAX)
+              .refine((ids) => new Set(ids).size === ids.length, "代表作不能重复")
+              .optional()
+              .meta({ description: "代表作：自己公开发布的帖子 ID，按顺序" }),
+            showcase: z
+              .string()
+              .trim()
+              .min(1)
+              .max(SHOWCASE_MAX)
+              .nullable()
+              .optional()
+              .meta({ description: "展柜的 Markdown，null 是不要展柜" }),
+            weekly_email: z.boolean().optional(),
+            notify_email: z.boolean().optional(),
+            notify_prefs: z
+              .partialRecord(
+                z.enum(NOTIFICATION_TYPES),
+                z.object({ site: z.boolean().optional(), email: z.boolean().optional() }),
+              )
+              .optional(),
+          }),
+        ),
       },
       responses: {
-        200: {
-          description: "改好的设置",
-          content: { "application/json": { schema: SettingsSchema } },
-        },
+        200: jsonResponse("改好的设置", SettingsSchema),
         400: errorResponse(
           "不是自己的金徽章或银徽章，展示了没得到的徽章，或者代表作不是自己公开的帖子",
         ),
@@ -838,18 +797,13 @@ export const usersRoutes = createRouter()
       summary:
         "按邮件里的退订链接关掉一类邮件，不用登录：通知类型或 weekly（每周来信），和在设置里关一样",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                user_id: Int,
-                kind: z.enum([...NOTIFICATION_TYPES, "weekly"]),
-                sig: z.string().max(64),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            user_id: Int,
+            kind: z.enum([...NOTIFICATION_TYPES, "weekly"]),
+            sig: z.string().max(64),
+          }),
+        ),
       },
       responses: {
         204: { description: "已关闭" },
@@ -897,7 +851,7 @@ export const usersRoutes = createRouter()
         },
       },
       responses: {
-        200: { description: "新头像", content: { "application/json": { schema: AvatarSchema } } },
+        200: jsonResponse("新头像", AvatarSchema),
         400: errorResponse("不是能识别的图片，或者动图压缩后还太大（avatar_too_large）"),
         413: errorResponse("超过 20MB"),
         429: errorResponse("上传太频繁"),
@@ -931,10 +885,7 @@ export const usersRoutes = createRouter()
         },
       },
       responses: {
-        200: {
-          description: "两张背景的地址",
-          content: { "application/json": { schema: BackgroundUrls } },
-        },
+        200: jsonResponse("两张背景的地址", BackgroundUrls),
         400: errorResponse("不是能识别的图片，裁的区域超出图片，或者动图太大"),
         403: errorResponse("还没到能上传背景的等级"),
         413: errorResponse("超过 20MB"),
@@ -956,27 +907,19 @@ export const usersRoutes = createRouter()
       summary:
         "用鼠币兑换动态版，换上照常用 PATCH /me；上传背景的（key 为 custom）和头像（kind 为 avatar）兑换后可以上传动图",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.discriminatedUnion("kind", [
-                z.object({
-                  kind: z.literal("background"),
-                  key: z.enum([...BACKGROUNDS, "custom"]),
-                }),
-                z.object({ kind: z.literal("frame"), key: z.enum(FRAMES) }),
-                z.object({ kind: z.literal("avatar"), key: z.literal("custom") }),
-              ]),
-            },
-          },
-        },
+        body: jsonBody(
+          z.discriminatedUnion("kind", [
+            z.object({
+              kind: z.literal("background"),
+              key: z.enum([...BACKGROUNDS, "custom"]),
+            }),
+            z.object({ kind: z.literal("frame"), key: z.enum(FRAMES) }),
+            z.object({ kind: z.literal("avatar"), key: z.literal("custom") }),
+          ]),
+        ),
       },
       responses: {
-        200: {
-          description: "改好的设置",
-          content: { "application/json": { schema: SettingsSchema } },
-        },
+        200: jsonResponse("改好的设置", SettingsSchema),
         400: errorResponse("这一款没有动态版"),
         403: errorResponse(
           "还没够得上这一款的等级（cosmetic_locked），或者鼠币不够（coins_insufficient）",
@@ -997,7 +940,7 @@ export const usersRoutes = createRouter()
       path: "/me/avatar",
       summary: "头像改回跟着 QQ，立刻拉一次 QQ 头像",
       responses: {
-        200: { description: "QQ 头像", content: { "application/json": { schema: AvatarSchema } } },
+        200: jsonResponse("QQ 头像", AvatarSchema),
         502: errorResponse("QQ 头像获取失败"),
       },
     }),
@@ -1014,10 +957,7 @@ export const usersRoutes = createRouter()
         "推送 QQ 的个性签名，超过 60 个字的截掉；本人没写过自己的就显示它。成员第一次登录（member.activated）时推送",
       request: {
         params: UserParam,
-        body: {
-          required: true,
-          content: { "application/json": { schema: z.object({ bio: z.string().max(1000) }) } },
-        },
+        body: jsonBody(z.object({ bio: z.string().max(1000) })),
       },
       responses: { 204: { description: "已更新" }, 404: errorResponse("用户不存在") },
     }),
@@ -1034,7 +974,7 @@ export const usersRoutes = createRouter()
       path: "/me",
       summary: "当前用户；bot 代表某人时返回这个人",
       responses: {
-        200: { description: "当前用户", content: { "application/json": { schema: MeSchema } } },
+        200: jsonResponse("当前用户", MeSchema),
         401: errorResponse("没有登录"),
         403: errorResponse("token 没有 profile 范围"),
       },
@@ -1103,42 +1043,38 @@ export const usersRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "成员",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(
-                  z.object({
-                    id: z.number(),
-                    display_name: z.string(),
-                    avatar_url: z.string().nullable(),
-                    qq: z.number().nullable(),
-                    role: z.string(),
-                    role_locked: z.boolean(),
-                    level: z.number(),
-                    level_locked: z.boolean(),
-                    member_status: z.string(),
-                    restriction: z
-                      .object({ type: z.string(), until: z.number().nullable() })
-                      .nullable(),
-                    notify_email: z.boolean(),
-                    created_at: z.number(),
-                    activated_at: z.number().nullable(),
-                    last_seen_at: z.number().nullable(),
-                    thread_count: z.number(),
-                    post_count: z.number(),
-                    like_received: z.number(),
-                    people_reached: z.number(),
-                    days_visited: z.number(),
-                  }),
-                ),
-                total: z.number(),
-                pages: z.number(),
+        200: jsonResponse(
+          "成员",
+          z.object({
+            items: z.array(
+              z.object({
+                id: z.number(),
+                display_name: z.string(),
+                avatar_url: z.string().nullable(),
+                qq: z.number().nullable(),
+                role: z.string(),
+                role_locked: z.boolean(),
+                level: z.number(),
+                level_locked: z.boolean(),
+                member_status: z.string(),
+                restriction: z
+                  .object({ type: z.string(), until: z.number().nullable() })
+                  .nullable(),
+                notify_email: z.boolean(),
+                created_at: z.number(),
+                activated_at: z.number().nullable(),
+                last_seen_at: z.number().nullable(),
+                thread_count: z.number(),
+                post_count: z.number(),
+                like_received: z.number(),
+                people_reached: z.number(),
+                days_visited: z.number(),
               }),
-            },
-          },
-        },
+            ),
+            total: z.number(),
+            pages: z.number(),
+          }),
+        ),
         403: errorResponse("不是版主"),
       },
     }),

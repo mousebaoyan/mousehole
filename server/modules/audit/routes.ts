@@ -4,6 +4,8 @@ import {
   createRouter,
   errorResponse,
   IntParam,
+  jsonResponse,
+  pageOf,
   unix,
 } from "../../platform/http.ts";
 import { deviceSummary } from "../auth/device.ts";
@@ -27,35 +29,28 @@ export const auditRoutes = createRouter().openapi(
       }),
     },
     responses: {
-      200: {
-        description: "日志",
-        content: {
-          "application/json": {
-            schema: z.object({
-              items: z.array(
-                z.object({
-                  id: z.number(),
-                  actor: UserBriefSchema.nullable().meta({ description: "以谁的身份" }),
-                  operator: UserBriefSchema.nullable().meta({ description: "让 bot 做的人" }),
-                  token: z.string().nullable().meta({ description: "经由哪个 bot token" }),
-                  action: z.string(),
-                  target_type: z.string().nullable(),
-                  target_id: z.number().nullable(),
-                  data: z.record(z.string(), z.unknown()),
-                  ip: z.string().nullable(),
-                  user_agent: z.string().nullable(),
-                  device: z
-                    .string()
-                    .nullable()
-                    .meta({ description: "从 User-Agent 看出的设备，例如 Chrome · macOS" }),
-                  created_at: z.number(),
-                }),
-              ),
-              next_cursor: z.string().nullable(),
-            }),
-          },
-        },
-      },
+      200: jsonResponse(
+        "日志",
+        pageOf(
+          z.object({
+            id: z.number(),
+            actor: UserBriefSchema.nullable().meta({ description: "以谁的身份" }),
+            operator: UserBriefSchema.nullable().meta({ description: "让 bot 做的人" }),
+            token: z.string().nullable().meta({ description: "经由哪个 bot token" }),
+            action: z.string(),
+            target_type: z.string().nullable(),
+            target_id: z.number().nullable(),
+            data: z.record(z.string(), z.unknown()),
+            ip: z.string().nullable(),
+            user_agent: z.string().nullable(),
+            device: z
+              .string()
+              .nullable()
+              .meta({ description: "从 User-Agent 看出的设备，例如 Chrome · macOS" }),
+            created_at: z.number(),
+          }),
+        ),
+      ),
       400: errorResponse("IP 格式不对"),
       403: errorResponse("不是站长，或者用 bot token 调用"),
       404: errorResponse("操作人不存在"),

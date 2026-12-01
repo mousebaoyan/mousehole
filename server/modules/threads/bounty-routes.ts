@@ -1,5 +1,11 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { authorize, createRouter, unix, UnixSecondsParam } from "../../platform/http.ts";
+import {
+  authorize,
+  createRouter,
+  jsonResponse,
+  unix,
+  UnixSecondsParam,
+} from "../../platform/http.ts";
 import { BOUNTY_ANSWER, BOUNTY_REPLY } from "../coins/rules.ts";
 import { listBounties } from "./bounties.ts";
 
@@ -15,27 +21,23 @@ export const bountyRoutes = createRouter().openapi(
       }),
     },
     responses: {
-      200: {
-        description: "悬赏的问题和奖励",
-        content: {
-          "application/json": {
-            schema: z.object({
-              items: z.array(
-                z.object({
-                  thread: z.object({ id: z.number(), title: z.string(), kind: z.string() }),
-                  board: z.object({ slug: z.string(), name: z.string() }),
-                  url: z.string(),
-                  until: z.number().meta({ description: "悬赏的截止时间" }),
-                }),
-              ),
-              reward: z.object({
-                reply: z.number().meta({ description: "回复得的鼠币" }),
-                answer: z.number().meta({ description: "回复被采纳再得的鼠币" }),
-              }),
+      200: jsonResponse(
+        "悬赏的问题和奖励",
+        z.object({
+          items: z.array(
+            z.object({
+              thread: z.object({ id: z.number(), title: z.string(), kind: z.string() }),
+              board: z.object({ slug: z.string(), name: z.string() }),
+              url: z.string(),
+              until: z.number().meta({ description: "悬赏的截止时间" }),
             }),
-          },
-        },
-      },
+          ),
+          reward: z.object({
+            reply: z.number().meta({ description: "回复得的鼠币" }),
+            answer: z.number().meta({ description: "回复被采纳再得的鼠币" }),
+          }),
+        }),
+      ),
     },
   }),
   async (c) => {

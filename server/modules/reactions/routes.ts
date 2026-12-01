@@ -7,6 +7,9 @@ import {
   createRouter,
   errorResponse,
   IdParam,
+  jsonBody,
+  jsonResponse,
+  pageOf,
   unix,
 } from "../../platform/http.ts";
 import { CREATED_WITH_SOURCE, CreatedAt, createdWithSource, Source } from "../qq/schemas.ts";
@@ -53,16 +56,11 @@ export const reactionsRoutes = createRouter()
       summary: "表情回应：每人一个，已有就替换；heart 就是点赞",
       request: {
         params: IdParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z
-                .object({ emoji: z.enum(REACTIONS), ...archived })
-                .refine(createdWithSource, CREATED_WITH_SOURCE),
-            },
-          },
-        },
+        body: jsonBody(
+          z
+            .object({ emoji: z.enum(REACTIONS), ...archived })
+            .refine(createdWithSource, CREATED_WITH_SOURCE),
+        ),
       },
       responses: changed,
     }),
@@ -108,19 +106,10 @@ export const reactionsRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "回应",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(
-                  z.object({ user: UserBriefSchema, emoji: z.string(), created_at: z.number() }),
-                ),
-                next_cursor: z.string().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "回应",
+          pageOf(z.object({ user: UserBriefSchema, emoji: z.string(), created_at: z.number() })),
+        ),
         404: errorResponse("回复不存在"),
       },
     }),
@@ -144,22 +133,12 @@ export const reactionsRoutes = createRouter()
       summary: "留下短评：每人每层一条，已有就改成新的",
       request: {
         params: IdParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z
-                .object({ body: BoostBody, ...archived })
-                .refine(createdWithSource, CREATED_WITH_SOURCE),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({ body: BoostBody, ...archived }).refine(createdWithSource, CREATED_WITH_SOURCE),
+        ),
       },
       responses: {
-        200: {
-          description: "短评",
-          content: { "application/json": { schema: BoostSchema } },
-        },
+        200: jsonResponse("短评", BoostSchema),
         403: errorResponse("不是成员"),
         404: errorResponse("回复不存在"),
       },
@@ -200,10 +179,7 @@ export const reactionsRoutes = createRouter()
       summary: "这一层的全部短评，先留的在前",
       request: { params: IdParam },
       responses: {
-        200: {
-          description: "短评",
-          content: { "application/json": { schema: z.object({ items: z.array(BoostSchema) }) } },
-        },
+        200: jsonResponse("短评", z.object({ items: z.array(BoostSchema) })),
         404: errorResponse("回复不存在"),
       },
     }),

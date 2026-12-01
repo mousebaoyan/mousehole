@@ -9,6 +9,8 @@ import {
   IdParam,
   Int,
   IntParam,
+  jsonBody,
+  jsonResponse,
   readerOf,
   UnixSecondsParam,
 } from "../../platform/http.ts";
@@ -17,10 +19,7 @@ import { closePoll, getPoll, listNewPolls, listVoters, vote } from "./polls.ts";
 import { pollJson, PollSchema } from "./schemas.ts";
 import { getThread } from "./service.ts";
 
-const pollResponse = {
-  description: "投票",
-  content: { "application/json": { schema: PollSchema } },
-};
+const pollResponse = jsonResponse("投票", PollSchema);
 
 export const pollRoutes = createRouter()
   .openapi(
@@ -30,14 +29,7 @@ export const pollRoutes = createRouter()
       summary: "投票、改票；options 为空是撤票",
       request: {
         params: IdParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({ options: z.array(Int).max(20) }),
-            },
-          },
-        },
+        body: jsonBody(z.object({ options: z.array(Int).max(20) })),
       },
       responses: {
         200: pollResponse,
@@ -81,12 +73,7 @@ export const pollRoutes = createRouter()
         params: IdParam.extend({ option: IntParam }),
       },
       responses: {
-        200: {
-          description: "投了这一项的人",
-          content: {
-            "application/json": { schema: z.object({ items: z.array(UserBriefSchema) }) },
-          },
-        },
+        200: jsonResponse("投了这一项的人", z.object({ items: z.array(UserBriefSchema) })),
         401: errorResponse("没有登录"),
         403: errorResponse("匿名投票，或者还看不到结果"),
         404: errorResponse("帖子或选项不存在，或者不是投票帖"),
@@ -111,22 +98,18 @@ export const pollRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "投票帖，先发的在前",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(
-                  z.object({
-                    thread: z.object({ id: z.number(), title: z.string() }),
-                    voters: z.number().meta({ description: "到现在投了票的人数" }),
-                    url: z.string(),
-                  }),
-                ),
+        200: jsonResponse(
+          "投票帖，先发的在前",
+          z.object({
+            items: z.array(
+              z.object({
+                thread: z.object({ id: z.number(), title: z.string() }),
+                voters: z.number().meta({ description: "到现在投了票的人数" }),
+                url: z.string(),
               }),
-            },
-          },
-        },
+            ),
+          }),
+        ),
       },
     }),
     async (c) => {

@@ -1,7 +1,14 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { isMember } from "../../platform/access.ts";
 import { AppError } from "../../platform/errors.ts";
-import { authorize, createRouter, errorResponse, IntParam, unix } from "../../platform/http.ts";
+import {
+  authorize,
+  createRouter,
+  errorResponse,
+  IntParam,
+  jsonResponse,
+  unix,
+} from "../../platform/http.ts";
 import { UserBriefSchema } from "../users/schemas.ts";
 import { userBriefs } from "../users/service.ts";
 import { PERIODS } from "./rules.ts";
@@ -37,18 +44,14 @@ export const coinsRoutes = createRouter()
       summary: "鼠币余额和明细，最新的在前，每页 50 条",
       request: { query: z.object({ cursor: IntParam.optional() }) },
       responses: {
-        200: {
-          description: "余额和明细",
-          content: {
-            "application/json": {
-              schema: z.object({
-                coins: z.number(),
-                items: z.array(EntrySchema),
-                next_cursor: z.string().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "余额和明细",
+          z.object({
+            coins: z.number(),
+            items: z.array(EntrySchema),
+            next_cursor: z.string().nullable(),
+          }),
+        ),
         401: errorResponse("没有登录"),
       },
     }),
@@ -89,16 +92,12 @@ export const coinsRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "排行榜",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(z.object({ user: UserBriefSchema, earned: z.number() })),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "排行榜",
+          z.object({
+            items: z.array(z.object({ user: UserBriefSchema, earned: z.number() })),
+          }),
+        ),
         403: errorResponse("不是成员"),
       },
     }),

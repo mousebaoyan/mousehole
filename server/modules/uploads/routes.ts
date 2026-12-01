@@ -3,7 +3,13 @@ import { createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
-import { authorizePosting, createRouter, errorResponse } from "../../platform/http.ts";
+import {
+  authorizePosting,
+  createRouter,
+  errorResponse,
+  jsonBody,
+  jsonResponse,
+} from "../../platform/http.ts";
 import { rateLimit } from "../../platform/rate-limit.ts";
 import { fetchUpload, storeUpload, UPLOADS_DIR } from "./service.ts";
 import { SITE_NAME } from "../../platform/site.ts";
@@ -31,10 +37,10 @@ export const uploadsRoutes = createRouter()
         },
       },
       responses: {
-        201: {
-          description: "url 是大图的地址，写进正文时用它；页面上显示的是 960px 宽的一档",
-          content: { "application/json": { schema: UploadSchema } },
-        },
+        201: jsonResponse(
+          "url 是大图的地址，写进正文时用它；页面上显示的是 960px 宽的一档",
+          UploadSchema,
+        ),
         400: errorResponse("不是能识别的图片"),
         413: errorResponse("超过 20MB"),
         429: errorResponse("上传太频繁"),
@@ -53,13 +59,10 @@ export const uploadsRoutes = createRouter()
       path: "/uploads/fetch",
       summary: "转存 QQ 的图片：论坛去下载，只接受 QQ 的图片域名。消息段里的图片发帖时会自动转存",
       request: {
-        body: {
-          required: true,
-          content: { "application/json": { schema: z.object({ url: z.string().max(2000) }) } },
-        },
+        body: jsonBody(z.object({ url: z.string().max(2000) })),
       },
       responses: {
-        201: { description: "同上传", content: { "application/json": { schema: UploadSchema } } },
+        201: jsonResponse("同上传", UploadSchema),
         400: errorResponse("不是 QQ 的图片地址，或者不是图片"),
         502: errorResponse("下载失败，链接可能已经过期"),
       },

@@ -1,6 +1,14 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { AppError } from "../../platform/errors.ts";
-import { actorOf, authorize, can, createRouter, errorResponse } from "../../platform/http.ts";
+import {
+  actorOf,
+  authorize,
+  can,
+  createRouter,
+  errorResponse,
+  jsonBody,
+  jsonResponse,
+} from "../../platform/http.ts";
 import { UserRefSchema } from "../users/schemas.ts";
 import { findUserId } from "../users/service.ts";
 import { levelProgress, setLevel } from "./service.ts";
@@ -36,7 +44,7 @@ export const levelsRoutes = createRouter()
       summary: "等级和升级进度：下一级的每项条件和现在的数，L4 是保级的条件；本人和管理员能看",
       request: { params: UserParam },
       responses: {
-        200: { description: "进度", content: { "application/json": { schema: ProgressSchema } } },
+        200: jsonResponse("进度", ProgressSchema),
         403: errorResponse("不是本人或管理员"),
         404: errorResponse("用户不存在"),
       },
@@ -57,14 +65,7 @@ export const levelsRoutes = createRouter()
       summary: "设定等级：L5 只能这样授予；locked 为 true 时不再自动升降。升级时本人收到通知",
       request: {
         params: UserParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({ level: z.number().int().min(0).max(5), locked: z.boolean() }),
-            },
-          },
-        },
+        body: jsonBody(z.object({ level: z.number().int().min(0).max(5), locked: z.boolean() })),
       },
       responses: {
         204: { description: "已设定" },

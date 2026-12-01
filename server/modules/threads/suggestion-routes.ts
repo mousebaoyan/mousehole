@@ -8,6 +8,9 @@ import {
   errorResponse,
   IdParam,
   IntParam,
+  jsonBody,
+  jsonResponse,
+  pageOf,
   readerOf,
 } from "../../platform/http.ts";
 import { BoardBriefSchema, SuggestionSchema, suggestionJson } from "./schemas.ts";
@@ -21,23 +24,18 @@ export const suggestionRoutes = createRouter()
       summary: "建议修改等级比自己低的人的帖子的标题、版块和标签；L3 起",
       request: {
         params: IdParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                title: z.string().trim().min(4).max(80).optional(),
-                board: z.string().optional(),
-                tags: z
-                  .array(z.string())
-                  .max(5)
-                  .transform((t) => [...new Set(t)])
-                  .optional(),
-                reason: z.string().trim().max(100).optional(),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            title: z.string().trim().min(4).max(80).optional(),
+            board: z.string().optional(),
+            tags: z
+              .array(z.string())
+              .max(5)
+              .transform((t) => [...new Set(t)])
+              .optional(),
+            reason: z.string().trim().max(100).optional(),
+          }),
+        ),
       },
       responses: {
         204: { description: "已提交" },
@@ -66,14 +64,7 @@ export const suggestionRoutes = createRouter()
       summary: "处理修改建议：accepted 照建议修改，rejected 不改；楼主和版主",
       request: {
         params: IdParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({ status: z.enum(["accepted", "rejected"]) }),
-            },
-          },
-        },
+        body: jsonBody(z.object({ status: z.enum(["accepted", "rejected"]) })),
       },
       responses: {
         204: { description: "已处理" },
@@ -101,26 +92,19 @@ export const suggestionRoutes = createRouter()
       summary: "待处理的修改建议，最新的在前；帖子删了的不列",
       request: { query: z.object({ cursor: IntParam.optional() }) },
       responses: {
-        200: {
-          description: "修改建议",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(
-                  SuggestionSchema.extend({
-                    thread: z.object({
-                      id: z.number(),
-                      title: z.string(),
-                      board: BoardBriefSchema,
-                      tags: z.array(z.string()),
-                    }),
-                  }),
-                ),
-                next_cursor: z.string().nullable(),
+        200: jsonResponse(
+          "修改建议",
+          pageOf(
+            SuggestionSchema.extend({
+              thread: z.object({
+                id: z.number(),
+                title: z.string(),
+                board: BoardBriefSchema,
+                tags: z.array(z.string()),
               }),
-            },
-          },
-        },
+            }),
+          ),
+        ),
         403: errorResponse("不是版主"),
       },
     }),

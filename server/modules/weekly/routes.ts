@@ -3,6 +3,7 @@ import {
   authorize,
   createRouter,
   errorResponse,
+  jsonResponse,
   unix,
   UnixSecondsParam,
 } from "../../platform/http.ts";
@@ -66,7 +67,7 @@ export const weeklyRoutes = createRouter().openapi(
       }),
     },
     responses: {
-      200: { description: "统计", content: { "application/json": { schema: StatsSchema } } },
+      200: jsonResponse("统计", StatsSchema),
       403: errorResponse("token 没有 read 范围"),
     },
   }),

@@ -5,6 +5,7 @@ import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import {
   actorOf,
+  type AppEnv,
   authorize,
   authorizePosting,
   can,
@@ -15,8 +16,10 @@ import {
   IdParam,
   Int,
   IntParam,
+  jsonBody,
+  jsonResponse,
+  pageOf,
   readerOf,
-  type AppEnv,
   requireWeb,
   unix,
 } from "../../platform/http.ts";
@@ -312,7 +315,7 @@ function notFoundOrMerged(description: string) {
     thread_id: z.number().optional(),
     floor: z.number().optional(),
   });
-  return { description, content: { "application/json": { schema } } };
+  return jsonResponse(description, schema);
 }
 
 const FLOOR_EVENTS = new Set(["post.created", "post.updated", "post.deleted"]);
@@ -466,19 +469,9 @@ const RevisionSchema = z
   })
   .openapi("Revision");
 
-function json<T extends z.ZodType>(schema: T) {
-  return { required: true, content: { "application/json": { schema } } };
-}
+const threadResponse = jsonResponse("帖子", ThreadDetailSchema);
 
-const threadResponse = {
-  description: "帖子",
-  content: { "application/json": { schema: ThreadDetailSchema } },
-};
-
-const postResponse = {
-  description: "回复",
-  content: { "application/json": { schema: PostSchema } },
-};
+const postResponse = jsonResponse("回复", PostSchema);
 
 // Lists of the reader's own, for someone signed in.
 const OWN_VIEWS = new Set<ThreadView>(["unvoted", "unread", "read", "posted", "bookmarked"]);
@@ -508,17 +501,7 @@ export const threadsRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "每页最多 30 个；最新列表的第一页先列置顶的帖子",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(ThreadSchema),
-                next_cursor: z.string().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse("每页最多 30 个；最新列表的第一页先列置顶的帖子", pageOf(ThreadSchema)),
         401: errorResponse("自己的列表要先登录"),
         403: errorResponse("等级不够看这个版块（level_required），message 里有要几级"),
         404: errorResponse("版块或标签不存在"),
@@ -542,17 +525,7 @@ export const threadsRoutes = createRouter()
         query: z.object({ cursor: z.string().optional() }),
       },
       responses: {
-        200: {
-          description: "帖子",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(ThreadSchema),
-                next_cursor: z.string().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse("帖子", pageOf(ThreadSchema)),
         404: errorResponse("用户不存在"),
       },
     }),
@@ -584,17 +557,7 @@ export const threadsRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "回复",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(UserPostSchema),
-                next_cursor: z.string().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse("回复", pageOf(UserPostSchema)),
         404: errorResponse("用户不存在"),
       },
     }),
@@ -618,17 +581,10 @@ export const threadsRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "楼层，带 TA 选的表情和时间",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(UserPostSchema.extend({ emoji: z.string(), liked_at: z.number() })),
-                next_cursor: z.string().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "楼层，带 TA 选的表情和时间",
+          pageOf(UserPostSchema.extend({ emoji: z.string(), liked_at: z.number() })),
+        ),
         403: errorResponse("不是成员，或者 TA 没有公开（relations_hidden）"),
         404: errorResponse("用户不存在"),
       },
@@ -660,19 +616,14 @@ export const threadsRoutes = createRouter()
       summary: "概要：获赞最多的 5 层；最常赞 TA 的人、TA 最常赞的人各 10 个，带次数",
       request: { params: z.object({ user: UserRefSchema }) },
       responses: {
-        200: {
-          description:
-            "两份名单只给成员看，TA 关掉公开时只给本人，其余时候为 null；匿名楼层不算，关掉公开的人不出现",
-          content: {
-            "application/json": {
-              schema: z.object({
-                top_posts: z.array(UserPostSchema),
-                likers: z.array(PersonCountSchema).nullable(),
-                liked: z.array(PersonCountSchema).nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "两份名单只给成员看，TA 关掉公开时只给本人，其余时候为 null；匿名楼层不算，关掉公开的人不出现",
+          z.object({
+            top_posts: z.array(UserPostSchema),
+            likers: z.array(PersonCountSchema).nullable(),
+            liked: z.array(PersonCountSchema).nullable(),
+          }),
+        ),
         404: errorResponse("用户不存在"),
       },
     }),
@@ -699,18 +650,14 @@ export const threadsRoutes = createRouter()
       summary: "当前范围里待投票、未读和待解答的帖子各有几个，列表的标签页和首页的提示用",
       request: { query: z.object({ board: z.string().optional(), tag: z.string().optional() }) },
       responses: {
-        200: {
-          description: "数量",
-          content: {
-            "application/json": {
-              schema: z.object({
-                unread: z.number(),
-                unsolved: z.number(),
-                unvoted: z.number(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "数量",
+          z.object({
+            unread: z.number(),
+            unsolved: z.number(),
+            unvoted: z.number(),
+          }),
+        ),
         401: errorResponse("没有登录"),
         404: errorResponse("版块或标签不存在"),
       },
@@ -735,32 +682,27 @@ export const threadsRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "问过的人多的在前，一样多的最近有人问的在前，每小时重算一次",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(
-                  z.object({
-                    thread: ThreadSchema,
-                    askers: z.number().meta({
-                      description:
-                        "问过的人数：楼主，和后来在别的日子又问了一遍、有别人回答的人；同一个人实名和匿名算两个",
-                    }),
-                    lead: z.string().nullable().meta({
-                      description:
-                        "AI 总结的第一句；没有总结、没打开 AI 总结或者访客不能看时为 null",
-                    }),
-                  }),
-                ),
-                topics: z
-                  .array(z.object({ name: z.string(), count: z.number() }))
-                  .meta({ description: "其中的话题标签和各有几个，多的在前" }),
-                next_cursor: z.string().nullable(),
+        200: jsonResponse(
+          "问过的人多的在前，一样多的最近有人问的在前，每小时重算一次",
+          z.object({
+            items: z.array(
+              z.object({
+                thread: ThreadSchema,
+                askers: z.number().meta({
+                  description:
+                    "问过的人数：楼主，和后来在别的日子又问了一遍、有别人回答的人；同一个人实名和匿名算两个",
+                }),
+                lead: z.string().nullable().meta({
+                  description: "AI 总结的第一句；没有总结、没打开 AI 总结或者访客不能看时为 null",
+                }),
               }),
-            },
-          },
-        },
+            ),
+            topics: z
+              .array(z.object({ name: z.string(), count: z.number() }))
+              .meta({ description: "其中的话题标签和各有几个，多的在前" }),
+            next_cursor: z.string().nullable(),
+          }),
+        ),
         404: errorResponse("标签不存在"),
       },
     }),
@@ -872,10 +814,7 @@ export const threadsRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "不足 20 层说明这个方向到头了",
-          content: { "application/json": { schema: z.object({ items: z.array(PostSchema) }) } },
-        },
+        200: jsonResponse("不足 20 层说明这个方向到头了", z.object({ items: z.array(PostSchema) })),
         404: notFoundOrMerged(
           "帖子不存在；合并到了另一个帖子的是 thread_merged，带上 after 的下一楼（或 before 的上一楼）现在在哪",
         ),
@@ -913,10 +852,7 @@ export const threadsRoutes = createRouter()
         query: BodyQuery.extend({ after: IntParam.min(0).default(0) }),
       },
       responses: {
-        200: {
-          description: "不足 20 层说明取完了",
-          content: { "application/json": { schema: z.object({ items: z.array(PostSchema) }) } },
-        },
+        200: jsonResponse("不足 20 层说明取完了", z.object({ items: z.array(PostSchema) })),
         404: errorResponse("回复不存在"),
       },
     }),
@@ -933,7 +869,7 @@ export const threadsRoutes = createRouter()
       path: "/threads",
       summary: "发帖；kind 不带时用版块的默认类型",
       request: {
-        body: json(
+        body: jsonBody(
           z
             .object({
               board: z.string(),
@@ -993,7 +929,7 @@ export const threadsRoutes = createRouter()
       summary: "回复；reply_to_id 是回复同一帖子里的哪一条",
       request: {
         params: IdParam,
-        body: json(
+        body: jsonBody(
           z
             .object({
               content: Content,
@@ -1037,7 +973,7 @@ export const threadsRoutes = createRouter()
       summary: "修改帖子：作者可以改标题和标签；版主还可以移动版块、置顶、加精、锁定",
       request: {
         params: IdParam,
-        body: json(
+        body: jsonBody(
           z.object({
             title: Title.optional(),
             tags: Tags.optional(),
@@ -1100,7 +1036,7 @@ export const threadsRoutes = createRouter()
         "修改回复或主楼的正文，旧的正文进编辑记录；收录的楼层可以带上完整的来源消息；版主还可以审核通过、隐藏或恢复（主楼随帖子）",
       request: {
         params: IdParam,
-        body: json(
+        body: jsonBody(
           z
             .object({
               content: Content.optional(),
@@ -1170,12 +1106,7 @@ export const threadsRoutes = createRouter()
       summary: "编辑记录，最近的在前",
       request: { params: IdParam },
       responses: {
-        200: {
-          description: "每次修改之前的版本",
-          content: {
-            "application/json": { schema: z.object({ items: z.array(RevisionSchema) }) },
-          },
-        },
+        200: jsonResponse("每次修改之前的版本", z.object({ items: z.array(RevisionSchema) })),
         403: errorResponse("不是作者或版主"),
         404: errorResponse("回复不存在"),
       },
@@ -1200,16 +1131,12 @@ export const threadsRoutes = createRouter()
         "匿名的人各是谁：编号和真实的用户。只有管理员能在网页上看，每次看都记操作日志（design §8.12）",
       request: { params: IdParam },
       responses: {
-        200: {
-          description: "按编号排",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(z.object({ number: z.number(), user: UserBriefSchema })),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "按编号排",
+          z.object({
+            items: z.array(z.object({ number: z.number(), user: UserBriefSchema })),
+          }),
+        ),
         403: errorResponse("不是管理员，或者不在网页上"),
         404: errorResponse("帖子不存在"),
       },
@@ -1230,7 +1157,7 @@ export const threadsRoutes = createRouter()
       description: "网页批量上报，见 docs/design.md §8.9。超出帖子楼层数的部分不算",
       request: {
         params: IdParam,
-        body: json(
+        body: jsonBody(
           z.object({
             floors: z
               .array(
@@ -1270,28 +1197,21 @@ export const threadsRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "内容",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(
-                  z.object({
-                    id: z.number(),
-                    floor: z.number(),
-                    thread_id: z.number(),
-                    title: z.string(),
-                    board: z.object({ slug: z.string(), name: z.string() }),
-                    author: WriterSchema,
-                    excerpt: z.string(),
-                    created_at: z.number(),
-                  }),
-                ),
-                next_cursor: z.string().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "内容",
+          pageOf(
+            z.object({
+              id: z.number(),
+              floor: z.number(),
+              thread_id: z.number(),
+              title: z.string(),
+              board: z.object({ slug: z.string(), name: z.string() }),
+              author: WriterSchema,
+              excerpt: z.string(),
+              created_at: z.number(),
+            }),
+          ),
+        ),
         403: errorResponse("不是版主"),
       },
     }),
@@ -1402,7 +1322,7 @@ export const threadsRoutes = createRouter()
       method: "put",
       path: "/threads/{id}/subscription",
       summary: "关注级别：watching 每个新楼层都通知，normal 回复我、@我时通知，muted 都不通知",
-      request: { params: IdParam, body: json(z.object({ level: z.enum(NOTIFY_LEVELS) })) },
+      request: { params: IdParam, body: jsonBody(z.object({ level: z.enum(NOTIFY_LEVELS) })) },
       responses: { 204: { description: "已设置" }, 404: errorResponse("帖子不存在") },
     }),
     async (c) => {
@@ -1417,12 +1337,9 @@ export const threadsRoutes = createRouter()
       method: "post",
       path: "/preview",
       summary: "预览：把 Markdown 渲染成发布后的 HTML，编辑器边写边看",
-      request: { body: json(z.object({ markdown: z.string().max(MAX_BODY) })) },
+      request: { body: jsonBody(z.object({ markdown: z.string().max(MAX_BODY) })) },
       responses: {
-        200: {
-          description: "渲染结果",
-          content: { "application/json": { schema: z.object({ html: z.string() }) } },
-        },
+        200: jsonResponse("渲染结果", z.object({ html: z.string() })),
         403: errorResponse("不是成员"),
         429: errorResponse("预览太频繁"),
       },

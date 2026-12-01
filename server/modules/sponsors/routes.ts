@@ -4,15 +4,18 @@ import { isMember } from "../../platform/access.ts";
 import { AppError } from "../../platform/errors.ts";
 import {
   actorOf,
+  type AppEnv,
   authorize,
   createRouter,
   errorResponse,
   IdParam,
   IntParam,
+  jsonBody,
+  jsonResponse,
+  pageOf,
   requireWeb,
   unix,
   UnixSeconds,
-  type AppEnv,
 } from "../../platform/http.ts";
 import { getSettings } from "../../platform/settings.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
@@ -130,25 +133,21 @@ export const sponsorsRoutes = createRouter()
       path: "/sponsor",
       summary: "赞助页：收款人、收款码和今年确认过的合计",
       responses: {
-        200: {
-          description: "赞助页",
-          content: {
-            "application/json": {
-              schema: z.object({
-                payee: UserBriefSchema.nullable().meta({
-                  description: "收款人；没设时为 null，不能登记",
-                }),
-                codes: z
-                  .object({ wechat: z.string().nullable(), alipay: z.string().nullable() })
-                  .nullable()
-                  .meta({ description: "收款码的内容，没设的为 null；只给成员，访客为 null" }),
-                year: z
-                  .object({ amount: z.number(), count: z.number() })
-                  .meta({ description: "今年（北京时间）确认过的赞助：金额以分记，笔数" }),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "赞助页",
+          z.object({
+            payee: UserBriefSchema.nullable().meta({
+              description: "收款人；没设时为 null，不能登记",
+            }),
+            codes: z
+              .object({ wechat: z.string().nullable(), alipay: z.string().nullable() })
+              .nullable()
+              .meta({ description: "收款码的内容，没设的为 null；只给成员，访客为 null" }),
+            year: z
+              .object({ amount: z.number(), count: z.number() })
+              .meta({ description: "今年（北京时间）确认过的赞助：金额以分记，笔数" }),
+          }),
+        ),
       },
     }),
     async (c) => {
@@ -171,17 +170,7 @@ export const sponsorsRoutes = createRouter()
       summary: "感谢墙：确认过的赞助，最近登记的在前，每页 50 条，金额只带本人选了显示的",
       request: { query: Page },
       responses: {
-        200: {
-          description: "设了不给访客看的人，访客拿到的没有 TA 的那条",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(ThanksSchema),
-                next_cursor: z.string().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse("设了不给访客看的人，访客拿到的没有 TA 的那条", pageOf(ThanksSchema)),
         400: errorResponse("cursor 不对"),
       },
     }),
@@ -211,12 +200,7 @@ export const sponsorsRoutes = createRouter()
       path: "/me/sponsorships",
       summary: "自己的赞助记录，最近登记的在前，最多 50 条",
       responses: {
-        200: {
-          description: "赞助记录",
-          content: {
-            "application/json": { schema: z.object({ items: z.array(SponsorshipSchema) }) },
-          },
-        },
+        200: jsonResponse("赞助记录", z.object({ items: z.array(SponsorshipSchema) })),
         401: errorResponse("没有登录"),
       },
     }),
@@ -231,26 +215,18 @@ export const sponsorsRoutes = createRouter()
       path: "/sponsorships",
       summary: "付完款后登记，记为待确认，收款人收到通知",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                method: z.enum(METHODS),
-                amount: Amount,
-                message: Message,
-                anonymous: z.boolean(),
-                show_amount: z.boolean(),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            method: z.enum(METHODS),
+            amount: Amount,
+            message: Message,
+            anonymous: z.boolean(),
+            show_amount: z.boolean(),
+          }),
+        ),
       },
       responses: {
-        201: {
-          description: "登记好的记录",
-          content: { "application/json": { schema: SponsorshipSchema } },
-        },
+        201: jsonResponse("登记好的记录", SponsorshipSchema),
         401: errorResponse("没有登录"),
         403: errorResponse("不是成员，用 token 调用，或者没开放这种方式（sponsor_closed）"),
         409: errorResponse("已经有一笔待确认的（sponsorship_pending）"),
@@ -270,26 +246,19 @@ export const sponsorsRoutes = createRouter()
       summary: "改自己的记录：随时可以改匿名和是否显示金额；留言只能删掉",
       request: {
         params: IdParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z
-                .object({
-                  anonymous: z.boolean().optional(),
-                  show_amount: z.boolean().optional(),
-                  message: z.null().optional().meta({ description: "为 null 时删掉留言" }),
-                })
-                .refine(
-                  (b) =>
-                    b.anonymous !== undefined ||
-                    b.show_amount !== undefined ||
-                    b.message !== undefined,
-                  "anonymous、show_amount 和 message 至少带一个",
-                ),
-            },
-          },
-        },
+        body: jsonBody(
+          z
+            .object({
+              anonymous: z.boolean().optional(),
+              show_amount: z.boolean().optional(),
+              message: z.null().optional().meta({ description: "为 null 时删掉留言" }),
+            })
+            .refine(
+              (b) =>
+                b.anonymous !== undefined || b.show_amount !== undefined || b.message !== undefined,
+              "anonymous、show_amount 和 message 至少带一个",
+            ),
+        ),
       },
       responses: { 204: { description: "已修改" }, ...notOwn },
     }),
@@ -328,17 +297,7 @@ export const sponsorsRoutes = createRouter()
         query: Page.extend({ status: z.enum(STATUSES).default("pending") }),
       },
       responses: {
-        200: {
-          description: "赞助记录",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(ReviewedSchema),
-                next_cursor: z.string().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse("赞助记录", pageOf(ReviewedSchema)),
         ...notPayee,
       },
     }),
@@ -372,10 +331,7 @@ export const sponsorsRoutes = createRouter()
       path: "/admin/sponsorships/count",
       summary: "待确认的赞助有几条，后台的菜单上显示",
       responses: {
-        200: {
-          description: "条数",
-          content: { "application/json": { schema: z.object({ count: z.number() }) } },
-        },
+        200: jsonResponse("条数", z.object({ count: z.number() })),
         ...notPayee,
       },
     }),
@@ -390,26 +346,18 @@ export const sponsorsRoutes = createRouter()
       path: "/admin/sponsorships",
       summary: "补录：直接是已确认、匿名、不显示金额的，本人收到通知",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                user: UserRefSchema,
-                method: z.enum(METHODS),
-                amount: Amount,
-                paid_at: UnixSeconds.refine((t) => t <= Date.now() / 1000, "付款时间不能晚于现在"),
-                message: Message,
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            user: UserRefSchema,
+            method: z.enum(METHODS),
+            amount: Amount,
+            paid_at: UnixSeconds.refine((t) => t <= Date.now() / 1000, "付款时间不能晚于现在"),
+            message: Message,
+          }),
+        ),
       },
       responses: {
-        201: {
-          description: "补录的记录",
-          content: { "application/json": { schema: SponsorshipSchema } },
-        },
+        201: jsonResponse("补录的记录", SponsorshipSchema),
         ...notPayee,
         404: errorResponse("用户不存在"),
       },
@@ -432,33 +380,28 @@ export const sponsorsRoutes = createRouter()
       summary: "确认、标为没收到或撤销确认，改金额，删掉留言；状态变了时本人收到通知",
       request: {
         params: IdParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                status: z
-                  .enum(["confirmed", "rejected"])
-                  .optional()
-                  .meta({ description: "confirmed 确认；rejected 没收到，或者撤销确认" }),
-                reason: z
-                  .string()
-                  .trim()
-                  .max(200)
-                  .nullable()
-                  .optional()
-                  .transform((r) => r || null)
-                  .meta({ description: "标为没收到的理由" }),
-                amount: Amount.optional(),
-                anonymous: z.boolean().optional().meta({ description: "感谢墙上是否匿名" }),
-                show_amount: z.boolean().optional().meta({ description: "感谢墙上是否显示金额" }),
-                message: Message.optional().meta({
-                  description: `新的留言，最多 ${MAX_MESSAGE} 个字；为 null 或空时删掉留言`,
-                }),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            status: z
+              .enum(["confirmed", "rejected"])
+              .optional()
+              .meta({ description: "confirmed 确认；rejected 没收到，或者撤销确认" }),
+            reason: z
+              .string()
+              .trim()
+              .max(200)
+              .nullable()
+              .optional()
+              .transform((r) => r || null)
+              .meta({ description: "标为没收到的理由" }),
+            amount: Amount.optional(),
+            anonymous: z.boolean().optional().meta({ description: "感谢墙上是否匿名" }),
+            show_amount: z.boolean().optional().meta({ description: "感谢墙上是否显示金额" }),
+            message: Message.optional().meta({
+              description: `新的留言，最多 ${MAX_MESSAGE} 个字；为 null 或空时删掉留言`,
+            }),
+          }),
+        ),
       },
       responses: {
         204: { description: "已修改" },

@@ -7,6 +7,8 @@ import {
   createRouter,
   errorResponse,
   IdParam,
+  jsonBody,
+  jsonResponse,
   unix,
 } from "../../platform/http.ts";
 import {
@@ -72,18 +74,10 @@ export const oauthRoutes = createRouter()
       summary:
         "授权页加载时调用：校验授权请求，返回带着授权码或错误跳回应用的地址；没登录又没带 prompt=none 时返回 401",
       request: {
-        body: {
-          required: true,
-          content: { "application/json": { schema: AuthorizationRequestSchema } },
-        },
+        body: jsonBody(AuthorizationRequestSchema),
       },
       responses: {
-        200: {
-          description: "跳回应用的地址",
-          content: {
-            "application/json": { schema: z.object({ redirect_url: z.string() }) },
-          },
-        },
+        200: jsonResponse("跳回应用的地址", z.object({ redirect_url: z.string() })),
         400: errorResponse("应用不存在或已停用，或者回调地址没有登记"),
         401: errorResponse("没有登录"),
         403: errorResponse("用 token 调用"),
@@ -102,10 +96,7 @@ export const oauthRoutes = createRouter()
       path: "/admin/apps",
       summary: "站长登记的自家应用，最新的在前；只能在网页上操作",
       responses: {
-        200: {
-          description: "应用",
-          content: { "application/json": { schema: z.object({ items: z.array(AppSchema) }) } },
-        },
+        200: jsonResponse("应用", z.object({ items: z.array(AppSchema) })),
         401: errorResponse("没有登录"),
         403: errorResponse("不是站长，或者用 token 调用"),
       },
@@ -127,21 +118,17 @@ export const oauthRoutes = createRouter()
       path: "/admin/apps",
       summary: "登记自家应用；密钥只在这次返回",
       request: {
-        body: { required: true, content: { "application/json": { schema: AppFields } } },
+        body: jsonBody(AppFields),
       },
       responses: {
-        201: {
-          description: "已登记",
-          content: {
-            "application/json": {
-              schema: z.object({
-                id: z.number(),
-                client_id: z.string(),
-                client_secret: z.string(),
-              }),
-            },
-          },
-        },
+        201: jsonResponse(
+          "已登记",
+          z.object({
+            id: z.number(),
+            client_id: z.string(),
+            client_secret: z.string(),
+          }),
+        ),
         401: errorResponse("没有登录"),
         403: errorResponse("不是站长，或者用 token 调用"),
       },
@@ -158,16 +145,11 @@ export const oauthRoutes = createRouter()
       summary: "修改自家应用，只改带了的字段；停用后它的令牌都失效",
       request: {
         params: IdParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: AppFields.extend({ disabled: z.boolean() })
-                .partial()
-                .refine((input) => Object.keys(input).length > 0, "至少要改一项"),
-            },
-          },
-        },
+        body: jsonBody(
+          AppFields.extend({ disabled: z.boolean() })
+            .partial()
+            .refine((input) => Object.keys(input).length > 0, "至少要改一项"),
+        ),
       },
       responses: {
         204: { description: "已修改" },
@@ -189,12 +171,7 @@ export const oauthRoutes = createRouter()
       summary: "给自家应用换一个密钥，旧的立即失效；新密钥只在这次返回",
       request: { params: IdParam },
       responses: {
-        200: {
-          description: "新密钥",
-          content: {
-            "application/json": { schema: z.object({ client_secret: z.string() }) },
-          },
-        },
+        200: jsonResponse("新密钥", z.object({ client_secret: z.string() })),
         401: errorResponse("没有登录"),
         403: errorResponse("不是站长，或者用 token 调用"),
         404: errorResponse("应用不存在"),

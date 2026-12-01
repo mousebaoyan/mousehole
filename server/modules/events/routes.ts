@@ -1,6 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
-import { authorize, createRouter, errorResponse, unix } from "../../platform/http.ts";
+import { authorize, createRouter, errorResponse, jsonResponse, unix } from "../../platform/http.ts";
 import { HEARTBEAT_MS } from "../../platform/sse.ts";
 import {
   arrivalsSoFar,
@@ -94,24 +94,20 @@ export const eventsRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "事件",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(
-                  z.object({
-                    id: z.number(),
-                    type: z.string(),
-                    data: z.record(z.string(), z.unknown()),
-                    created_at: z.number(),
-                  }),
-                ),
-                next_after: z.number(),
+        200: jsonResponse(
+          "事件",
+          z.object({
+            items: z.array(
+              z.object({
+                id: z.number(),
+                type: z.string(),
+                data: z.record(z.string(), z.unknown()),
+                created_at: z.number(),
               }),
-            },
-          },
-        },
+            ),
+            next_after: z.number(),
+          }),
+        ),
         410: expired,
       },
     }),

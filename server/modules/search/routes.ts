@@ -1,7 +1,13 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { reachOf } from "../../platform/access.ts";
 import { isCrawler } from "../../platform/crawlers.ts";
-import { clientIp, createRouter, errorResponse } from "../../platform/http.ts";
+import {
+  clientIp,
+  createRouter,
+  errorResponse,
+  jsonResponse,
+  pageOf,
+} from "../../platform/http.ts";
 import { getBoard, getTagId } from "../boards/service.ts";
 import { threadJson, ThreadSchema } from "../threads/schemas.ts";
 import { threadsByIds } from "../threads/service.ts";
@@ -43,23 +49,16 @@ export const searchRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "结果",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(
-                  z.object({
-                    thread: ThreadSchema,
-                    post: z.object({ id: z.number(), floor: z.number() }),
-                    snippet: z.string().meta({ description: "命中处前后的纯文本" }),
-                  }),
-                ),
-                next_cursor: z.string().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "结果",
+          pageOf(
+            z.object({
+              thread: ThreadSchema,
+              post: z.object({ id: z.number(), floor: z.number() }),
+              snippet: z.string().meta({ description: "命中处前后的纯文本" }),
+            }),
+          ),
+        ),
         404: errorResponse("版块、标签或用户不存在"),
       },
     }),
@@ -109,16 +108,12 @@ export const searchRoutes = createRouter()
       summary: "相似问题：用提问原文找最像的 5 个帖子，score 在 0 到 1 之间",
       request: { query: z.object({ text: z.string().trim().min(1).max(2000) }) },
       responses: {
-        200: {
-          description: "最像的在前",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(z.object({ thread: ThreadSchema, score: z.number() })),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "最像的在前",
+          z.object({
+            items: z.array(z.object({ thread: ThreadSchema, score: z.number() })),
+          }),
+        ),
       },
     }),
     async (c) => {

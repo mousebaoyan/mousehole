@@ -7,14 +7,16 @@ import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import {
   actorOf,
+  type AppEnv,
   authorize,
   clientIp,
   createRouter,
   errorResponse,
   IdParam,
+  jsonBody,
+  jsonResponse,
   requireWeb,
   unix,
-  type AppEnv,
 } from "../../platform/http.ts";
 import {
   confirmLoginCode,
@@ -152,14 +154,10 @@ export const authRoutes = createRouter()
       path: "/auth/methods",
       summary: "开着的登录方式；邮件服务没配置时邮箱登录也算关闭",
       responses: {
-        200: {
-          description: "每种方式是否可用",
-          content: {
-            "application/json": {
-              schema: z.object({ code: z.boolean(), link: z.boolean(), email: z.boolean() }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "每种方式是否可用",
+          z.object({ code: z.boolean(), link: z.boolean(), email: z.boolean() }),
+        ),
       },
     }),
     async (c) => c.json(await loginMethods(), 200),
@@ -170,10 +168,7 @@ export const authRoutes = createRouter()
       path: "/auth/code",
       summary: "申请登录口令，5 分钟有效；同时给这个浏览器设置一个 Cookie，用来查询口令状态",
       responses: {
-        200: {
-          description: "口令和提示文案",
-          content: { "application/json": { schema: PendingCode.omit({ status: true }) } },
-        },
+        200: jsonResponse("口令和提示文案", PendingCode.omit({ status: true })),
         403: errorResponse("口令登录已关闭"),
         429: errorResponse("申请太频繁"),
       },
@@ -196,17 +191,13 @@ export const authRoutes = createRouter()
       path: "/auth/code",
       summary: "浏览器轮询口令状态；bot 确认后在这里建立会话",
       responses: {
-        200: {
-          description: "还在等确认，或者已经登录",
-          content: {
-            "application/json": {
-              schema: z.discriminatedUnion("status", [
-                PendingCode,
-                z.object({ status: z.literal("confirmed") }),
-              ]),
-            },
-          },
-        },
+        200: jsonResponse(
+          "还在等确认，或者已经登录",
+          z.discriminatedUnion("status", [
+            PendingCode,
+            z.object({ status: z.literal("confirmed") }),
+          ]),
+        ),
         403: errorResponse("账号已被封禁"),
         410: errorResponse("这个浏览器没有有效的口令，需要重新申请"),
       },
@@ -232,24 +223,13 @@ export const authRoutes = createRouter()
       path: "/bot/auth/code/confirm",
       summary: "以 X-Act-As 的身份确认登录口令，返回发起口令的浏览器的设备摘要",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({ code: z.string().regex(/^\d{6}$/, "验证码应为 6 位数字") }),
-            },
-          },
-        },
+        body: jsonBody(z.object({ code: z.string().regex(/^\d{6}$/, "验证码应为 6 位数字") })),
       },
       responses: {
-        200: {
-          description: "已确认，浏览器下一次查询时登录",
-          content: {
-            "application/json": {
-              schema: z.object({ device: z.string().meta({ example: "Chrome · macOS" }) }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "已确认，浏览器下一次查询时登录",
+          z.object({ device: z.string().meta({ example: "Chrome · macOS" }) }),
+        ),
         400: errorResponse("没有带 X-Act-As"),
         403: errorResponse("token 没有 auth 范围、口令登录已关闭，或者账号已被封禁"),
         404: errorResponse("口令无效或已过期"),
@@ -267,14 +247,10 @@ export const authRoutes = createRouter()
       path: "/bot/auth/links",
       summary: "给 X-Act-As 的成员签发一次性登录链接，10 分钟有效",
       responses: {
-        200: {
-          description: "私聊发给这位成员",
-          content: {
-            "application/json": {
-              schema: z.object({ url: z.string(), expires_at: z.number() }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "私聊发给这位成员",
+          z.object({ url: z.string(), expires_at: z.number() }),
+        ),
         400: errorResponse("没有带 X-Act-As"),
         403: errorResponse("token 没有 auth 范围、链接登录已关闭，或者账号已被封禁"),
         429: errorResponse("同一个人申请太频繁"),
@@ -293,7 +269,7 @@ export const authRoutes = createRouter()
       path: "/auth/email",
       summary: "把登录验证码发到 QQ号@qq.com",
       request: {
-        body: { required: true, content: { "application/json": { schema: z.object({ qq: Qq }) } } },
+        body: jsonBody(z.object({ qq: Qq })),
       },
       responses: {
         204: { description: "已发送，10 分钟内有效" },
@@ -314,17 +290,12 @@ export const authRoutes = createRouter()
       path: "/auth/email/verify",
       summary: "用邮件验证码登录",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                qq: Qq,
-                code: z.string().regex(/^\d{6}$/, "验证码应为 6 位数字"),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            qq: Qq,
+            code: z.string().regex(/^\d{6}$/, "验证码应为 6 位数字"),
+          }),
+        ),
       },
       responses: {
         204: { description: "已登录，会话写在 Cookie 里" },
@@ -344,10 +315,7 @@ export const authRoutes = createRouter()
       path: "/auth/link",
       summary: "使用一次性登录链接，建立会话",
       request: {
-        body: {
-          required: true,
-          content: { "application/json": { schema: z.object({ token: z.string() }) } },
-        },
+        body: jsonBody(z.object({ token: z.string() })),
       },
       responses: {
         204: { description: "已登录，会话写在 Cookie 里" },
@@ -381,12 +349,7 @@ export const authRoutes = createRouter()
       path: "/me/sessions",
       summary: "已登录的设备",
       responses: {
-        200: {
-          description: "按最近使用时间排序",
-          content: {
-            "application/json": { schema: z.object({ items: z.array(SessionSchema) }) },
-          },
-        },
+        200: jsonResponse("按最近使用时间排序", z.object({ items: z.array(SessionSchema) })),
         401: errorResponse("没有登录"),
       },
     }),

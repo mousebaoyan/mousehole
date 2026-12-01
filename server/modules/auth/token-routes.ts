@@ -6,6 +6,8 @@ import {
   createRouter,
   errorResponse,
   IdParam,
+  jsonBody,
+  jsonResponse,
   requireWeb,
   unix,
 } from "../../platform/http.ts";
@@ -52,12 +54,7 @@ export const tokenRoutes = createRouter()
       path: "/admin/tokens",
       summary: "bot token 列表，包括已吊销的；只能在网页上操作",
       responses: {
-        200: {
-          description: "最新的在前",
-          content: {
-            "application/json": { schema: z.object({ items: z.array(BotTokenSchema) }) },
-          },
-        },
+        200: jsonResponse("最新的在前", z.object({ items: z.array(BotTokenSchema) })),
         401: errorResponse("没有登录"),
         403: errorResponse("不是站长，或者用 bot token 调用"),
       },
@@ -83,29 +80,19 @@ export const tokenRoutes = createRouter()
       path: "/admin/tokens",
       summary: "创建 bot token；token 只在这次返回",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                name: z.string().trim().min(1).max(40),
-                bot_qq: z.number().int().min(10000),
-                scopes: z
-                  .array(z.enum(SCOPES))
-                  .min(1)
-                  .transform((s) => [...new Set(s)]),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            name: z.string().trim().min(1).max(40),
+            bot_qq: z.number().int().min(10000),
+            scopes: z
+              .array(z.enum(SCOPES))
+              .min(1)
+              .transform((s) => [...new Set(s)]),
+          }),
+        ),
       },
       responses: {
-        201: {
-          description: "已创建",
-          content: {
-            "application/json": { schema: z.object({ id: z.number(), token: z.string() }) },
-          },
-        },
+        201: jsonResponse("已创建", z.object({ id: z.number(), token: z.string() })),
         401: errorResponse("没有登录"),
         403: errorResponse("不是站长，或者用 bot token 调用"),
         409: errorResponse("这个 QQ 号是登录过的群友"),
@@ -147,12 +134,7 @@ export const memberTokenRoutes = createRouter()
       path: "/me/tokens",
       summary: "自己有效的令牌，最近用过的在前；只能在网页上",
       responses: {
-        200: {
-          description: "令牌",
-          content: {
-            "application/json": { schema: z.object({ items: z.array(MemberTokenSchema) }) },
-          },
-        },
+        200: jsonResponse("令牌", z.object({ items: z.array(MemberTokenSchema) })),
         401: errorResponse("没有登录"),
         403: errorResponse("用 token 调用"),
       },
@@ -176,28 +158,18 @@ export const memberTokenRoutes = createRouter()
       path: "/me/tokens",
       summary: "生成个人令牌；令牌只在这次返回",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                name: z.string().trim().min(1).max(24),
-                scopes: z.union([
-                  z.tuple([z.literal("read")]),
-                  z.tuple([z.literal("read"), z.literal("act")]),
-                ]),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            name: z.string().trim().min(1).max(24),
+            scopes: z.union([
+              z.tuple([z.literal("read")]),
+              z.tuple([z.literal("read"), z.literal("act")]),
+            ]),
+          }),
+        ),
       },
       responses: {
-        201: {
-          description: "已生成",
-          content: {
-            "application/json": { schema: z.object({ id: z.number(), token: z.string() }) },
-          },
-        },
+        201: jsonResponse("已生成", z.object({ id: z.number(), token: z.string() })),
         401: errorResponse("没有登录"),
         403: errorResponse("冻结的账号、站长，或者用 token 调用"),
       },

@@ -5,6 +5,8 @@ import {
   authorizeOwner,
   createRouter,
   errorResponse,
+  jsonBody,
+  jsonResponse,
   unix,
 } from "../../platform/http.ts";
 import { testMailboxes } from "../../platform/mail.ts";
@@ -102,10 +104,7 @@ export const adminRoutes = createRouter()
       path: "/site",
       summary: "页面要用的站点设置：公告横幅",
       responses: {
-        200: {
-          description: "站点设置",
-          content: { "application/json": { schema: z.object({ banner: z.string() }) } },
-        },
+        200: jsonResponse("站点设置", z.object({ banner: z.string() })),
       },
     }),
     async (c) => c.json({ banner: (await getSettings()).site.banner }, 200),
@@ -116,39 +115,35 @@ export const adminRoutes = createRouter()
       path: "/admin/overview",
       summary: "概览：成员、今天的内容、待处理的事、bot 的事件流和存储",
       responses: {
-        200: {
-          description: "群的同步状态见 /admin/groups",
-          content: {
-            "application/json": {
-              schema: z.object({
-                members: z.object({
-                  total: z.number(),
-                  activated: z.number(),
-                  frozen: z.number(),
-                }),
-                content: z.object({
-                  threads_today: z.number().meta({ description: "今天（北京时间）公开的帖子" }),
-                  posts_today: z.number().meta({ description: "今天公开的回复" }),
-                  pending: z.number().meta({ description: "待审核的帖子和回复" }),
-                  reports: z.number().meta({ description: "待处理的举报" }),
-                  archive_flags: z.number().meta({ description: "被反馈收录有误、还没处理的楼层" }),
-                  suggestions: z.number().meta({ description: "待处理的修改建议" }),
-                }),
-                events: z.object({
-                  streams: z.number().meta({ description: "现在连着的事件流" }),
-                  polled_at: z
-                    .number()
-                    .nullable()
-                    .meta({ description: "最近一次按游标拉取事件的时间，进程重启后为 null" }),
-                }),
-                storage: z.object({
-                  database: z.number().meta({ description: "数据库占用的字节数" }),
-                  uploads: z.number().meta({ description: "上传的图片占用的字节数，两种尺寸合计" }),
-                }),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "群的同步状态见 /admin/groups",
+          z.object({
+            members: z.object({
+              total: z.number(),
+              activated: z.number(),
+              frozen: z.number(),
+            }),
+            content: z.object({
+              threads_today: z.number().meta({ description: "今天（北京时间）公开的帖子" }),
+              posts_today: z.number().meta({ description: "今天公开的回复" }),
+              pending: z.number().meta({ description: "待审核的帖子和回复" }),
+              reports: z.number().meta({ description: "待处理的举报" }),
+              archive_flags: z.number().meta({ description: "被反馈收录有误、还没处理的楼层" }),
+              suggestions: z.number().meta({ description: "待处理的修改建议" }),
+            }),
+            events: z.object({
+              streams: z.number().meta({ description: "现在连着的事件流" }),
+              polled_at: z
+                .number()
+                .nullable()
+                .meta({ description: "最近一次按游标拉取事件的时间，进程重启后为 null" }),
+            }),
+            storage: z.object({
+              database: z.number().meta({ description: "数据库占用的字节数" }),
+              uploads: z.number().meta({ description: "上传的图片占用的字节数，两种尺寸合计" }),
+            }),
+          }),
+        ),
         403: errorResponse("不是管理员"),
       },
     }),
@@ -185,10 +180,7 @@ export const adminRoutes = createRouter()
       path: "/admin/settings",
       summary: "站点设置；密码只返回是否已设置",
       responses: {
-        200: {
-          description: "当前设置",
-          content: { "application/json": { schema: SettingsSchema } },
-        },
+        200: jsonResponse("当前设置", SettingsSchema),
         403: errorResponse("不是站长，或者用 bot token 调用"),
       },
     }),
@@ -223,49 +215,44 @@ export const adminRoutes = createRouter()
       summary:
         "修改站点设置，立即生效；只改带了的字段，notify.email 只改带了的类型。发信邮箱整组替换，某个邮箱不带密码就沿用这个账号原来的。改了什么记进操作日志，密码只记哪个邮箱改了",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                site: SiteSettings.partial().optional(),
-                login: LoginSettings.partial().optional(),
-                smtp: z
-                  .object({
-                    accounts: z
-                      .array(SmtpAccount.extend({ password: z.string().max(200).optional() }))
-                      .max(MAX_MAILBOXES),
-                  })
-                  .optional(),
-                bot: BotSettings.partial().optional(),
-                notify: z
-                  .object({
-                    email: z.partialRecord(z.enum(NOTIFICATION_TYPES), EmailPolicy).optional(),
-                    unactivated: z.boolean().optional(),
-                  })
-                  .optional(),
-                weekly: WeeklySettings.partial().optional(),
-                sponsor: z
-                  .object({
-                    payee: UserRefSchema.nullable().meta({ description: "只能是管理员" }),
-                    // Real ones run under 100; far longer won't fit in a code.
-                    wechat: z
-                      .string()
-                      .trim()
-                      .max(200)
-                      .regex(WECHAT_CODE, "微信收款码的内容应以 wxp:// 开头"),
-                    alipay: z
-                      .string()
-                      .trim()
-                      .max(200)
-                      .regex(ALIPAY_CODE, "支付宝收款码的内容应以 https://qr.alipay.com/ 开头"),
-                  })
-                  .partial()
-                  .optional(),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            site: SiteSettings.partial().optional(),
+            login: LoginSettings.partial().optional(),
+            smtp: z
+              .object({
+                accounts: z
+                  .array(SmtpAccount.extend({ password: z.string().max(200).optional() }))
+                  .max(MAX_MAILBOXES),
+              })
+              .optional(),
+            bot: BotSettings.partial().optional(),
+            notify: z
+              .object({
+                email: z.partialRecord(z.enum(NOTIFICATION_TYPES), EmailPolicy).optional(),
+                unactivated: z.boolean().optional(),
+              })
+              .optional(),
+            weekly: WeeklySettings.partial().optional(),
+            sponsor: z
+              .object({
+                payee: UserRefSchema.nullable().meta({ description: "只能是管理员" }),
+                // Real ones run under 100; far longer won't fit in a code.
+                wechat: z
+                  .string()
+                  .trim()
+                  .max(200)
+                  .regex(WECHAT_CODE, "微信收款码的内容应以 wxp:// 开头"),
+                alipay: z
+                  .string()
+                  .trim()
+                  .max(200)
+                  .regex(ALIPAY_CODE, "支付宝收款码的内容应以 https://qr.alipay.com/ 开头"),
+              })
+              .partial()
+              .optional(),
+          }),
+        ),
       },
       responses: {
         204: { description: "已保存" },
@@ -285,29 +272,20 @@ export const adminRoutes = createRouter()
       path: "/admin/settings/test-email",
       summary: "每个发信邮箱各给 QQ号@qq.com 发一封测试邮件",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": { schema: z.object({ qq: z.number().int().min(10000) }) },
-          },
-        },
+        body: jsonBody(z.object({ qq: z.number().int().min(10000) })),
       },
       responses: {
-        200: {
-          description: "每个邮箱的结果，按设置里的顺序",
-          content: {
-            "application/json": {
-              schema: z.object({
-                results: z.array(
-                  z.object({
-                    user: z.string(),
-                    error: z.string().nullable().meta({ description: "发送失败的原因" }),
-                  }),
-                ),
+        200: jsonResponse(
+          "每个邮箱的结果，按设置里的顺序",
+          z.object({
+            results: z.array(
+              z.object({
+                user: z.string(),
+                error: z.string().nullable().meta({ description: "发送失败的原因" }),
               }),
-            },
-          },
-        },
+            ),
+          }),
+        ),
         403: errorResponse("不是站长，或者用 bot token 调用"),
         503: errorResponse("邮件服务还没有配置"),
       },

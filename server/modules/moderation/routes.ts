@@ -9,6 +9,9 @@ import {
   errorResponse,
   IdParam,
   IntParam,
+  jsonBody,
+  jsonResponse,
+  pageOf,
   unix,
   UnixSeconds,
 } from "../../platform/http.ts";
@@ -29,10 +32,7 @@ import {
 const UserParam = z.object({ user: UserRefSchema });
 const Reason = z.string().trim().min(1).max(200);
 
-const ReportBody = {
-  required: true,
-  content: { "application/json": { schema: z.object({ reason: Reason }) } },
-};
+const ReportBody = jsonBody(z.object({ reason: Reason }));
 
 const reported = {
   204: { description: "已举报" },
@@ -98,18 +98,13 @@ export const moderationRoutes = createRouter()
       summary: "禁言（版主）或封禁（管理员）：until 是到期的 Unix 秒，null 是永久；已有的就换掉",
       request: {
         params: UserParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                type: z.enum(["mute", "ban"]),
-                until: UnixSeconds.positive().nullable(),
-                reason: Reason,
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            type: z.enum(["mute", "ban"]),
+            until: UnixSeconds.positive().nullable(),
+            reason: Reason,
+          }),
+        ),
       },
       responses: {
         204: { description: "已生效" },
@@ -211,17 +206,7 @@ export const moderationRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "举报",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(ReportSchema),
-                next_cursor: z.string().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse("举报", pageOf(ReportSchema)),
         403: errorResponse("不是版主"),
       },
     }),
@@ -249,14 +234,7 @@ export const moderationRoutes = createRouter()
       summary: "处理举报：resolved 已处理（内容另外删或隐藏），dismissed 驳回",
       request: {
         params: IdParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({ status: z.enum(["resolved", "dismissed"]) }),
-            },
-          },
-        },
+        body: jsonBody(z.object({ status: z.enum(["resolved", "dismissed"]) })),
       },
       responses: {
         204: { description: "已处理" },
@@ -304,12 +282,7 @@ export const moderationRoutes = createRouter()
       path: "/admin/archive-flags",
       summary: "被反馈收录有误、还公开着的楼层，反馈的人多的在前，再按最近反馈的时间，最多 100 层",
       responses: {
-        200: {
-          description: "楼层",
-          content: {
-            "application/json": { schema: z.object({ items: z.array(ArchiveFlagSchema) }) },
-          },
-        },
+        200: jsonResponse("楼层", z.object({ items: z.array(ArchiveFlagSchema) })),
         403: errorResponse("不是版主"),
       },
     }),
@@ -334,10 +307,7 @@ export const moderationRoutes = createRouter()
       path: "/admin/archive-flags/count",
       summary: "被反馈收录有误、还公开着的楼层有几层，后台的菜单上显示",
       responses: {
-        200: {
-          description: "层数",
-          content: { "application/json": { schema: z.object({ count: z.number() }) } },
-        },
+        200: jsonResponse("层数", z.object({ count: z.number() })),
         403: errorResponse("不是版主"),
       },
     }),

@@ -7,6 +7,8 @@ import {
   errorResponse,
   IdParam,
   Int,
+  jsonBody,
+  jsonResponse,
 } from "../../platform/http.ts";
 import {
   createBoard,
@@ -78,19 +80,9 @@ const TagFields = z.object({
 
 const SlugParam = z.object({ slug: z.string() });
 
-function json<T extends z.ZodType>(schema: T) {
-  return { required: true, content: { "application/json": { schema } } };
-}
+const boardResponse = jsonResponse("版块", BoardSchema);
 
-const boardResponse = {
-  description: "版块",
-  content: { "application/json": { schema: BoardSchema } },
-};
-
-const tagResponse = {
-  description: "标签",
-  content: { "application/json": { schema: TagSchema } },
-};
+const tagResponse = jsonResponse("标签", TagSchema);
 
 export const boardsRoutes = createRouter()
   .openapi(
@@ -99,12 +91,7 @@ export const boardsRoutes = createRouter()
       path: "/boards",
       summary: "版块列表，按后台排好的顺序；访客看不到仅成员版块",
       responses: {
-        200: {
-          description: "全部版块",
-          content: {
-            "application/json": { schema: z.object({ items: z.array(BoardSchema) }) },
-          },
-        },
+        200: jsonResponse("全部版块", z.object({ items: z.array(BoardSchema) })),
       },
     }),
     async (c) => {
@@ -131,7 +118,7 @@ export const boardsRoutes = createRouter()
       path: "/boards",
       summary: "新建版块，排在最后",
       request: {
-        body: json(
+        body: jsonBody(
           BoardFields.partial().extend({
             slug: z
               .string()
@@ -158,7 +145,9 @@ export const boardsRoutes = createRouter()
       summary: "修改版块；只改带了的字段。position 把版块移到第几位（从 0 开始），其他版块依次顺延",
       request: {
         params: SlugParam,
-        body: json(BoardFields.partial().extend({ position: z.number().int().min(0).optional() })),
+        body: jsonBody(
+          BoardFields.partial().extend({ position: z.number().int().min(0).optional() }),
+        ),
       },
       responses: {
         200: boardResponse,
@@ -197,10 +186,7 @@ export const boardsRoutes = createRouter()
       path: "/tags",
       summary: "标签列表：话题、院校、方向依次排列，同一类里用得多的在前",
       responses: {
-        200: {
-          description: "全部标签",
-          content: { "application/json": { schema: z.object({ items: z.array(TagSchema) }) } },
-        },
+        200: jsonResponse("全部标签", z.object({ items: z.array(TagSchema) })),
       },
     }),
     async (c) => c.json({ items: await listTags() }, 200),
@@ -210,7 +196,7 @@ export const boardsRoutes = createRouter()
       method: "post",
       path: "/tags",
       summary: "新建标签",
-      request: { body: json(TagFields) },
+      request: { body: jsonBody(TagFields) },
       responses: {
         201: tagResponse,
         403: errorResponse("不是版主"),
@@ -227,7 +213,7 @@ export const boardsRoutes = createRouter()
       method: "patch",
       path: "/tags/{id}",
       summary: "改名、改类别；只改带了的字段",
-      request: { params: IdParam, body: json(TagFields.partial()) },
+      request: { params: IdParam, body: jsonBody(TagFields.partial()) },
       responses: {
         200: tagResponse,
         403: errorResponse("不是版主"),
@@ -246,7 +232,7 @@ export const boardsRoutes = createRouter()
       method: "post",
       path: "/tags/{id}/merge",
       summary: "合并到另一个标签：帖子都改用那个标签，这个标签删除",
-      request: { params: IdParam, body: json(z.object({ into: Int })) },
+      request: { params: IdParam, body: jsonBody(z.object({ into: Int })) },
       responses: {
         200: { ...tagResponse, description: "合并后的标签" },
         403: errorResponse("不是版主"),

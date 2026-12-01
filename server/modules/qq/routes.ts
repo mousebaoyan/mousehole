@@ -1,6 +1,12 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { AppError } from "../../platform/errors.ts";
-import { authorize, createRouter, errorResponse, UnixSecondsParam } from "../../platform/http.ts";
+import {
+  authorize,
+  createRouter,
+  errorResponse,
+  jsonResponse,
+  UnixSecondsParam,
+} from "../../platform/http.ts";
 import { findLink, newAnswers } from "./service.ts";
 
 const MessageParams = z.object({
@@ -44,7 +50,7 @@ export const qqRoutes = createRouter()
       summary: "某条 QQ 消息对应的论坛帖子或回复",
       request: { params: MessageParams },
       responses: {
-        200: { description: "对应的内容", content: { "application/json": { schema: LinkSchema } } },
+        200: jsonResponse("对应的内容", LinkSchema),
         403: errorResponse("token 没有 read 范围"),
         404: errorResponse("这条消息没有对应的论坛内容"),
       },
@@ -70,7 +76,7 @@ export const qqRoutes = createRouter()
         }),
       },
       responses: {
-        200: { description: "新回答", content: { "application/json": { schema: AnswersSchema } } },
+        200: jsonResponse("新回答", AnswersSchema),
         403: errorResponse("token 没有 read 范围"),
       },
     }),
