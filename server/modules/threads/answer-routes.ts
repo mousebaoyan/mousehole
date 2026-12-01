@@ -1,12 +1,11 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { reachOf } from "../../platform/access.ts";
 import {
   actorOf,
   authorize,
-  can,
   createRouter,
   errorResponse,
   IntParam,
+  readerOf,
 } from "../../platform/http.ts";
 import { setAnswer } from "./answers.ts";
 import { threadDetailJson, threadResponse } from "./routes.ts";
@@ -31,15 +30,7 @@ export const answerRoutes = createRouter()
     async (c) => {
       const viewer = authorize(c, "act");
       const { id, post } = c.req.valid("param");
-      const thread = await setAnswer(
-        actorOf(c, viewer),
-        viewer,
-        can(c, "moderate"),
-        reachOf(viewer, c.var.token),
-        id,
-        post,
-        true,
-      );
+      const thread = await setAnswer(actorOf(c, viewer), viewer, readerOf(c), id, post, true);
       return c.json(threadDetailJson(thread, true), 200);
     },
   )
@@ -59,15 +50,7 @@ export const answerRoutes = createRouter()
     async (c) => {
       const viewer = authorize(c, "act");
       const { id, post } = c.req.valid("param");
-      const thread = await setAnswer(
-        actorOf(c, viewer),
-        viewer,
-        can(c, "moderate"),
-        reachOf(viewer, c.var.token),
-        id,
-        post,
-        false,
-      );
+      const thread = await setAnswer(actorOf(c, viewer), viewer, readerOf(c), id, post, false);
       return c.json(threadDetailJson(thread, true), 200);
     },
   );

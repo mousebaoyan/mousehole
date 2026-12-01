@@ -1,11 +1,10 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { GUEST, reachOf, type Reader } from "../../platform/access.ts";
+import { GUEST, type Reader } from "../../platform/access.ts";
 import { env } from "../../platform/env.ts";
 import {
   actorOf,
   authorize,
-  can,
   clientIp,
   createRouter,
   errorResponse,
@@ -409,12 +408,7 @@ export const threadsRoutes = createRouter()
     }),
     async (c) => {
       const viewer = authorize(c, "read");
-      const revisions = await listRevisions(
-        viewer,
-        can(c, "moderate"),
-        reachOf(viewer, c.var.token),
-        c.req.valid("param").id,
-      );
+      const revisions = await listRevisions(viewer, readerOf(c), c.req.valid("param").id);
       const items = revisions.map((r) => ({ ...r, created_at: unix(r.created_at) }));
       return c.json({ items }, 200);
     },

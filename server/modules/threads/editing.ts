@@ -31,18 +31,18 @@ import {
 export async function editPost(
   actor: Actor,
   viewer: Viewer,
-  staff: boolean,
-  reach: number,
+  reader: Reader,
   postId: number,
   change: { content: Content; source?: Source },
 ) {
-  const reader: Reader = { reach, id: viewer.id, staff };
   const post = await getPost(postId, reader);
   if (post.deleted_at !== null) throw postNotFound();
   const thread = await assertVisible(post.thread_id, reader);
   // L5 edits the floors of those below them.
-  const power = staff ? 0 : await levelPower(viewer, post.author_id, "anonymous" in post.author);
-  if (power < 5) assertMayChange(staff, viewer, post.author_id, thread.locked);
+  const power = reader.staff
+    ? 0
+    : await levelPower(viewer, post.author_id, "anonymous" in post.author);
+  if (power < 5) assertMayChange(reader.staff, viewer, post.author_id, thread.locked);
   const { source } = change;
   if (source) await assertNotLinked(source, postId);
   const { markdown } = await resolveContent(viewer, change.content, source, post.thread_id);
@@ -93,10 +93,9 @@ export async function editPost(
   return getPost(postId, reader);
 }
 
-export async function listRevisions(viewer: Viewer, staff: boolean, reach: number, postId: number) {
-  const reader: Reader = { reach, id: viewer.id, staff };
+export async function listRevisions(viewer: Viewer, reader: Reader, postId: number) {
   const post = await getPost(postId, reader);
-  if (!staff && post.author_id !== viewer.id) throw forbidden("只有作者和版主能看编辑记录");
+  if (!reader.staff && post.author_id !== viewer.id) throw forbidden("只有作者和版主能看编辑记录");
   const rows = await db
     .selectFrom("post_revisions")
     .select(["rev", "title", "body", "editor_id", "created_at"])
@@ -125,27 +124,27 @@ export type ThreadChange = {
 export async function editThread(
   actor: Actor,
   viewer: Viewer,
-  staff: boolean,
-  reach: number,
+  reader: Reader,
   threadId: number,
   change: ThreadChange,
 ) {
-  const reader: Reader = { reach, id: viewer.id, staff };
   const { title, tags, board: slug, locked, ...moderation } = change;
   const thread = await getThread(threadId, reader);
   // L4 changes the title, tags and board of threads by those below them, L5 also locks them; a
   // locked one only L5 may change. L3 only suggests (suggestions.ts).
-  const power = staff ? 0 : await levelPower(viewer, thread.author_id, thread.author_anonymous);
-  if (power < 4) assertMayChange(staff, viewer, thread.author_id, thread.locked);
+  const power = reader.staff
+    ? 0
+    : await levelPower(viewer, thread.author_id, thread.author_anonymous);
+  if (power < 4) assertMayChange(reader.staff, viewer, thread.author_id, thread.locked);
   else if (thread.locked && power < 5) throw new AppError(403, "thread_locked", "帖子已锁定");
-  if (!staff && (Object.keys(moderation).length > 0 || (slug !== undefined && power < 4))) {
+  if (!reader.staff && (Object.keys(moderation).length > 0 || (slug !== undefined && power < 4))) {
     throw forbidden("只有版主能置顶、加精和移动自己的帖子");
   }
-  if (!staff && locked !== undefined && power < 5) {
+  if (!reader.staff && locked !== undefined && power < 5) {
     throw forbidden("只有版主和 L5 能锁定帖子，L5 只能锁定等级比自己低的人的帖子");
   }
-  const board = slug === undefined ? null : await getBoard(slug, reach);
-  if (board && !staff) assertMayPost(viewer, board);
+  const board = slug === undefined ? null : await getBoard(slug, reader.reach);
+  if (board && !reader.staff) assertMayPost(viewer, board);
   const tagIds = tags === undefined ? null : await findTags(tags);
 
   await db.transaction().execute(async (trx) => {
@@ -232,17 +231,10 @@ export async function saveThreadChange(
 }
 
 // Authors can take back a thread nobody has replied to; moderators can remove any.
-export async function deleteThread(
-  actor: Actor,
-  viewer: Viewer,
-  staff: boolean,
-  reach: number,
-  threadId: number,
-) {
-  const reader: Reader = { reach, id: viewer.id, staff };
+export async function deleteThread(actor: Actor, viewer: Viewer, reader: Reader, threadId: number) {
   const thread = await getThread(threadId, reader);
-  assertMayChange(staff, viewer, thread.author_id, thread.locked);
-  if (!staff && thread.reply_count > 0) {
+  assertMayChange(reader.staff, viewer, thread.author_id, thread.locked);
+  if (!reader.staff && thread.reply_count > 0) {
     throw forbidden("帖子已有回复，不能删除；如需删除请联系版主");
   }
   await db.transaction().execute(async (trx) => {
@@ -266,21 +258,14 @@ export async function deleteThread(
 }
 
 // The floor keeps its number and shows as deleted. The opening post goes with its thread.
-export async function deletePost(
-  actor: Actor,
-  viewer: Viewer,
-  staff: boolean,
-  reach: number,
-  postId: number,
-) {
-  const reader: Reader = { reach, id: viewer.id, staff };
+export async function deletePost(actor: Actor, viewer: Viewer, reader: Reader, postId: number) {
   const post = await getPost(postId, reader);
   if (post.deleted_at !== null) throw postNotFound();
   if (post.floor === 1) {
     throw new AppError(400, "invalid_request", "主楼不能单独删除，可以删除整个帖子");
   }
   const thread = await assertVisible(post.thread_id, reader);
-  assertMayChange(staff, viewer, post.author_id, thread.locked);
+  assertMayChange(reader.staff, viewer, post.author_id, thread.locked);
 
   await db.transaction().execute(async (trx) => {
     // A deleted answer is no longer accepted. As the row was, locked, as in deleteThread.

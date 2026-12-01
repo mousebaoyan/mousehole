@@ -6,7 +6,6 @@ import {
   type AppEnv,
   authorize,
   authorizePosting,
-  can,
   createRouter,
   errorResponse,
   IdParam,
@@ -315,7 +314,7 @@ export const postingRoutes = createRouter()
       const thread =
         Object.keys(change).length === 0
           ? await getThread(id, readerOf(c))
-          : await editThread(actorOf(c, viewer), viewer, can(c, "moderate"), reach, id, change);
+          : await editThread(actorOf(c, viewer), viewer, readerOf(c), id, change);
       return c.json(threadDetailJson(thread, true), 200);
     },
   )
@@ -333,9 +332,7 @@ export const postingRoutes = createRouter()
     }),
     async (c) => {
       const viewer = authorize(c, "act");
-      const reach = reachOf(viewer, c.var.token);
-      const id = c.req.valid("param").id;
-      await deleteThread(actorOf(c, viewer), viewer, can(c, "moderate"), reach, id);
+      await deleteThread(actorOf(c, viewer), viewer, readerOf(c), c.req.valid("param").id);
       return c.body(null, 204);
     },
   )
@@ -380,7 +377,7 @@ export const postingRoutes = createRouter()
         await setPostStatus(actorOf(c, viewer), viewer, reach, id, status, reason ?? null);
       }
       if (content) {
-        await editPost(actorOf(c, viewer), viewer, can(c, "moderate"), reach, id, {
+        await editPost(actorOf(c, viewer), viewer, readerOf(c), id, {
           content,
           source,
         });
@@ -404,9 +401,7 @@ export const postingRoutes = createRouter()
     }),
     async (c) => {
       const viewer = authorize(c, "act");
-      const reach = reachOf(viewer, c.var.token);
-      const id = c.req.valid("param").id;
-      await deletePost(actorOf(c, viewer), viewer, can(c, "moderate"), reach, id);
+      await deletePost(actorOf(c, viewer), viewer, readerOf(c), c.req.valid("param").id);
       return c.body(null, 204);
     },
   )

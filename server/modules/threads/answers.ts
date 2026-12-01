@@ -13,15 +13,13 @@ import { assertMayChange, assertPublic, getThread } from "./service.ts";
 export async function setAnswer(
   actor: Actor,
   viewer: Viewer,
-  staff: boolean,
-  reach: number,
+  reader: Reader,
   threadId: number,
   postId: number,
   accepted: boolean,
 ) {
-  const reader: Reader = { reach, id: viewer.id, staff };
   const thread = await getThread(threadId, reader);
-  assertMayChange(staff, viewer, thread.author_id, thread.locked);
+  assertMayChange(reader.staff, viewer, thread.author_id, thread.locked);
   assertPublic(thread);
   if (thread.kind !== "question") {
     throw new AppError(400, "invalid_request", "只有问答帖子能采纳答案");
