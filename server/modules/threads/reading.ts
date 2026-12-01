@@ -2,7 +2,7 @@ import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import type { Reader, Viewer } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
-import { markReadByFloors } from "../notifications/service.ts";
+import { markReadByFloors } from "../notifications/inbox.ts";
 import { countReading, countReadsReceived } from "../users/activity.ts";
 import { assertVisible } from "./service.ts";
 

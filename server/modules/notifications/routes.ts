@@ -11,7 +11,8 @@ import {
 } from "../../platform/http.ts";
 import { liveStream } from "../../platform/sse.ts";
 import { WriterSchema } from "../users/schemas.ts";
-import { countUnread, listNotifications, markRead, onUnreadChange } from "./service.ts";
+import { countUnread, listNotifications, markRead } from "./inbox.ts";
+import { onUnreadChange } from "./live.ts";
 
 const NotificationSchema = z
   .object({

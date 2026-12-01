@@ -12,11 +12,8 @@ import { checkBadges, syncBadges } from "./modules/badges/service.ts";
 import { settleCoins } from "./modules/coins/service.ts";
 import { clearOldDrafts } from "./modules/drafts/service.ts";
 import { clearOldEvents, EVENTS_CHANNEL, eventsArrived } from "./modules/events/service.ts";
-import {
-  clearOldNotifications,
-  NOTIFICATIONS_CHANNEL,
-  unreadChanged,
-} from "./modules/notifications/service.ts";
+import { clearOldNotifications } from "./modules/notifications/inbox.ts";
+import { NOTIFICATIONS_CHANNEL, unreadChanged } from "./modules/notifications/live.ts";
 import { promoteActive, recheckL4 } from "./modules/levels/service.ts";
 import { clearOldSearchTerms, indexMissingPosts } from "./modules/search/service.ts";
 import { countVisits } from "./modules/stats/routes.ts";
