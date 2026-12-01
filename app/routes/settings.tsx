@@ -23,7 +23,8 @@ import {
 } from "../../server/modules/notifications/types.ts";
 import { BOT_NAME, STAFF, TIER_NAMES } from "../../server/platform/site.ts";
 import { AGENT_POSTING_LEVEL } from "../../server/platform/access.ts";
-import { BuyButton, buyLook, Customize, DEFAULT_STATUS_EMOJI } from "./settings-customize.tsx";
+import { Customize, DEFAULT_STATUS_EMOJI } from "./settings-customize.tsx";
+import { BuyButton, buyLook } from "./settings-looks.tsx";
 import { endOfDay, unixNow } from "~/time";
 import { useHydrated } from "~/hydrated";
 import {
