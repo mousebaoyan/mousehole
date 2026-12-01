@@ -1,43 +1,44 @@
+import { useEffect, useRef, useState } from "react";
+import { data, Link } from "react-router";
+import { cn } from "~/cn";
+import { Backdrop } from "~/components/backdrop";
+import { BadgeChip } from "~/components/badge-chip";
+import { BoardBadge } from "~/components/board-badge";
 import {
-  Award,
   ChevronDown,
   ChevronUp,
   Heart,
   MessageSquare,
   Pin,
-  Search,
   Snowflake,
   Sparkles,
 } from "~/components/icons";
-import { pageTitle } from "~/share-meta";
-import { useEffect, useRef, useState } from "react";
-import { data, Link } from "react-router";
-import { cn } from "~/cn";
-import { apiContext, failure } from "../api.server.ts";
-import { Pages } from "~/components/pages";
-import { BadgeChip, TIER_STYLES } from "~/components/badge-chip";
-import { Backdrop } from "~/components/backdrop";
-import { BoardBadge } from "~/components/board-badge";
 import { PostBody } from "~/components/post-body";
-import { PROSE } from "~/components/prose";
 import { ProgressBar } from "~/components/progress-bar";
-import { ThreadPages } from "~/components/thread-feed";
+import { PROSE } from "~/components/prose";
 import { UserAvatar } from "~/components/user-avatar";
 import { UserBadges } from "~/components/user-badges";
-import { StatusLine } from "~/components/user-status";
 import { RelationButtons, useRelations } from "~/components/user-card";
+import { StatusLine } from "~/components/user-status";
 import { useMe } from "~/forum";
 import { restrictionText } from "~/restriction";
+import { pageTitle } from "~/share-meta";
 import { ago, unixNow } from "~/time";
-import type { InferResponseType } from "hono/client";
-import type { Api } from "~/api-types";
-import type { Route } from "./+types/user.ts";
-import { ClearButtons, ModerationButtons } from "./user-moderation.tsx";
-import { VisitRecords } from "./user-visits.tsx";
-import { REACTIONS } from "./reactions.tsx";
-import { levelName, readTime, STAFF, TIER_NAMES } from "../../server/platform/site.ts";
-import { CLEARABLE } from "../../server/modules/users/customization.ts";
 import { RECENT_DAYS } from "../../server/modules/levels/rules.ts";
+import { CLEARABLE } from "../../server/modules/users/customization.ts";
+import { levelName, readTime, STAFF } from "../../server/platform/site.ts";
+import { apiContext, failure } from "../api.server.ts";
+import type { Route } from "./+types/user.ts";
+import {
+  type LoaderData,
+  PEOPLE,
+  type PeopleList,
+  ProfileLists,
+  type ProfileUser,
+  type Tab,
+  TABS,
+} from "./user-lists.tsx";
+import { ClearButtons, ModerationButtons } from "./user-moderation.tsx";
 
 export function meta({ loaderData }: Route.MetaArgs) {
   const { user, tab, list } = loaderData;
@@ -49,28 +50,6 @@ export function meta({ loaderData }: Route.MetaArgs) {
         : [TABS.find((t) => t.tab === tab)?.label ?? tab];
   return [{ title: pageTitle(...shown, user.display_name) }];
 }
-
-// What the page lists below the profile, ?tab=; likes and people only for members, and only
-// when the person shows them (design §9); visits only for the owner (design §10.1).
-const TABS = [
-  { tab: "threads", label: "帖子", only: null },
-  { tab: "posts", label: "回复", only: null },
-  { tab: "solved", label: "被采纳", only: null },
-  { tab: "badges", label: "徽章", only: null },
-  { tab: "likes", label: "赞过", only: "relations" },
-  { tab: "summary", label: "概要", only: null },
-  { tab: "people", label: "关系", only: "relations" },
-  { tab: "visits", label: "访问", only: "owner" },
-] as const;
-type Tab = (typeof TABS)[number]["tab"];
-
-const PEOPLE = [
-  { list: "following", label: "TA 关注的" },
-  { list: "followers", label: "粉丝" },
-  { list: "endorsing", label: "TA 认可的" },
-  { list: "endorsers", label: "认可 TA 的" },
-] as const;
-type PeopleList = (typeof PEOPLE)[number]["list"];
 
 export async function loader({ params, request, context }: Route.LoaderArgs) {
   const api = context.get(apiContext).users[":user"];
@@ -132,18 +111,6 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
     now: unixNow(),
   };
 }
-
-type LoaderData = Route.ComponentProps["loaderData"];
-// A page of floors or people, as the next pages of those tabs load.
-type ListPage = Pick<LoaderData, "posts" | "people" | "next_cursor" | "now">;
-// The pages of those tabs each entry of the history showed (components/pages.tsx).
-const kept = new Map<string, ListPage[]>();
-// A floor of theirs, or one they liked, which says with what and when.
-type UserPost = InferResponseType<Api["users"][":user"]["posts"]["$get"], 200>["items"][number] & {
-  emoji?: string;
-  liked_at?: number;
-};
-type Person = NonNullable<LoaderData["people"]>[number];
 
 // Following and 认可, from this page or the profile card anywhere; see useRelations.
 export async function action({ params, request, context }: Route.ActionArgs) {
@@ -229,37 +196,14 @@ function Profile({
   user,
   showcase,
   progress,
-  tab,
-  list,
-  threads,
-  posts,
-  summary,
-  people,
-  badges,
-  visits,
-  next_cursor,
-  now,
   actionData,
+  ...lists
 }: Omit<LoaderData, "user"> & {
-  user: Extract<LoaderData["user"], { members_only: false }>;
+  user: ProfileUser;
   actionData: Route.ComponentProps["actionData"];
 }) {
-  const me = useMe();
-  const staff = me !== null && STAFF.includes(me.role);
-  const self = me?.id === user.id;
-  // Members only, and only when they show them; theirs to themselves always.
-  const relationsShown = user.relations_public === true || self;
+  const self = useMe()?.id === user.id;
   const { stats } = user;
-  const relations = useRelations(user);
-  // What the group shows about them, only to members; the QQ number to guests too if the site
-  // says so.
-  const facts: string[] = [];
-  if (typeof user.qq === "number") facts.push(`QQ ${user.qq}`);
-  if (user.card && user.card !== user.display_name) facts.push(`群名片 ${user.card}`);
-  if (typeof user.joined_at === "number") facts.push(`群龄 ${age(user.joined_at, now)}`);
-  if (typeof user.last_sent_at === "number") {
-    facts.push(`${ago(user.last_sent_at, now)}在群里发言`);
-  }
   const numbers = [
     { label: "帖子", value: stats.threads },
     { label: "回复", value: stats.posts },
@@ -269,120 +213,15 @@ function Profile({
     { label: "读过的帖子", value: stats.threads_read },
     { label: "读过的回复", value: stats.posts_read },
   ];
-  const tabCounts: Partial<Record<Tab, number>> = {
-    threads: stats.threads,
-    posts: stats.posts,
-    solved: stats.solved,
-    badges: stats.badges,
-  };
 
   return (
     <div className={cn("flex flex-col gap-6", user.theme && `theme-${user.theme}`)}>
-      {/* With a background, a panel it lies under whole; its menus open past the panel's edge,
-          so the backdrop clips itself. */}
-      <header
-        className={cn(
-          "relative isolate flex items-start gap-4 sm:gap-5",
-          user.background ? "on-backdrop rounded-2xl border bg-card p-4 sm:p-5" : "px-1",
-        )}
-      >
-        {user.background && (
-          <Backdrop
-            background={user.background}
-            place="profile"
-            opacity={user.background_opacity}
-            className="-z-10 rounded-2xl"
-          />
-        )}
-        <UserAvatar
-          user={user}
-          className={cn(
-            "size-16 text-2xl sm:size-20 sm:text-3xl",
-            user.background && "ring-4 ring-card",
-          )}
-          frame
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h1 className="text-xl font-semibold break-all">{user.display_name}</h1>
-            <UserBadges user={user} />
-            {ROLES[user.role] && (
-              <span className="rounded bg-brand/15 px-1.5 py-px text-2xs font-medium text-brand-strong">
-                {ROLES[user.role]}
-              </span>
-            )}
-            {user.member_status === "frozen" && (
-              <span className="inline-flex items-center gap-1 rounded border px-1.5 py-px text-2xs text-muted-foreground">
-                <Snowflake className="size-3" /> 已冻结
-              </span>
-            )}
-          </div>
-          {user.user_status && <StatusLine status={user.user_status} className="mt-2" />}
-          {user.bio && <p className="mt-2 text-body">{user.bio}</p>}
-          {user.badges.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1">
-              {user.badges.map((b) => (
-                <BadgeChip key={b.id} badge={b} />
-              ))}
-            </div>
-          )}
-          {facts.length > 0 && (
-            <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-meta text-muted-foreground">
-              {facts.map((f) => (
-                <span key={f}>{f}</span>
-              ))}
-            </p>
-          )}
-          <p className="mt-2 flex gap-4 text-meta text-muted-foreground">
-            {[
-              { label: "关注", value: relations.following },
-              { label: "粉丝", value: relations.followers },
-              { label: "认可", value: relations.endorsements },
-            ].map((n) => (
-              <span key={n.label}>
-                <span className="font-semibold text-foreground tabular-nums">{n.value}</span>{" "}
-                {n.label}
-              </span>
-            ))}
-          </p>
-          <RelationButtons relations={relations} className="mt-4 max-w-72" />
-          {self && (
-            <p className="mt-3 flex gap-4 text-meta">
-              {[
-                { to: "/my/bookmarks", label: "我的收藏" },
-                { to: "/my/read", label: "已读" },
-                { to: "/drafts", label: "草稿" },
-              ].map((l) => (
-                <Link key={l.to} to={l.to} className="text-primary hover:underline">
-                  {l.label}
-                </Link>
-              ))}
-            </p>
-          )}
-          {user.restriction && (
-            <p className="mt-3 text-meta text-destructive">{restrictionText(user.restriction)}</p>
-          )}
-          {staff && user.role === "user" && (
-            <ModerationButtons
-              restriction={user.restriction ?? null}
-              admin={me.role === "admin" || me.role === "owner"}
-            />
-          )}
-          {staff && !self && (
-            <ClearButtons
-              name={user.display_name}
-              background={user.background !== null}
-              status={user.user_status !== null}
-              showcase={showcase.showcase_html !== null}
-            />
-          )}
-          {actionData?.ok === false && (
-            <p role="alert" className="mt-2 text-meta text-destructive">
-              {actionData.message}
-            </p>
-          )}
-        </div>
-      </header>
+      <ProfileHeader
+        user={user}
+        showcased={showcase.showcase_html !== null}
+        now={lists.now}
+        actionData={actionData}
+      />
 
       {showcase.showcase_html !== null && <Showcase key={user.id} html={showcase.showcase_html} />}
       {showcase.pins.length > 0 && <Pins pins={showcase.pins} />}
@@ -416,94 +255,142 @@ function Profile({
 
       {progress && <LevelProgress progress={progress} />}
 
-      <section>
-        {/* Switching lists keeps the reader where they are, below the profile. */}
-        <nav
-          aria-label="TA 的内容和关系"
-          className="-mx-1 mb-3 flex gap-1 overflow-x-auto px-2 [scrollbar-width:none]"
-        >
-          {TABS.filter(
-            (t) =>
-              t.only === null || (t.only === "relations" ? relationsShown : me?.role === "owner"),
-          ).map((t) => (
-            <Link
-              key={t.tab}
-              to={t.tab === "threads" ? "." : `?tab=${t.tab}`}
-              preventScrollReset
-              aria-current={t.tab === tab ? "page" : undefined}
-              className={cn(
-                "shrink-0 rounded-full px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground",
-                t.tab === tab && "bg-secondary font-medium text-foreground",
-              )}
-            >
-              {t.label}
-              {(tabCounts[t.tab] ?? 0) > 0 && (
-                <span className="ml-1 text-muted-foreground tabular-nums">{tabCounts[t.tab]}</span>
-              )}
-            </Link>
-          ))}
-          <Link
-            to={`/search?author=${user.id}`}
-            className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
-          >
-            <Search className="size-4" /> 搜索 TA 的帖子
-          </Link>
-        </nav>
-        {threads &&
-          (threads.length === 0 ? (
-            <Empty />
-          ) : (
-            <ThreadPages first={{ threads, next_cursor, now }} showBoard />
-          ))}
-        {posts &&
-          (posts.length === 0 ? (
-            <Empty />
-          ) : (
-            <ul className="stagger">
-              <Pages<ListPage>
-                kept={kept}
-                first={{ posts, people, next_cursor, now }}
-                next={(page) => page.next_cursor}
-              >
-                {(page) => page.posts && <PostRows posts={page.posts} now={page.now} />}
-              </Pages>
-            </ul>
-          ))}
-        {summary && <Summary summary={summary} now={now} />}
-        {badges && (badges.length === 0 ? <Empty /> : <BadgeList badges={badges} now={now} />)}
-        {visits && <VisitRecords first={{ visits, next_cursor, now }} />}
-        {people && (
-          <>
-            <nav aria-label="名单" className="mb-2 flex flex-wrap gap-1 px-1">
-              {PEOPLE.map((p) => (
-                <Link
-                  key={p.list}
-                  to={`?tab=people&list=${p.list}`}
-                  preventScrollReset
-                  aria-current={p.list === list ? "page" : undefined}
-                  className="rounded-full border px-3 py-1 text-meta text-muted-foreground hover:text-foreground aria-[current]:border-foreground/30 aria-[current]:text-foreground"
-                >
-                  {p.label}
-                </Link>
-              ))}
-            </nav>
-            {people.length === 0 ? (
-              <Empty />
-            ) : (
-              <ul className="stagger">
-                <Pages<ListPage>
-                  kept={kept}
-                  first={{ posts, people, next_cursor, now }}
-                  next={(page) => page.next_cursor}
-                >
-                  {(page) => page.people && <PeopleRows people={page.people} now={page.now} />}
-                </Pages>
-              </ul>
-            )}
-          </>
-        )}
-      </section>
+      <ProfileLists user={user} {...lists} />
     </div>
+  );
+}
+
+// Who they are, what the group shows of them, and what the reader may do about them.
+function ProfileHeader({
+  user,
+  showcased,
+  now,
+  actionData,
+}: {
+  user: ProfileUser;
+  showcased: boolean;
+  now: number;
+  actionData: Route.ComponentProps["actionData"];
+}) {
+  const me = useMe();
+  const staff = me !== null && STAFF.includes(me.role);
+  const self = me?.id === user.id;
+  const relations = useRelations(user);
+  // What the group shows about them, only to members; the QQ number to guests too if the site
+  // says so.
+  const facts: string[] = [];
+  if (typeof user.qq === "number") facts.push(`QQ ${user.qq}`);
+  if (user.card && user.card !== user.display_name) facts.push(`群名片 ${user.card}`);
+  if (typeof user.joined_at === "number") facts.push(`群龄 ${age(user.joined_at, now)}`);
+  if (typeof user.last_sent_at === "number") {
+    facts.push(`${ago(user.last_sent_at, now)}在群里发言`);
+  }
+  // With a background, a panel it lies under whole; its menus open past the panel's edge, so the
+  // backdrop clips itself.
+  return (
+    <header
+      className={cn(
+        "relative isolate flex items-start gap-4 sm:gap-5",
+        user.background ? "on-backdrop rounded-2xl border bg-card p-4 sm:p-5" : "px-1",
+      )}
+    >
+      {user.background && (
+        <Backdrop
+          background={user.background}
+          place="profile"
+          opacity={user.background_opacity}
+          className="-z-10 rounded-2xl"
+        />
+      )}
+      <UserAvatar
+        user={user}
+        className={cn(
+          "size-16 text-2xl sm:size-20 sm:text-3xl",
+          user.background && "ring-4 ring-card",
+        )}
+        frame
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h1 className="text-xl font-semibold break-all">{user.display_name}</h1>
+          <UserBadges user={user} />
+          {ROLES[user.role] && (
+            <span className="rounded bg-brand/15 px-1.5 py-px text-2xs font-medium text-brand-strong">
+              {ROLES[user.role]}
+            </span>
+          )}
+          {user.member_status === "frozen" && (
+            <span className="inline-flex items-center gap-1 rounded border px-1.5 py-px text-2xs text-muted-foreground">
+              <Snowflake className="size-3" /> 已冻结
+            </span>
+          )}
+        </div>
+        {user.user_status && <StatusLine status={user.user_status} className="mt-2" />}
+        {user.bio && <p className="mt-2 text-body">{user.bio}</p>}
+        {user.badges.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {user.badges.map((b) => (
+              <BadgeChip key={b.id} badge={b} />
+            ))}
+          </div>
+        )}
+        {facts.length > 0 && (
+          <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-meta text-muted-foreground">
+            {facts.map((f) => (
+              <span key={f}>{f}</span>
+            ))}
+          </p>
+        )}
+        <p className="mt-2 flex gap-4 text-meta text-muted-foreground">
+          {[
+            { label: "关注", value: relations.following },
+            { label: "粉丝", value: relations.followers },
+            { label: "认可", value: relations.endorsements },
+          ].map((n) => (
+            <span key={n.label}>
+              <span className="font-semibold text-foreground tabular-nums">{n.value}</span>{" "}
+              {n.label}
+            </span>
+          ))}
+        </p>
+        <RelationButtons relations={relations} className="mt-4 max-w-72" />
+        {self && (
+          <p className="mt-3 flex gap-4 text-meta">
+            {[
+              { to: "/my/bookmarks", label: "我的收藏" },
+              { to: "/my/read", label: "已读" },
+              { to: "/drafts", label: "草稿" },
+            ].map((l) => (
+              <Link key={l.to} to={l.to} className="text-primary hover:underline">
+                {l.label}
+              </Link>
+            ))}
+          </p>
+        )}
+        {user.restriction && (
+          <p className="mt-3 text-meta text-destructive">{restrictionText(user.restriction)}</p>
+        )}
+        {staff && user.role === "user" && (
+          <ModerationButtons
+            restriction={user.restriction ?? null}
+            admin={me.role === "admin" || me.role === "owner"}
+          />
+        )}
+        {staff && !self && (
+          <ClearButtons
+            name={user.display_name}
+            background={user.background !== null}
+            status={user.user_status !== null}
+            showcase={showcased}
+          />
+        )}
+        {actionData?.ok === false && (
+          <p role="alert" className="mt-2 text-meta text-destructive">
+            {actionData.message}
+          </p>
+        )}
+      </div>
+    </header>
   );
 }
 
@@ -575,159 +462,6 @@ function Pins({ pins }: { pins: LoaderData["showcase"]["pins"] }) {
         ))}
       </ul>
     </section>
-  );
-}
-
-// Every badge they have, gold first; those earned per floor list the latest floors.
-function BadgeList({ badges, now }: { badges: NonNullable<LoaderData["badges"]>; now: number }) {
-  return (
-    <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-      {badges.map((b) => (
-        <li key={b.id} className="min-w-0 rounded-2xl border bg-card px-4 py-3">
-          <div className="flex items-start gap-3">
-            <span
-              className={cn(
-                "mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full",
-                TIER_STYLES[b.tier],
-              )}
-            >
-              <Award className="size-5" aria-label={`${TIER_NAMES[b.tier]}徽章`} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <Link to={`/badges/${b.id}`} className="font-medium hover:underline">
-                {b.name}
-                {b.count > 1 && (
-                  <span className="ml-1 text-meta font-normal text-muted-foreground">
-                    ×{b.count}
-                  </span>
-                )}
-              </Link>
-              <p className="text-meta text-muted-foreground">{b.description}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">{ago(b.granted_at, now)}获得</p>
-              {b.posts.length > 0 && (
-                <ul className="mt-1.5 flex flex-col gap-0.5">
-                  {b.posts.map((p) => (
-                    <li key={p.post_id} className="truncate text-meta">
-                      <Link
-                        to={`/t/${p.thread_id}?floor=${p.floor}`}
-                        className="text-link hover:underline"
-                      >
-                        {p.title} #{p.floor}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Empty() {
-  return <p className="py-16 text-center text-sm text-muted-foreground">暂无内容</p>;
-}
-
-// Liked floors say with what, and when rather than when they were written.
-function PostRows({ posts, now }: { posts: UserPost[]; now: number }) {
-  return posts.map((p) => (
-    <li
-      key={p.id}
-      className="relative rounded-xl px-3 py-3.5 before:absolute before:inset-x-3 before:bottom-0 before:h-px before:bg-border/70 last:before:hidden transition-colors hover:bg-accent/60 sm:px-4"
-    >
-      <Link
-        to={`/t/${p.thread.id}?floor=${p.floor}`}
-        className="line-clamp-2 font-medium after:absolute after:inset-0"
-      >
-        {p.thread.title}
-      </Link>
-      <p className="mt-1 line-clamp-2 text-meta text-foreground/80">{p.excerpt}</p>
-      <p className="mt-1.5 flex items-center gap-3 text-xs text-muted-foreground">
-        {p.emoji !== undefined && <span>{REACTIONS.find((r) => r.key === p.emoji)?.emoji}</span>}
-        <span>#{p.floor}</span>
-        <span>{ago(p.liked_at ?? p.created_at, now)}</span>
-        {p.like_count > 0 && (
-          <span className="inline-flex items-center gap-1 tabular-nums">
-            <Heart className="size-3" /> {p.like_count}
-          </span>
-        )}
-      </p>
-    </li>
-  ));
-}
-
-function PeopleRows({ people, now }: { people: Person[]; now: number }) {
-  return people.map((p) => (
-    <li key={p.user.id}>
-      <Link
-        to={`/u/${p.user.id}`}
-        className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-accent/60 sm:px-4"
-      >
-        <UserAvatar user={p.user} className="size-9" />
-        <span className="min-w-0 flex-1 truncate font-medium">{p.user.display_name}</span>
-        <span className="shrink-0 text-xs text-muted-foreground">{ago(p.created_at, now)}</span>
-      </Link>
-    </li>
-  ));
-}
-
-function Summary({ summary, now }: { summary: NonNullable<LoaderData["summary"]>; now: number }) {
-  const { top_posts, likers, liked } = summary;
-  return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h2 className="px-1 text-sm font-medium">获赞最多</h2>
-        {top_posts.length === 0 ? (
-          <Empty />
-        ) : (
-          <ul className="mt-1">
-            <PostRows posts={top_posts} now={now} />
-          </ul>
-        )}
-      </div>
-      {likers && liked && (
-        <div className="grid gap-6 sm:grid-cols-2">
-          <Tally title="最常赞 TA 的人" people={likers} />
-          <Tally title="TA 最常赞的人" people={liked} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Tally({
-  title,
-  people,
-}: {
-  title: string;
-  people: NonNullable<NonNullable<LoaderData["summary"]>["likers"]>;
-}) {
-  return (
-    <div>
-      <h2 className="px-1 text-sm font-medium">{title}</h2>
-      {people.length === 0 ? (
-        <p className="px-1 py-6 text-meta text-muted-foreground">暂无</p>
-      ) : (
-        <ul className="mt-1">
-          {people.map((p) => (
-            <li key={p.user.id}>
-              <Link
-                to={`/u/${p.user.id}`}
-                className="flex items-center gap-3 rounded-xl px-1 py-1.5 hover:bg-accent/60"
-              >
-                <UserAvatar user={p.user} className="size-7" />
-                <span className="min-w-0 flex-1 truncate text-sm">{p.user.display_name}</span>
-                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
-                  <Heart className="size-3" /> {p.count}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   );
 }
 
