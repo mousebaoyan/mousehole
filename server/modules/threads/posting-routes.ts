@@ -34,13 +34,9 @@ import { getPost, getThread } from "./service.ts";
 // Abuse limits on posting (design §13): generous for a person, and for a bot token across everyone
 // it posts for, so a runaway plugin stops there.
 const MINUTE = 60_000;
-
 const HOUR = 60 * MINUTE;
-
 const THREADS_PER_HOUR = 20;
-
 const REPLIES_PER_10_MINUTES = 60;
-
 const BOT_POSTS_PER_MINUTE = 120;
 
 function limitBot(c: Context<AppEnv>) {
@@ -56,7 +52,6 @@ const Markdown = z
 const Status = z.enum(["visible", "hidden"]).meta({
   description: "版主：visible 审核通过或恢复，hidden 隐藏",
 });
-
 const Reason = z
   .string()
   .trim()
@@ -77,7 +72,6 @@ const Content = z.union([
 const Title = z.string().trim().min(4).max(80);
 
 const SOON_S = 600;
-
 const YEAR_S = 365 * 86_400;
 
 // When something set at posting ends: far enough off to mean it, and within a year to catch a

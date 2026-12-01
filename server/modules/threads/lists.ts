@@ -19,13 +19,11 @@ export const VIEWS = [
   "posted",
   "bookmarked",
 ] as const;
-
 export type ThreadView = (typeof VIEWS)[number];
 
 // Recomputed at most every 10 minutes: this week's threads by replies, likes and views, decayed
 // by age. Visibility and filters still apply when a list is read.
 const HOT_TTL_MS = 10 * 60_000;
-
 let hot: { ids: number[]; at: number } | undefined;
 
 async function hotIds() {
@@ -55,7 +53,6 @@ export function badCursor(): never {
 // design §8.9.
 const UNREAD = sql<boolean>`mine.last_read_at IS NOT NULL
   AND coalesce(upper(mine.read_floors) - 1, 0) < threads.floor_count`;
-
 // Questions asked on the forum with no accepted answer. Those collected from the groups are left
 // out: the groups mostly answered them, and their askers seldom come to accept (design §8.1).
 const UNSOLVED = sql<boolean>`threads.kind = 'question' AND threads.accepted_count = 0

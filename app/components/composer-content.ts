@@ -6,9 +6,7 @@ export type ThreadRef = {
   title: string;
   my_anonymity: "named" | "anonymous" | "optional" | null;
 };
-
 type ReplyRef = { id: number; floor: number; name: string };
-
 export type Kind = "discussion" | "question" | "poll" | "positioning" | "lottery";
 
 // A poll being set up, as the API takes it (design §8.11); blank options are left out on posting.

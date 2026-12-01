@@ -23,7 +23,6 @@ export async function assertRelationsShown(viewerId: number, userId: number) {
 }
 
 export const RELATION_LISTS = ["following", "followers", "endorsing", "endorsers"] as const;
-
 export type RelationList = (typeof RELATION_LISTS)[number];
 
 // Each list as the table it comes from, whose rows are about the person, and who is listed.

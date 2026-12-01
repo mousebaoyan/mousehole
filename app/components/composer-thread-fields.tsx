@@ -14,14 +14,11 @@ import { STAFF } from "../../server/platform/site.ts";
 
 // Where 保研定位 threads go, and the tag they come with, when the forum has them (design §8.14).
 const POSITIONING_BOARD = "qa";
-
 const POSITIONING_TAG = "定位";
 
 // The shortest title a thread may have; threads like a shorter one aren't looked up.
 const TITLE_MIN = 4;
-
 const TITLE_PAUSE_MS = 1000;
-
 const RELATED_SHOWN = 3;
 
 // 保研定位 titles are made up from the table, and lotteries ask nothing.

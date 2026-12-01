@@ -9,7 +9,6 @@ import { assertVisible } from "./service.ts";
 // ---- The reader's own: bookmarks and how closely they follow a thread
 
 export const NOTIFY_LEVELS = ["watching", "normal", "muted"] as const;
-
 export type NotifyLevel = (typeof NOTIFY_LEVELS)[number];
 
 // Bookmarking again keeps the first time, which the bookmark list is ordered by.

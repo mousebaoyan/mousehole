@@ -12,7 +12,6 @@ import { getLottery } from "./lotteries.ts";
 import { getPoll } from "./polls.ts";
 
 export const FLOOR_BATCH = 20;
-
 // Characters of a reply shown where it is listed away from its thread.
 export const EXCERPT = 140;
 

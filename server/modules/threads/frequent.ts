@@ -14,17 +14,13 @@ import { selectThreads, visibleThreads, withUsers } from "./service.ts";
 // apply when the list is read.
 
 const FREQUENT_MIN_ASKERS = 3;
-
 // Apart from the people, so that a question many asked over a day or two as news broke, such as
 // whether a school's places were gone, isn't one that keeps being asked.
 const FREQUENT_MIN_DAYS = 3;
-
 // Since the last time it was asked: what nobody asks any more drops out.
 const FREQUENT_WITHIN_DAYS = 90;
-
 // Far more than anyone reads through.
 const FREQUENT_MAX = 200;
-
 let frequent: { ids: number[]; askers: number[] } = { ids: [], askers: [] };
 
 // The words the plugin picks questions in the groups by (its suggest.py), any of them.
@@ -32,7 +28,6 @@ const ASKING =
   "[?？]|吗|嘛|呢|怎么|怎样|如何|哪|多少|几|什么|啥|能不能|可不可以|是不是|有没有|要不要|会不会|求";
 
 const beijingDay = (column: string) => sql`(${sql.ref(column)} AT TIME ZONE 'Asia/Shanghai')::date`;
-
 const person = (table: string) =>
   sql`(${sql.ref(`${table}.author_id`)}, ${sql.ref(`${table}.anonymous`)})`;
 

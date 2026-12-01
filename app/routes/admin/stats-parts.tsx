@@ -6,15 +6,11 @@ import type { Route } from "./+types/stats.ts";
 import { monthDay } from "./stats-chart.tsx";
 
 export type Data = Route.ComponentProps["loaderData"];
-
 export type Stats = Extract<Data, { stats: unknown }>["stats"];
 
 export const number = (n: number) => n.toLocaleString("zh-CN", { maximumFractionDigits: 1 });
-
 export const percent = (n: number) => `${number(n)}%`;
-
 export const hours = (seconds: number) => seconds / 3600;
-
 export const MB = 1024 ** 2;
 
 export type Day = Stats["days"][number];

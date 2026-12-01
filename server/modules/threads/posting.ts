@@ -92,11 +92,9 @@ function via(actor: Actor, source: Source | undefined) {
 // What levels allow (design §6.6). Moderators and admins aren't held by any of it.
 // Polls and lotteries.
 const KIND_LEVEL = 2;
-
 // L0's limits, which content synced from the groups doesn't count towards: links in a floor, as
 // posted or edited, and floors posted a day.
 const L0_LINKS = 2;
-
 const L0_PER_DAY = { thread: 3, reply: 20 };
 
 // `kind` is null for an edit.

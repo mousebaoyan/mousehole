@@ -57,7 +57,6 @@ const MeSchema = z
 
 // Behind a card and a page (design §8.16): a preset, or their own picture cut for each.
 export const BackgroundUrls = z.object({ card_url: z.string(), profile_url: z.string() });
-
 const BackgroundSchema = z
   .union([z.object({ preset: z.enum(BACKGROUNDS), moving: z.boolean() }), BackgroundUrls])
   .nullable()

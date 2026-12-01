@@ -42,11 +42,8 @@ import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 
 const HEIGHT_KEY = "composer-height";
-
 const MIN_HEIGHT = 240;
-
 const COLLAPSED_HEIGHT = 48;
-
 // Room for a new thread's title, board and tags, or a poll's or lottery's settings and a few
 // options or prizes, besides the text.
 const SETUP_HEIGHT = 560;

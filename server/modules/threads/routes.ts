@@ -150,7 +150,6 @@ type Thread = Awaited<ReturnType<typeof getThread>>;
 
 // Characters of the opening post in a thread's details, for the card a shared link shows.
 const SHARE_EXCERPT = 100;
-
 type Post = Awaited<ReturnType<typeof getPost>>;
 
 // The reader's own on these floors: reactions and boosts, and which of those collected from the
