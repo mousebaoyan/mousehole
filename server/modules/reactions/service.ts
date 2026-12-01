@@ -6,7 +6,8 @@ import { recordAudit } from "../audit/service.ts";
 import { notifyOnPost } from "../notifications/service.ts";
 import { postedAt, type Source } from "../qq/service.ts";
 import { writesAnonymously } from "../threads/anonymity.ts";
-import { aliasIn, countBoosts, countReaction, getPost } from "../threads/service.ts";
+import { countBoosts, countReaction } from "../threads/counters.ts";
+import { aliasIn, getPost } from "../threads/service.ts";
 import { countActive, shownToGuests, userBriefs, writer } from "../users/service.ts";
 
 // The heart is the like; every reaction counts as one. See design §8.1.

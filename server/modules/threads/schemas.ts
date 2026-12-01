@@ -4,7 +4,7 @@ import { BOUNTY_DAYS } from "../coins/rules.ts";
 import { UserBriefSchema, WriterSchema } from "../users/schemas.ts";
 import type { Lottery } from "./lotteries.ts";
 import type { Poll } from "./polls.ts";
-import type { threadsByIds } from "./service.ts";
+import type { threadsByIds } from "./lists.ts";
 import type { Suggestion } from "./suggestions.ts";
 
 export const BoardBriefSchema = z.object({ slug: z.string(), name: z.string(), color: z.string() });

@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { as, createUser, login, ownerSession } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
-import { countFrequent } from "./service.ts";
+import { countFrequent } from "./frequent.ts";
 
 const api = testClient(app).api.v1;
 

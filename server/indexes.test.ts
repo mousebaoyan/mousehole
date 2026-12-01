@@ -4,7 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { as, createUser, login } from "../test/fixtures.ts";
 import { app } from "./app.ts";
-import { countFrequent } from "./modules/threads/service.ts";
+import { countFrequent } from "./modules/threads/frequent.ts";
 import { db } from "./platform/db.ts";
 import { env } from "./platform/env.ts";
 

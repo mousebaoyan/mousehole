@@ -15,7 +15,7 @@ import { botListening } from "../events/service.ts";
 import { emailPolicies, NOTIFICATION_TYPES } from "../notifications/service.ts";
 import { countArchiveFlags, countOpenReports } from "../moderation/service.ts";
 import { countOpenSuggestions } from "../threads/suggestions.ts";
-import { contentStats } from "../threads/service.ts";
+import { contentStats } from "../threads/review.ts";
 import { uploadBytes } from "../uploads/service.ts";
 import { memberStats } from "../users/service.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";

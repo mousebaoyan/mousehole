@@ -35,7 +35,8 @@ import { coinBalance } from "../coins/service.ts";
 import { setCustomName } from "../members/service.ts";
 import { NOTIFICATION_TYPES, notifyPrefs } from "../notifications/service.ts";
 import { exportOwnBoosts } from "../reactions/service.ts";
-import { countMine, exportOwnPosts, listPins } from "../threads/service.ts";
+import { countMine, listPins } from "../threads/lists.ts";
+import { exportOwnPosts } from "../threads/user-posts.ts";
 import { backgroundOf, BACKGROUNDS_DIR, backgroundUrls, uploadBackground } from "./backgrounds.ts";
 import {
   BACKGROUND_OPACITY,

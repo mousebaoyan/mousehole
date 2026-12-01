@@ -10,7 +10,7 @@ import {
 } from "../../platform/http.ts";
 import { getBoard, getTagId } from "../boards/service.ts";
 import { threadJson, ThreadSchema } from "../threads/schemas.ts";
-import { threadsByIds } from "../threads/service.ts";
+import { threadsByIds } from "../threads/lists.ts";
 import { UserRefSchema } from "../users/schemas.ts";
 import { findUserId } from "../users/service.ts";
 import { recordSearch, search, similar, SORTS } from "./service.ts";

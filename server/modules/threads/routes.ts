@@ -50,40 +50,26 @@ import { summaryLeads, threadSummary } from "../summaries/service.ts";
 import { assertRelationsShown, findUserId, relationsShown, userBriefs } from "../users/service.ts";
 import {
   countTabs,
-  createPost,
-  createThread,
-  deletePost,
-  deleteThread,
-  editPost,
-  editThread,
-  frequentTopics,
-  getPost,
-  getThread,
-  listPosts,
-  listReplies,
-  listRevisions,
-  revealAliases,
   listThreads,
-  listModerated,
-  likeTallies,
-  listFrequent,
-  listLikedPosts,
-  listUserPosts,
-  MAX_BODY,
-  NOTIFY_LEVELS,
   PAGE_SIZE,
   publicThreads,
+  VIEWS,
+  type ThreadView,
+} from "./lists.ts";
+import { createPost, createThread, MAX_BODY } from "./posting.ts";
+import { deletePost, deleteThread, editPost, editThread, listRevisions } from "./editing.ts";
+import { frequentTopics, listFrequent } from "./frequent.ts";
+import { getPost, getThread, listPosts, listReplies, revealAliases } from "./service.ts";
+import { listModerated, setPostStatus, setThreadStatus } from "./review.ts";
+import { likeTallies, listLikedPosts, listUserPosts, topPosts } from "./user-posts.ts";
+import {
+  NOTIFY_LEVELS,
   recordReading,
   recordView,
   setBookmark,
   setNotifyLevel,
-  setPostStatus,
-  setAnswer,
-  setThreadStatus,
-  topPosts,
-  VIEWS,
-  type ThreadView,
-} from "./service.ts";
+} from "./reading.ts";
+import { setAnswer } from "./answers.ts";
 
 // A floor in lists of someone's posts: what it says, where and when.
 const UserPostSchema = z.object({

@@ -13,7 +13,9 @@ import { dropSummary } from "../summaries/service.ts";
 import { countUserPosts } from "../users/service.ts";
 import { threadMerged } from "./events.ts";
 import { whyUnmergeable } from "./merge-rules.ts";
-import { countThread, getThread, saveThreadChange } from "./service.ts";
+import { countThread } from "./counters.ts";
+import { getThread } from "./service.ts";
+import { saveThreadChange } from "./editing.ts";
 
 // A moderator merges one thread into another (design §8.20): its floors join the other's, all
 // numbered anew by when they were posted, and it is gone, its old address leading to where its

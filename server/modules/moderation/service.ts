@@ -8,7 +8,8 @@ import { excerpt } from "../../platform/markdown.ts";
 import { recordAudit } from "../audit/service.ts";
 import { endAllSessions, revokeTokensOf } from "../auth/service.ts";
 import { recordEvent } from "../events/service.ts";
-import { getPost, holdReported, releaseReported, reportHolds } from "../threads/service.ts";
+import { holdReported, releaseReported, reportHolds } from "../threads/review.ts";
+import { getPost } from "../threads/service.ts";
 import {
   anonymousBrief,
   findMember,

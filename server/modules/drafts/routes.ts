@@ -8,7 +8,7 @@ import {
   requireWeb,
   unix,
 } from "../../platform/http.ts";
-import { MAX_BODY } from "../threads/service.ts";
+import { MAX_BODY } from "../threads/posting.ts";
 import { deleteDraft, getDraft, listDrafts, saveDraft } from "./service.ts";
 
 // `new` for the new thread, or the ID of the thread a reply is for.
