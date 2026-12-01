@@ -10,7 +10,7 @@ import { moveNotifications, notifyOnPost } from "../notifications/service.ts";
 import { moveLinks } from "../qq/service.ts";
 import { indexPost } from "../search/service.ts";
 import { dropSummary } from "../summaries/service.ts";
-import { countUserPosts } from "../users/service.ts";
+import { countUserPosts } from "../users/activity.ts";
 import { threadMerged } from "./events.ts";
 import { whyUnmergeable } from "./merge-rules.ts";
 import { countThread } from "./counters.ts";

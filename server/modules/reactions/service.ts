@@ -8,7 +8,8 @@ import { postedAt, type Source } from "../qq/service.ts";
 import { writesAnonymously } from "../threads/anonymity.ts";
 import { countBoosts, countReaction } from "../threads/counters.ts";
 import { aliasIn, getPost } from "../threads/service.ts";
-import { countActive, shownToGuests, userBriefs, writer } from "../users/service.ts";
+import { countActive } from "../users/activity.ts";
+import { shownToGuests, userBriefs, writer } from "../users/service.ts";
 
 // The heart is the like; every reaction counts as one. See design §8.1.
 export const REACTIONS = [

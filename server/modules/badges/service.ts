@@ -9,7 +9,8 @@ import { recordAudit } from "../audit/service.ts";
 import { readable } from "../boards/service.ts";
 import { recordEvent } from "../events/service.ts";
 import { notifyBadges } from "../notifications/service.ts";
-import { dropRevokedBadge, shownToGuests, userBriefs } from "../users/service.ts";
+import { dropRevokedBadge } from "../users/settings.ts";
+import { shownToGuests, userBriefs } from "../users/service.ts";
 import type { EVENT_FRAMES } from "../users/customization.ts";
 import { GROUPINGS, haveOf, RULES, type Tier } from "./rules.ts";
 

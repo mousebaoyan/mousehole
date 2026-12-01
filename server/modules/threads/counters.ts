@@ -1,7 +1,7 @@
 import { type RawBuilder, sql, type Transaction } from "kysely";
 import type { DB, Json } from "../../../db/types.ts";
 import { countBoard, countTags } from "../boards/service.ts";
-import { countLikes, countThreadReplies, countUserPosts } from "../users/service.ts";
+import { countLikes, countThreadReplies, countUserPosts } from "../users/activity.ts";
 
 // A thread in or out of its board's, tags' and author's counts, with the replies in it, also in
 // their authors'. Anonymous threads stay out of the author's, which would otherwise rise as one is

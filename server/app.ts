@@ -33,7 +33,10 @@ import { reviewRoutes } from "./modules/threads/review-routes.ts";
 import { serveSitemap, threadsRoutes } from "./modules/threads/routes.ts";
 import { suggestionRoutes } from "./modules/threads/suggestion-routes.ts";
 import { serveUpload, uploadsRoutes } from "./modules/uploads/routes.ts";
+import { customizationRoutes } from "./modules/users/customization-routes.ts";
+import { relationRoutes } from "./modules/users/relation-routes.ts";
 import { serveAvatar, serveBackground, usersRoutes } from "./modules/users/routes.ts";
+import { settingsRoutes } from "./modules/users/settings-routes.ts";
 import { weeklyRoutes } from "./modules/weekly/routes.ts";
 import { UNWELCOME_CRAWLERS } from "./platform/crawlers.ts";
 import { db } from "./platform/db.ts";
@@ -49,6 +52,9 @@ const api = createRouter()
   .route("/", memberTokenRoutes)
   .route("/", oauthRoutes)
   .route("/", usersRoutes)
+  .route("/", relationRoutes)
+  .route("/", settingsRoutes)
+  .route("/", customizationRoutes)
   .route("/", levelsRoutes)
   .route("/", badgesRoutes)
   .route("/", coinsRoutes)

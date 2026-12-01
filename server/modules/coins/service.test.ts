@@ -5,7 +5,7 @@ import { as, createUser, login, nextQq, ownerSession } from "../../../test/fixtu
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
 import { createBotToken } from "../auth/service.ts";
-import { recordSeen } from "../users/service.ts";
+import { recordSeen } from "../users/activity.ts";
 import { settleCoins } from "./service.ts";
 
 const api = testClient(app).api.v1;

@@ -17,7 +17,7 @@ import { countArchiveFlags, countOpenReports } from "../moderation/service.ts";
 import { countOpenSuggestions } from "../threads/suggestions.ts";
 import { contentStats } from "../threads/review.ts";
 import { uploadBytes } from "../uploads/service.ts";
-import { memberStats } from "../users/service.ts";
+import { memberStats } from "../users/activity.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { databaseBytes, payeeOf, updateSettings } from "./service.ts";
 

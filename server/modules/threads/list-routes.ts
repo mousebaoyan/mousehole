@@ -12,7 +12,8 @@ import {
 } from "../../platform/http.ts";
 import { summaryLeads } from "../summaries/service.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
-import { assertRelationsShown, findUserId, relationsShown, userBriefs } from "../users/service.ts";
+import { assertRelationsShown, relationsShown } from "../users/relations.ts";
+import { findUserId, userBriefs } from "../users/service.ts";
 import { frequentTopics, listFrequent } from "./frequent.ts";
 import { countTabs, listThreads, PAGE_SIZE, type ThreadView, VIEWS } from "./lists.ts";
 import { threadJson, ThreadSchema } from "./schemas.ts";

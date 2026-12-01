@@ -19,7 +19,8 @@ import { getSettings } from "../../platform/settings.ts";
 import { hashToken, newToken } from "../../platform/tokens.ts";
 import { recordAudit } from "../audit/service.ts";
 import { deviceSummary } from "./device.ts";
-import { ensureBotUser, findMember, recordLogin, recordSeen } from "../users/service.ts";
+import { recordLogin, recordSeen } from "../users/activity.ts";
+import { ensureBotUser, findMember } from "../users/service.ts";
 import { SITE_NAME, STAFF } from "../../platform/site.ts";
 
 export const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
