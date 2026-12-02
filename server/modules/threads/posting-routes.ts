@@ -36,7 +36,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const THREADS_PER_HOUR = 20;
 const REPLIES_PER_10_MINUTES = 60;
-const BOT_POSTS_PER_MINUTE = 120;
+const BOT_POSTS_PER_MINUTE = 600;
 
 function limitBot(c: Context<AppEnv>) {
   const { token } = c.var;
