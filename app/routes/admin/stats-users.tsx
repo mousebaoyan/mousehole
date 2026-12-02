@@ -32,7 +32,7 @@ export function ActiveUsers({ users, sort, staff }: Extract<Data, { tab: "users"
   return (
     <Section
       title="活跃用户"
-      description={`这段时间在论坛上最活跃的 30 位成员，只统计本人在网页上的操作，不含群里收录、${BOT_NAME} 代发和匿名的内容`}
+      description={`这段时间在论坛上最活跃的 30 位成员，只统计本人在网页上的操作，不含群里收录、${BOT_NAME} 代发、Agent 和匿名的内容`}
     >
       <label htmlFor={staffId} className="inline-flex items-center gap-2 text-sm">
         <Checkbox

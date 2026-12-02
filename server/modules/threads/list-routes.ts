@@ -53,6 +53,24 @@ const PersonCountSchema = z.object({ user: UserBriefSchema, count: z.number() })
 // Lists of the reader's own, for someone signed in.
 const OWN_VIEWS = new Set<ThreadView>(["unvoted", "unread", "read", "posted", "bookmarked"]);
 
+// Also the MCP's tools' (server/agent/mcp.ts).
+export const ThreadListQuery = z.object({
+  board: z.string().optional(),
+  tag: z.string().optional(),
+  view: z.enum(VIEWS).default("latest").meta({
+    description:
+      "latest 按最后回复，created 按发布时间，hot 热门，unsolved 待解答；要登录的：unvoted 待投票，他人发的、还在投票、自己没投过的投票帖，unread 读过、之后有新楼层，read 读过的、按最后阅读时间，posted 自己发过或回复过的，bookmarked 自己收藏的、按收藏时间",
+  }),
+  cursor: z.string().optional(),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(PAGE_SIZE)
+    .optional()
+    .meta({ description: "每页几个，默认也是最多 30 个" }),
+});
+
 export const listRoutes = createRouter()
   .openapi(
     createRoute({
@@ -60,22 +78,7 @@ export const listRoutes = createRouter()
       path: "/threads",
       summary: "帖子列表",
       request: {
-        query: z.object({
-          board: z.string().optional(),
-          tag: z.string().optional(),
-          view: z.enum(VIEWS).default("latest").meta({
-            description:
-              "latest 按最后回复，created 按发布时间，hot 热门，unsolved 待解答；要登录的：unvoted 待投票，他人发的、还在投票、自己没投过的投票帖，unread 读过、之后有新楼层，read 读过的、按最后阅读时间，posted 自己发过或回复过的，bookmarked 自己收藏的、按收藏时间",
-          }),
-          cursor: z.string().optional(),
-          limit: z.coerce
-            .number()
-            .int()
-            .min(1)
-            .max(PAGE_SIZE)
-            .optional()
-            .meta({ description: "每页几个，默认也是最多 30 个" }),
-        }),
+        query: ThreadListQuery,
       },
       responses: {
         200: jsonResponse("每页最多 30 个；最新列表的第一页先列置顶的帖子", pageOf(ThreadSchema)),

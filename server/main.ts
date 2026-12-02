@@ -6,7 +6,9 @@ import { createHonoServer } from "react-router-hono-server/node";
 import { routes } from "virtual:react-router/server-build";
 import { apiContext, createApi } from "../app/api.server.ts";
 import { nonceContext } from "../app/nonce.ts";
+import { agentApp } from "./agent/routes.ts";
 import { app } from "./app.ts";
+import { clearUnusedAgentApps } from "./modules/auth/oauth.ts";
 import { clearExpiredLogins } from "./modules/auth/service.ts";
 import { checkBadges, syncBadges } from "./modules/badges/service.ts";
 import { settleCoins } from "./modules/coins/service.ts";
@@ -67,6 +69,7 @@ every(3600_000, "Counting frequent questions", countFrequent);
 const DAY_MS = 24 * 3600_000;
 every(DAY_MS, "Clearing unused uploads", clearUnusedUploads);
 every(DAY_MS, "Clearing expired logins", clearExpiredLogins);
+every(DAY_MS, "Clearing unused Agent apps", clearUnusedAgentApps);
 every(DAY_MS, "Clearing old idempotency keys", clearIdempotencyKeys);
 every(DAY_MS, "Clearing old notifications", clearOldNotifications);
 every(DAY_MS, "Clearing old events", clearOldEvents);
@@ -123,6 +126,7 @@ export default await createHonoServer<{ Variables: SecureHeadersVariables & AppE
   },
   configure(server) {
     server.use(compressResponses);
+    server.route("/", agentApp);
     server.route("/", app);
     // Only the pages, which React Router serves after these routes.
     server.use(atPublicOrigin);
@@ -131,7 +135,11 @@ export default await createHonoServer<{ Variables: SecureHeadersVariables & AppE
     const context = new RouterContextProvider();
     context.set(
       apiContext,
-      createApi(c.req.raw, { viewer: c.var.viewer, sessionId: c.var.sessionId }),
+      createApi(c.req.raw, {
+        viewer: c.var.viewer,
+        sessionId: c.var.sessionId,
+        token: c.var.token,
+      }),
     );
     context.set(nonceContext, c.get("secureHeadersNonce"));
     return context;

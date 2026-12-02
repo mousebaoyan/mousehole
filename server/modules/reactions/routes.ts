@@ -48,6 +48,11 @@ const changed = {
   404: errorResponse("回复不存在"),
 };
 
+// Also the MCP's tools' (server/agent/mcp.ts).
+export const ReactionBody = z
+  .object({ emoji: z.enum(REACTIONS), ...archived })
+  .refine(createdWithSource, CREATED_WITH_SOURCE);
+
 export const reactionsRoutes = createRouter()
   .openapi(
     createRoute({
@@ -56,11 +61,7 @@ export const reactionsRoutes = createRouter()
       summary: "表情回应：每人一个，已有就替换；heart 就是点赞",
       request: {
         params: IdParam,
-        body: jsonBody(
-          z
-            .object({ emoji: z.enum(REACTIONS), ...archived })
-            .refine(createdWithSource, CREATED_WITH_SOURCE),
-        ),
+        body: jsonBody(ReactionBody),
       },
       responses: changed,
     }),

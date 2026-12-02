@@ -6,7 +6,12 @@ import { auditRoutes } from "./modules/audit/routes.ts";
 import { authenticate, authRoutes, bearerToken } from "./modules/auth/routes.ts";
 import { badgesRoutes } from "./modules/badges/routes.ts";
 import { coinsRoutes } from "./modules/coins/routes.ts";
-import { oauthRoutes, serveToken } from "./modules/auth/oauth-routes.ts";
+import {
+  oauthRoutes,
+  serveRegistration,
+  serveServerMetadata,
+  serveToken,
+} from "./modules/auth/oauth-routes.ts";
 import { memberTokenRoutes, tokenRoutes } from "./modules/auth/token-routes.ts";
 import { boardsRoutes } from "./modules/boards/routes.ts";
 import { draftsRoutes } from "./modules/drafts/routes.ts";
@@ -41,6 +46,7 @@ import { weeklyRoutes } from "./modules/weekly/routes.ts";
 import { UNWELCOME_CRAWLERS } from "./platform/crawlers.ts";
 import { db } from "./platform/db.ts";
 import { env } from "./platform/env.ts";
+import { AppError } from "./platform/errors.ts";
 import { createRouter, handleError, type AppEnv } from "./platform/http.ts";
 import { requestBody } from "./platform/body.ts";
 import { idempotency } from "./platform/idempotency.ts";
@@ -129,8 +135,10 @@ export const app = new Hono<AppEnv>()
   .get("/mail/:file{[0-9]+\\.gif}", serveMailOpen)
   .get("/robots.txt", (c) => c.text(ROBOTS, 200, { "cache-control": "public, max-age=86400" }))
   .get("/sitemap.xml", serveSitemap)
-  // Apps' servers post here without an Origin or a session; their secret is what counts.
+  // Apps' servers and Agents post here without an Origin or a session.
   .post("/oauth/token", requestBody, serveToken)
+  .post("/oauth/register", requestBody, serveRegistration)
+  .get("/.well-known/oauth-authorization-server", serveServerMetadata)
   // A cross-site page can make the browser send our cookie, but not a bearer token. Mail apps
   // post to unsubscribe links without an Origin; the signature in the link is what counts there.
   .use((c, next) =>
@@ -138,6 +146,16 @@ export const app = new Hono<AppEnv>()
   )
   .use(authenticate)
   .get("/sponsor/:file{(?:wechat|alipay)\\.png}", serveSponsorCode)
+  // The plugin's (docs/api.md §4): bot tokens alone, whatever scope a route asks for. Members'
+  // Agents and the pages have routes of their own. Turned away before the body is read or an
+  // idempotency key taken.
+  .use("/api/v1/bot/*", async (c, next) => {
+    if (!c.var.viewer) throw new AppError(401, "unauthorized", "请先登录");
+    if (c.var.token?.kind !== "bot") {
+      throw new AppError(403, "forbidden", "只有 bot 能调用这个接口");
+    }
+    await next();
+  })
   .use("/api/v1/*", requestBody, idempotency)
   .get("/healthz", async (c) => {
     await sql`select 1`.execute(db);

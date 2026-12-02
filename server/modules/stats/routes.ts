@@ -43,8 +43,13 @@ function openedPage(c: Context, referer: URL | null, fetched: Set<string>) {
   return referer?.pathname === path && referer.search === url.search ? null : path;
 }
 
+// What programs call beside the API: the MCP, and the OAuth endpoints Agents and our sites use.
+const PROGRAM_PATHS = new Set(["/mcp", "/oauth/token", "/oauth/register"]);
+
 function kindOf(path: string): Sent {
-  if (path.startsWith("/api/")) return "api";
+  if (path.startsWith("/api/") || path.startsWith("/.well-known/") || PROGRAM_PATHS.has(path)) {
+    return "api";
+  }
   if (/^\/(?:uploads|avatars|backgrounds)\//.test(path)) return "image";
   return /\.\w+$/.test(path) && !path.endsWith(".data") ? "asset" : "page";
 }
@@ -111,8 +116,8 @@ const Bytes = z.object({
 });
 
 const Sources = z
-  .object({ web: z.number(), bot: z.number(), qq: z.number() })
-  .meta({ description: "网页上、bot 代发、群里收录" });
+  .object({ web: z.number(), bot: z.number(), qq: z.number(), agent: z.number() })
+  .meta({ description: "网页上、bot 代发、群里收录、成员的 Agent 发的" });
 
 const Content = z
   .object({ threads: Sources, replies: Sources, reactions: Sources })

@@ -255,6 +255,12 @@ export const threadResponse = jsonResponse("帖子", ThreadDetailSchema);
 
 export const postResponse = jsonResponse("回复", PostSchema);
 
+// Also the MCP's tools' (server/agent/mcp.ts).
+export const PostsQuery = BodyQuery.extend({
+  after: IntParam.min(0).optional(),
+  before: IntParam.min(1).optional(),
+});
+
 export const threadsRoutes = createRouter()
   .openapi(
     createRoute({
@@ -339,10 +345,7 @@ export const threadsRoutes = createRouter()
       summary: "楼层，按楼层号升序，每次最多 20 层；after 和 before 二选一，都不带时从主楼开始",
       request: {
         params: IdParam,
-        query: BodyQuery.extend({
-          after: IntParam.min(0).optional(),
-          before: IntParam.min(1).optional(),
-        }),
+        query: PostsQuery,
       },
       responses: {
         200: jsonResponse("不足 20 层说明这个方向到头了", z.object({ items: z.array(PostSchema) })),
