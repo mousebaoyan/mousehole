@@ -1,7 +1,7 @@
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import type { Actor, Reader, Viewer } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { excerpt, renderMarkdown } from "../../platform/markdown.ts";
 import { STAFF } from "../../platform/site.ts";
@@ -232,7 +232,7 @@ export async function setThreadStatus(
     .where("thread_id", "=", threadId)
     .where("floor", "=", 1)
     .executeTakeFirstOrThrow();
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     // What it was, the row locked: another moderator may have just changed it.
     const { from } = await trx
       .updateTable("threads")
@@ -280,7 +280,7 @@ export async function setPostStatus(
     throw new AppError(400, "invalid_request", "主楼的状态随帖子变化，请修改帖子的状态");
   }
   assertPublic(await assertVisible(post.thread_id, reader));
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     // As in setThreadStatus; deleted meanwhile, it is gone.
     const changed = await trx
       .updateTable("posts")

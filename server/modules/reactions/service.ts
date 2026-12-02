@@ -1,6 +1,6 @@
 import { sql } from "kysely";
 import { GUEST, type Actor, type Reader, type Viewer } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { notifyOnPost } from "../notifications/service.ts";
@@ -45,7 +45,7 @@ export async function react(
   if (post.deleted_at !== null) throw new AppError(404, "post_not_found", "回复不存在");
   if (post.author_id === viewer.id) throw new AppError(403, "forbidden", "不能给自己点赞");
 
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const before = await trx
       .selectFrom("reactions")
       .select("emoji")
@@ -139,7 +139,7 @@ export async function setBoost(
     .executeTakeFirstOrThrow();
   const anonymous = writesAnonymously(thread, viewer.id);
   const via = archived ? "qq" : actor.via;
-  const row = await db.transaction().execute(async (trx) => {
+  const row = await transaction(async (trx) => {
     const { replaced, ...saved } = await trx
       .insertInto("boosts")
       .values({ post_id: postId, user_id: viewer.id, body, anonymous, created_at: at, via })
@@ -170,7 +170,7 @@ function boostNotFound() {
 }
 
 export async function deleteOwnBoost(actor: Actor, viewer: Viewer, postId: number) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const deleted = await trx
       .deleteFrom("boosts")
       .where("post_id", "=", postId)
@@ -189,7 +189,7 @@ export async function deleteOwnBoost(actor: Actor, viewer: Viewer, postId: numbe
 
 // Moderators remove anyone's, with what it said and why in the audit log.
 export async function removeBoost(actor: Actor, id: number, reason: string | undefined) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const deleted = await trx
       .deleteFrom("boosts")
       .where("id", "=", id)

@@ -1,6 +1,6 @@
 import { sql } from "kysely";
 import type { Actor, Reader, Viewer } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { notifyOnPost } from "../notifications/service.ts";
@@ -24,7 +24,7 @@ export async function setAnswer(
   if (thread.kind !== "question") {
     throw new AppError(400, "invalid_request", "只有问答帖子能采纳答案");
   }
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const answer = await trx
       .updateTable("posts")
       // Accepting again keeps when and by whom it was first accepted.

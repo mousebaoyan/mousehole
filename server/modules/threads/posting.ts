@@ -1,6 +1,6 @@
 import { sql } from "kysely";
 import type { Actor, Reader, Viewer } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { log } from "../../platform/log.ts";
 import { excerpt, RENDER_VERSION, renderMarkdown } from "../../platform/markdown.ts";
@@ -188,7 +188,7 @@ export async function createThread(
 
   const status = statusFor(board.review_mode, viewer);
   const kind = input.kind ?? board.default_kind;
-  const id = await db.transaction().execute(async (trx) => {
+  const id = await transaction(async (trx) => {
     const thread = await trx
       .insertInto("threads")
       .values({
@@ -298,7 +298,7 @@ export async function createPost(
   await assertWithinAgentLimit(actor, "reply");
 
   const status = statusFor(thread.review_mode, viewer);
-  const id = await db.transaction().execute(async (trx) => {
+  const id = await transaction(async (trx) => {
     if (actor.via === "web") await discardDraft(trx, viewer.id, threadId);
     await countActive(trx, actor, at);
     if (replyTo !== undefined) {
@@ -376,7 +376,7 @@ export async function rerenderPosts() {
     const rendered = await Promise.all(
       stale.map(async (post) => ({ ...post, ...(await renderMarkdown(post.body, showImages)) })),
     );
-    await db.transaction().execute(async (trx) => {
+    await transaction(async (trx) => {
       for (const post of rendered) {
         const { numUpdatedRows } = await trx
           .updateTable("posts")

@@ -1,7 +1,7 @@
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import type { Actor } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { getSettings } from "../../platform/settings.ts";
 import { recordAudit } from "../audit/service.ts";
@@ -128,7 +128,7 @@ export async function registerSponsorship(
   if (payee === null || sponsor[entry.method] === "") {
     throw new AppError(403, "sponsor_closed", "暂未开放这种付款方式");
   }
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     const row = await trx
       .insertInto("sponsorships")
       .values({ ...entry, user_id: actor.userId })
@@ -164,7 +164,7 @@ export async function editOwnSponsorship(
   id: number,
   change: { anonymous?: boolean; show_amount?: boolean; message?: null },
 ) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const row = await lockOne(trx, id);
     if (row.user_id !== actor.userId) notFound();
     await trx.updateTable("sponsorships").set(change).where("id", "=", id).execute();
@@ -178,7 +178,7 @@ export async function editOwnSponsorship(
 }
 
 export async function withdrawSponsorship(actor: Actor, id: number) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const row = await lockOne(trx, id);
     if (row.user_id !== actor.userId) notFound();
     if (row.status !== "pending") {
@@ -200,7 +200,7 @@ export async function addSponsorship(
   actor: Actor,
   entry: { user_id: number; method: Method; amount: number; paid_at: Date; message: string | null },
 ) {
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     const row = await trx
       .insertInto("sponsorships")
       .values({
@@ -242,7 +242,7 @@ export async function reviewSponsorship(
     message?: string | null;
   },
 ) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const before = await lockOne(trx, id);
     const { status, reason, ...rest } = change;
     const reviewed = status !== undefined && status !== before.status;
@@ -302,7 +302,7 @@ export async function reviewSponsorship(
 }
 
 export async function deleteSponsorship(actor: Actor, id: number) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const row = await lockOne(trx, id);
     await trx.deleteFrom("sponsorships").where("id", "=", id).execute();
     await recordAudit(trx, actor, {

@@ -1,7 +1,7 @@
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { type Actor, EVERY_BOARD, GUEST, type Reader, type Viewer } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { STAFF } from "../../platform/site.ts";
 import { recordAudit } from "../audit/service.ts";
@@ -379,7 +379,7 @@ export async function revealAliases(actor: Actor, threadId: number) {
     .where("thread_id", "=", threadId)
     .orderBy("number")
     .execute();
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     await recordAudit(trx, actor, {
       action: "thread.reveal",
       target_type: "thread",

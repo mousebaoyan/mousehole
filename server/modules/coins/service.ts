@@ -1,6 +1,6 @@
 import { sql, type RawBuilder, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordRun } from "../../platform/schedule.ts";
 import {
@@ -93,7 +93,7 @@ async function settleDay(day: string) {
     AND t.status = 'visible' AND t.deleted_at IS NULL`;
   const accepted = sql`p.accepted_at >= ${start} AND p.accepted_at < ${end}
     AND p.accepted_by <> p.author_id`;
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     await sql`
       WITH earned AS (
         SELECT p.author_id AS user_id, 'liked'::text AS reason,

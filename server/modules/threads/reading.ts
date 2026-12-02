@@ -1,7 +1,7 @@
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import type { Reader, Viewer } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { markReadByFloors } from "../notifications/inbox.ts";
 import { countReading, countReadsReceived } from "../users/activity.ts";
 import { assertVisible } from "./service.ts";
@@ -128,7 +128,7 @@ export async function recordReading(
   while (unseen.has(lastSeen)) lastSeen--;
   const upTo = reached >= lastSeen ? thread.floor_count : reached;
   const skipped = [...unseen].filter((f) => f <= upTo).map((f): [number, number] => [f, f]);
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const { added, fresh } = await addReadFloors(trx, viewer.id, threadId, floors);
     if (skipped.length > 0) await addReadFloors(trx, viewer.id, threadId, skipped);
     await countReadsReceived(trx, viewer.id, threadId, fresh);
@@ -157,9 +157,11 @@ export async function flushViews() {
     counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   views = new Set();
-  await sql`
-    UPDATE threads SET view_count = view_count + v.n
-    FROM (VALUES ${sql.join([...counts].map(([id, n]) => sql`(${id}::integer, ${n}::integer)`))})
-      AS v (id, n)
-    WHERE threads.id = v.id`.execute(db);
+  await transaction((trx) =>
+    sql`
+      UPDATE threads SET view_count = view_count + v.n
+      FROM (VALUES ${sql.join([...counts].map(([id, n]) => sql`(${id}::integer, ${n}::integer)`))})
+        AS v (id, n)
+      WHERE threads.id = v.id`.execute(trx),
+  );
 }

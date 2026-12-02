@@ -8,7 +8,7 @@ import {
   type UserRef,
   type Viewer,
 } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { rateLimit } from "../../platform/rate-limit.ts";
 import { getSettings } from "../../platform/settings.ts";
@@ -126,7 +126,7 @@ export async function createBotToken(
   actor: Actor,
   input: { name: string; botQq: number; scopes: Scope[] },
 ) {
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     const botUserId = await ensureBotUser(trx, input.botQq, input.name);
     const token = newToken();
     const { id } = await trx
@@ -174,7 +174,7 @@ export async function listBotTokens() {
 }
 
 export async function revokeBotToken(actor: Actor, id: number) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const revoked = await trx
       .updateTable("api_tokens")
       .set({ revoked_at: new Date() })
@@ -221,7 +221,7 @@ export async function createMemberToken(
   if (viewer.member_status !== "member" || viewer.role === "owner") {
     throw new AppError(403, "forbidden", "冻结的账号和站长不能生成令牌");
   }
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     const token = newToken();
     const { id } = await trx
       .insertInto("api_tokens")
@@ -244,7 +244,7 @@ export async function createMemberToken(
 }
 
 export async function revokeMemberToken(actor: Actor, id: number) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const revoked = await trx
       .updateTable("api_tokens")
       .set({ revoked_at: new Date() })
