@@ -229,6 +229,15 @@ describe("群消息收录到论坛", () => {
     const res = await api.threads.$post({ json: { ...json, source: source() } }, web);
     expect(res.status).toBe(403);
   });
+  test("收录群里早先的话不受个人发帖的频率限制", async () => {
+    const { qq } = await createUser();
+    const asAsker = { headers: { ...bot.headers, "x-act-as": `qq:${qq}` } };
+    const onebot = [{ type: "text", data: { text: "补收的提问" } }];
+    for (let i = 0; i < 21; i++) {
+      const json = { board: "qq", title: "补收的提问", content: { onebot }, source: source() };
+      expect((await api.threads.$post({ json }, asAsker)).status).toBe(201);
+    }
+  });
   test("退群冻结的人在群里时说的话照样收录，别的写操作不行", async () => {
     const left = await createUser();
     await db

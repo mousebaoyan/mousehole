@@ -43,6 +43,12 @@ function limitBot(c: Context<AppEnv>) {
   if (token?.kind === "bot") rateLimit(`bot:${token.id}`, BOT_POSTS_PER_MINUTE, MINUTE);
 }
 
+// What the bot archives was said in the group already, perhaps long ago and all at once: no one
+// posting fast, so only the bot's limit holds it.
+function archivedByBot(c: Context<AppEnv>, archived: boolean) {
+  return archived && c.var.token?.kind === "bot";
+}
+
 const Markdown = z
   .string()
   .max(MAX_BODY)
@@ -238,8 +244,9 @@ export const postingRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizePosting(c, c.req.valid("json").source !== undefined);
-      rateLimit(`thread:${viewer.id}`, THREADS_PER_HOUR, HOUR);
+      const archived = c.req.valid("json").source !== undefined;
+      const viewer = authorizePosting(c, archived);
+      if (!archivedByBot(c, archived)) rateLimit(`thread:${viewer.id}`, THREADS_PER_HOUR, HOUR);
       limitBot(c);
       const reach = reachOf(viewer, c.var.token);
       const thread = await createThread(actorOf(c, viewer), viewer, reach, c.req.valid("json"));
@@ -264,8 +271,10 @@ export const postingRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizePosting(c, c.req.valid("json").source !== undefined);
-      rateLimit(`post:${viewer.id}`, REPLIES_PER_10_MINUTES, 10 * MINUTE);
+      const archived = c.req.valid("json").source !== undefined;
+      const viewer = authorizePosting(c, archived);
+      if (!archivedByBot(c, archived))
+        rateLimit(`post:${viewer.id}`, REPLIES_PER_10_MINUTES, 10 * MINUTE);
       limitBot(c);
       const post = await createPost(
         actorOf(c, viewer),
