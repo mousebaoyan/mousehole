@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { data, Form, Link, useNavigation } from "react-router";
+import { Form, Link, useNavigation } from "react-router";
 import { cn } from "~/cn";
 import { Badge, Check, choice, Field, readForm, Result } from "~/components/form-parts";
 import { ChevronDown, Copy, ExternalLink, HandHeart, Heart } from "~/components/icons";
@@ -13,7 +13,7 @@ import { UserAvatar } from "~/components/user-avatar";
 import { useMe } from "~/forum";
 import { pageTitle } from "~/share-meta";
 import { date, unixNow } from "~/time";
-import { apiContext } from "../api.server.ts";
+import { apiContext, apiError } from "../api.server.ts";
 import type { Route } from "./+types/sponsor.ts";
 import {
   codeImagePath,
@@ -46,7 +46,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     api.sponsorships.$get({ query: { cursor } }),
     api.me.sponsorships.$get(),
   ]);
-  if (!wall.ok) throw data((await wall.json()).error.message, { status: wall.status });
+  if (!wall.ok) throw await apiError(wall);
   return {
     ...(await sponsor.json()),
     wall: await wall.json(),

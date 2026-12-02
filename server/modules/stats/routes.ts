@@ -5,26 +5,20 @@ import { isCrawler } from "../../platform/crawlers.ts";
 import { env } from "../../platform/env.ts";
 import { recordClick, recordOpen } from "../../platform/mail.ts";
 import {
+  type AppEnv,
   authorize,
   authorizeOwner,
   clientIp,
   createRouter,
   errorResponse,
-  type AppEnv,
+  jsonBody,
+  jsonResponse,
 } from "../../platform/http.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { findUserId, userBriefs } from "../users/service.ts";
-import {
-  activeUsers,
-  getStats,
-  listVisits,
-  othersAtAddresses,
-  RANGES,
-  recordSent,
-  recordVisit,
-  type Sent,
-  USER_SORTS,
-} from "./service.ts";
+import { activeUsers, USER_SORTS } from "./active-users.ts";
+import { listVisits, othersAtAddresses, recordSent, recordVisit, type Sent } from "./recording.ts";
+import { getStats, RANGES } from "./service.ts";
 
 const SITE = new URL(env.PUBLIC_URL).origin;
 
@@ -191,109 +185,101 @@ export const statsRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "逐天的数，整段和前一段的合计，最近 12 周的留存",
-          content: {
-            "application/json": {
-              schema: z.object({
-                range: z.number(),
-                days: z.array(
-                  z.object({
-                    day: z.string().meta({ description: "YYYY-MM-DD" }),
-                    active: Kinds,
-                    members: z.number().nullable().meta({ description: "那天的群成员数" }),
-                    activated: z.number().nullable().meta({ description: "其中已激活的" }),
-                    new_activated: z.number(),
-                    joined: z.number().meta({ description: "进群的人次，按群算" }),
-                    left: z.number().meta({ description: "退群的人次，按群算" }),
-                    read_seconds: z.number(),
-                    posts_read: z.number(),
-                    guests: z.number().nullable().meta({
-                      description: "访客人数：没登录的 IP + User-Agent；开始记录以前为 null",
-                    }),
-                    guest_views: z.number().nullable(),
-                    member_views: z.number().nullable(),
-                    bytes: Bytes.nullable().meta({ description: "发出的字节数" }),
-                    content: Content,
-                    logins: Logins,
-                    coins: Coins,
-                  }),
-                ),
-                totals: z.object({
-                  now: Totals,
-                  before: Totals.meta({ description: "前一段同样长的时间" }),
+        200: jsonResponse(
+          "逐天的数，整段和前一段的合计，最近 12 周的留存",
+          z.object({
+            range: z.number(),
+            days: z.array(
+              z.object({
+                day: z.string().meta({ description: "YYYY-MM-DD" }),
+                active: Kinds,
+                members: z.number().nullable().meta({ description: "那天的群成员数" }),
+                activated: z.number().nullable().meta({ description: "其中已激活的" }),
+                new_activated: z.number(),
+                joined: z.number().meta({ description: "进群的人次，按群算" }),
+                left: z.number().meta({ description: "退群的人次，按群算" }),
+                read_seconds: z.number(),
+                posts_read: z.number(),
+                guests: z.number().nullable().meta({
+                  description: "访客人数：没登录的 IP + User-Agent；开始记录以前为 null",
                 }),
-                retention: z.array(
-                  z.object({
-                    week: z.string().meta({ description: "这一周的周一" }),
-                    size: z.number().meta({ description: "这一周激活的人数" }),
-                    back: z.array(z.number().nullable()).meta({
-                      description: "其中第 1、2、4、8 周来过论坛的人数，那一周还没过完时为 null",
-                    }),
-                  }),
-                ),
-                referrers: z
-                  .array(z.object({ host: z.string(), visits: Count }))
-                  .meta({ description: "访客从哪些网站来，按域名" }),
-                landings: z
-                  .array(
-                    z.object({
-                      path: z.string(),
-                      title: z.string().nullable().meta({ description: "帖子页的标题" }),
-                      visits: Count,
-                    }),
-                  )
-                  .meta({ description: "访客最先打开的页面" }),
-                devices: z
-                  .object({
-                    guests: z.array(z.object({ device: z.string(), visits: Count })),
-                    members: z.array(z.object({ device: z.string(), visits: Count })),
-                  })
-                  .meta({ description: "浏览器和系统" }),
-                mail: z
-                  .array(
-                    z.object({
-                      kind: z
-                        .string()
-                        .meta({ description: "通知类型、weekly、login（验证码）或 test" }),
-                      sent: z.number(),
-                      dropped: z.number().meta({ description: "发不出去丢掉的" }),
-                      opened: z.number().nullable().meta({
-                        description: "其中打开过的；验证码和测试邮件不记，为 null",
-                      }),
-                      clicked: z.number().nullable().meta({ description: "其中点击过的" }),
-                    }),
-                  )
-                  .meta({ description: "这一段的邮件，按类，发得多的在前" }),
-                searches: z
-                  .object({
-                    most: z
-                      .array(z.object({ term: z.string(), searches: z.number() }))
-                      .meta({ description: "搜得最多的词，前 20" }),
-                    unfound: z.array(z.object({ term: z.string(), searches: z.number() })).meta({
-                      description: "没有结果的词，前 20；searches 是没有结果的次数",
-                    }),
-                  })
-                  .meta({
-                    description: "这一段网页上搜的词，转成小写；每人每天搜同一个词算一次",
-                  }),
-                top: z
-                  .object({
-                    threads: z.array(
-                      z.object({ id: z.number(), title: z.string(), ...Made.shape }),
-                    ),
-                    boards: z.array(
-                      z.object({ slug: z.string(), name: z.string(), ...Made.shape }),
-                    ),
-                    tags: z.array(z.object({ name: z.string(), ...Made.shape })),
-                  })
-                  .meta({
-                    description: "这一段新回复和表情回应合起来最多的帖子、版块和标签，各前 10",
-                  }),
+                guest_views: z.number().nullable(),
+                member_views: z.number().nullable(),
+                bytes: Bytes.nullable().meta({ description: "发出的字节数" }),
+                content: Content,
+                logins: Logins,
+                coins: Coins,
               }),
-            },
-          },
-        },
+            ),
+            totals: z.object({
+              now: Totals,
+              before: Totals.meta({ description: "前一段同样长的时间" }),
+            }),
+            retention: z.array(
+              z.object({
+                week: z.string().meta({ description: "这一周的周一" }),
+                size: z.number().meta({ description: "这一周激活的人数" }),
+                back: z.array(z.number().nullable()).meta({
+                  description: "其中第 1、2、4、8 周来过论坛的人数，那一周还没过完时为 null",
+                }),
+              }),
+            ),
+            referrers: z
+              .array(z.object({ host: z.string(), visits: Count }))
+              .meta({ description: "访客从哪些网站来，按域名" }),
+            landings: z
+              .array(
+                z.object({
+                  path: z.string(),
+                  title: z.string().nullable().meta({ description: "帖子页的标题" }),
+                  visits: Count,
+                }),
+              )
+              .meta({ description: "访客最先打开的页面" }),
+            devices: z
+              .object({
+                guests: z.array(z.object({ device: z.string(), visits: Count })),
+                members: z.array(z.object({ device: z.string(), visits: Count })),
+              })
+              .meta({ description: "浏览器和系统" }),
+            mail: z
+              .array(
+                z.object({
+                  kind: z
+                    .string()
+                    .meta({ description: "通知类型、weekly、login（验证码）或 test" }),
+                  sent: z.number(),
+                  dropped: z.number().meta({ description: "发不出去丢掉的" }),
+                  opened: z.number().nullable().meta({
+                    description: "其中打开过的；验证码和测试邮件不记，为 null",
+                  }),
+                  clicked: z.number().nullable().meta({ description: "其中点击过的" }),
+                }),
+              )
+              .meta({ description: "这一段的邮件，按类，发得多的在前" }),
+            searches: z
+              .object({
+                most: z
+                  .array(z.object({ term: z.string(), searches: z.number() }))
+                  .meta({ description: "搜得最多的词，前 20" }),
+                unfound: z.array(z.object({ term: z.string(), searches: z.number() })).meta({
+                  description: "没有结果的词，前 20；searches 是没有结果的次数",
+                }),
+              })
+              .meta({
+                description: "这一段网页上搜的词，转成小写；每人每天搜同一个词算一次",
+              }),
+            top: z
+              .object({
+                threads: z.array(z.object({ id: z.number(), title: z.string(), ...Made.shape })),
+                boards: z.array(z.object({ slug: z.string(), name: z.string(), ...Made.shape })),
+                tags: z.array(z.object({ name: z.string(), ...Made.shape })),
+              })
+              .meta({
+                description: "这一段新回复和表情回应合起来最多的帖子、版块和标签，各前 10",
+              }),
+          }),
+        ),
         403: errorResponse("不是管理员"),
       },
     }),
@@ -323,27 +309,23 @@ export const statsRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "从多到少",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(
-                  z.object({
-                    user: UserBriefSchema,
-                    days: z.number().meta({ description: "来过论坛的天数" }),
-                    threads: z.number().meta({ description: "在网页上发的帖子" }),
-                    replies: z.number().meta({ description: "在网页上发的回复" }),
-                    accepted: z.number().meta({ description: "回复被别人采纳的次数" }),
-                    likes: z.number().meta({ description: "网页上写的楼层在网页上收到的表情回应" }),
-                    votes: z.number().meta({ description: "投过票的投票帖" }),
-                    boosts: z.number().meta({ description: "在网页上写的短评" }),
-                  }),
-                ),
+        200: jsonResponse(
+          "从多到少",
+          z.object({
+            items: z.array(
+              z.object({
+                user: UserBriefSchema,
+                days: z.number().meta({ description: "来过论坛的天数" }),
+                threads: z.number().meta({ description: "在网页上发的帖子" }),
+                replies: z.number().meta({ description: "在网页上发的回复" }),
+                accepted: z.number().meta({ description: "回复被别人采纳的次数" }),
+                likes: z.number().meta({ description: "网页上写的楼层在网页上收到的表情回应" }),
+                votes: z.number().meta({ description: "投过票的投票帖" }),
+                boosts: z.number().meta({ description: "在网页上写的短评" }),
               }),
-            },
-          },
-        },
+            ),
+          }),
+        ),
         403: errorResponse("不是管理员"),
       },
     }),
@@ -367,30 +349,24 @@ export const statsRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "最近的在前，每页 50 条",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(
-                  z.object({
-                    day: z.string().meta({ description: "YYYY-MM-DD" }),
-                    ip: z.string(),
-                    device: z.string().meta({ example: "Chrome · Windows" }),
-                    user_agent: z.string(),
-                    views: z.number(),
-                  }),
-                ),
-                next_cursor: z.string().nullable(),
-                others: z
-                  .array(z.object({ user: UserBriefSchema, ips: z.array(z.string()) }))
-                  .meta({
-                    description: "这些 IP 上来过的其他账号，共用的 IP 多的在前，最多 20 个",
-                  }),
+        200: jsonResponse(
+          "最近的在前，每页 50 条",
+          z.object({
+            items: z.array(
+              z.object({
+                day: z.string().meta({ description: "YYYY-MM-DD" }),
+                ip: z.string(),
+                device: z.string().meta({ example: "Chrome · Windows" }),
+                user_agent: z.string(),
+                views: z.number(),
               }),
-            },
-          },
-        },
+            ),
+            next_cursor: z.string().nullable(),
+            others: z.array(z.object({ user: UserBriefSchema, ips: z.array(z.string()) })).meta({
+              description: "这些 IP 上来过的其他账号，共用的 IP 多的在前，最多 20 个",
+            }),
+          }),
+        ),
         403: errorResponse("不是站长，或者不是在网页上"),
         404: errorResponse("用户不存在"),
       },
@@ -419,16 +395,11 @@ export const statsRoutes = createRouter()
       path: "/mail/clicks",
       summary: "从邮件点进论坛，不用登录：记下这封邮件第一次点击，还没记过打开的一起记上",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                mail: z.string().max(100).meta({ description: "链接里的 m：邮件 ID.签名" }),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            mail: z.string().max(100).meta({ description: "链接里的 m：邮件 ID.签名" }),
+          }),
+        ),
       },
       responses: { 204: { description: "已记下；签名不对时什么都不做" } },
     }),

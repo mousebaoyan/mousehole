@@ -1,5 +1,5 @@
-import { data, Link, redirect } from "react-router";
-import { apiContext } from "../api.server.ts";
+import { Link, redirect } from "react-router";
+import { apiContext, apiError } from "../api.server.ts";
 import { ChartBar, ChevronRight } from "~/components/icons";
 import { feedTitle, readCounts, readFilter, ThreadFeed } from "~/components/thread-feed";
 import { shareMeta } from "~/share-meta";
@@ -24,7 +24,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     readCounts(api, scope, cursor),
   ]);
   if (res.status === 401) return redirect("/login");
-  if (!res.ok) throw data((await res.json()).error.message, { status: res.status });
+  if (!res.ok) throw await apiError(res);
   const page = await res.json();
   return { view, tag, counts, threads: page.items, next_cursor: page.next_cursor, now: unixNow() };
 }

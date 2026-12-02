@@ -19,7 +19,7 @@ server/
   modules/              业务模块，一个领域一个目录
     members/            例：群、成员同步、冻结与恢复
       routes.ts         接口定义：createRoute 和处理函数
-      service.ts        业务逻辑；模块对外只暴露这里导出的函数
+      service.ts        业务逻辑；模块对外只暴露服务文件导出的函数
       service.test.ts
     auth/  users/  boards/  threads/  posts/  uploads/
     search/  notifications/  events/  moderation/  admin/  levels/
@@ -31,14 +31,14 @@ scripts/                bootstrap、mock-bot 等命令
 test/                   Vitest 的全局准备：测试用的数据库
 ```
 
-- 模块里的文件按需拆。小模块有 `routes.ts` 和 `service.ts` 就够了；查询多了再拆出 `queries.ts`，schema 多了再拆出 `schemas.ts`。出现新的领域才新建模块。
+- 模块里的文件按需拆。小模块有 `routes.ts` 和 `service.ts` 就够了；业务多了按子领域拆出服务文件，接口跟着拆成 `<子领域>-routes.ts`，`service.ts` 留下模块的核心。比如 `threads/` 的 `service.ts` 是一个帖子和它的楼层，`posting.ts` 是发帖和回复，`review.ts` 是审核，`polls.ts` 和 `poll-routes.ts` 是投票。schema 多了再拆出 `schemas.ts`。出现新的领域才新建模块。
 - 按领域分，不按调用方分。bot 用的接口放在它操作的领域里，比如成员同步在 `members`，口令确认在 `auth`。
 - 文件名用小写加短横线。测试和被测的文件放在一起，命名为 `*.test.ts`。
 - `scripts/` 里的命令不经过打包，由 Node 直接运行 TypeScript。所以相对 import 一律写上 `.ts`、`.tsx` 后缀，也不用 enum 这类需要编译的语法；这两条由 oxlint 和 tsconfig 检查。
 
 ### 1.2 依赖方向
 
-依赖只能单向：页面 → `/api/v1` → 接口（`routes.ts`）→ 服务（`service.ts`）→ 数据库。不能反过来，也不能跳层。
+依赖只能单向：页面 → `/api/v1` → 接口（`routes.ts` 等接口文件）→ 服务（`service.ts` 等服务文件）→ 数据库。不能反过来，也不能跳层。
 
 - **页面**（React Router 的路由模块）：loader 和 action 在进程内调用 `/api/v1`，不直接调用服务，也不查数据库。这样网页能做的事，bot 一定也能做。调用方式是 `context.get(apiContext)` 拿到的 Hono `hc` 客户端：它带着访客自己的 Cookie 等请求头，经 `app.request()` 在进程内完成，类型来自接口定义。登录、退出这类会写 Cookie 的接口，action 要用 `cookiesFrom()` 把 Set-Cookie 转给浏览器。
 - **MCP 的工具**（`server/agent/`）和页面一样：带着令牌的持有人在进程内调 `/api/v1`，不直接调用服务，权限、限额和操作日志都和接口一致。
@@ -51,7 +51,7 @@ test/                   Vitest 的全局准备：测试用的数据库
 
 ### 1.3 模块之间
 
-- 一个模块只通过另一个模块 `service.ts` 导出的函数和它协作，不引用它的内部文件。模块之间不能循环依赖。
+- 一个模块只通过另一个模块的服务文件（`service.ts` 和拆出的子领域文件）导出的函数和它协作，也可以用它的 `schemas.ts` 和纯规则文件，不引用它的接口文件。模块之间不能循环依赖。
 - 每张表只由一个模块写入。比如通知只由 `notifications` 写，回复模块要发通知就调用它的函数。读不受限制，查询里可以直接 join。
 - 需要在同一个事务里完成的协作，由调用方开事务，被调用的服务函数把事务（Kysely 的 `Transaction`）作为第一个参数接收。
 - 不必和主操作同时成败的后续动作，不在服务里直接做：要发的邮件写进待发的队列（`platform/mail.ts` 的 `queueMail`），交给插件的写成事件，都在事务提交后才发出去。
@@ -65,7 +65,7 @@ test/                   Vitest 的全局准备：测试用的数据库
 
 ## 2. 接口
 
-- 每个接口用 `createRoute` 定义请求和响应的 schema，OpenAPI 文档从这里生成，不另外手写。路由用 `platform/http.ts` 的 `createRouter()` 创建，参数校验失败统一返回 `400 invalid_request`，`message` 是一句给群友看的话，例如「标题至少 4 个字」，由 `platform/validation.ts` 按字段的中文名生成。新加的、群友会填的字段，在那里补上中文名。
+- 每个接口用 `createRoute` 定义请求和响应的 schema，OpenAPI 文档从这里生成，不另外手写。JSON 请求体写 `jsonBody(schema)`，JSON 响应写 `jsonResponse(说明, schema)`，游标分页的列表写 `pageOf(条目)`，都在 `platform/http.ts`。路由用 `platform/http.ts` 的 `createRouter()` 创建，参数校验失败统一返回 `400 invalid_request`，`message` 是一句给群友看的话，例如「标题至少 4 个字」，由 `platform/validation.ts` 按字段的中文名生成。新加的、群友会填的字段，在那里补上中文名。
 - 字段的说明和示例写在 Zod 的 `.meta({ description })` 里：OpenAPI 文档和 MCP 工具的参数（Zod 自己生成的 JSON Schema）都从这里取。`.openapi()` 只用在 OpenAPI 独有的地方：给 schema 起名（`.openapi("Session")`；它的说明写在同一个调用里，起名后再接 `.meta()`，经过 `.optional()` 这类包装时名字会丢，比如发帖的 `poll`）和标出上传文件的类型。
 - 进查询的数字用 `platform/http.ts` 里的 schema：ID、楼层这类整数用 `Int`（路径和查询参数用 `IntParam`，单个 `id` 的路径用 `IdParam`），Unix 秒用 `UnixSeconds`（`UnixSecondsParam`）。它们把数字限制在 PostgreSQL 的 `integer` 和日期能存的范围里，超出时返回 `400`，不会让查询报错变成 `500`。
 - 认证、代操作（`X-Act-As`）、操作人（`X-Operator`）、幂等、限流和审计日志都是公共的中间件或步骤，不在每个接口里各写一遍。规则见[接口 §2](api.md#2-bot-认证与代操作)。

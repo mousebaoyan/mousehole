@@ -313,83 +313,7 @@ export default function Members({ loaderData, actionData }: Route.ComponentProps
                 </td>
                 {shown.map((c) => (
                   <td key={c.key} className="px-3 py-2.5 whitespace-nowrap">
-                    {c.key === "status" ? (
-                      <span className="flex gap-1">
-                        {m.member_status === "frozen" && <Badge>已冻结</Badge>}
-                        {m.activated_at === null && <Badge>未激活</Badge>}
-                        {m.restriction && <Badge>{restrictionText(m.restriction)}</Badge>}
-                      </span>
-                    ) : c.key === "level" ? (
-                      admin && m.role !== "bot" && m.role !== "owner" ? (
-                        <Form method="post" className="flex items-center gap-1">
-                          <input type="hidden" name="intent" value="level" />
-                          <input type="hidden" name="id" value={m.id} />
-                          <input type="hidden" name="current" value={m.level} />
-                          {m.level_locked && (
-                            <Lock
-                              aria-label="等级已锁定"
-                              className="size-3.5 text-muted-foreground"
-                            />
-                          )}
-                          <Select
-                            name="level"
-                            defaultValue={m.level_locked ? String(m.level) : ""}
-                            options={[
-                              { value: "", label: `自动（${levelName(m.level)}）` },
-                              ...LEVELS,
-                            ]}
-                            aria-label={`${m.display_name} 的等级`}
-                            submitOnChange
-                            className="w-40"
-                          />
-                        </Form>
-                      ) : (
-                        <LevelBadge level={m.level} />
-                      )
-                    ) : c.key === "role" ? (
-                      admin && roles.some((r) => r.value === m.role) ? (
-                        <Form method="post" className="flex items-center gap-1">
-                          <input type="hidden" name="intent" value="role" />
-                          <input type="hidden" name="id" value={m.id} />
-                          {m.role_locked && (
-                            <Lock
-                              aria-label="角色已锁定"
-                              className="size-3.5 text-muted-foreground"
-                            />
-                          )}
-                          <Select
-                            name="role"
-                            defaultValue={m.role_locked ? m.role : ""}
-                            options={[
-                              {
-                                value: "",
-                                label: `跟随群角色（${ROLES.find((r) => r.value === m.role)?.label}）`,
-                              },
-                              ...roles,
-                            ]}
-                            aria-label={`${m.display_name} 的角色`}
-                            submitOnChange
-                            className="w-44"
-                          />
-                        </Form>
-                      ) : (
-                        <Badge>{ROLE_FILTERS.find((r) => r.value === m.role)?.label}</Badge>
-                      )
-                    ) : c.key === "activated_at" ? (
-                      <Time value={m.activated_at} never="未激活" />
-                    ) : c.key === "last_seen_at" ? (
-                      <Time value={m.last_seen_at} never="从未访问" />
-                    ) : c.key === "created_at" ? (
-                      <Time value={m.created_at} />
-                    ) : c.key === "notify_email" ? (
-                      m.notify_email ? (
-                        "开"
-                      ) : (
-                        <span className="text-muted-foreground">关</span>
-                      )
-                    ) : (
-                      <span className="tabular-nums">{m[c.key]}</span>
-                    )}
+                    <MemberCell column={c.key} member={m} admin={admin} roles={roles} />
                   </td>
                 ))}
               </tr>
@@ -430,4 +354,92 @@ export default function Members({ loaderData, actionData }: Route.ComponentProps
       )}
     </>
   );
+}
+
+type Member = Route.ComponentProps["loaderData"]["items"][number];
+
+// A member's value in one column; admins change levels and roles right there.
+function MemberCell({
+  column,
+  member: m,
+  admin,
+  roles,
+}: {
+  column: Column;
+  member: Member;
+  admin: boolean;
+  roles: readonly (typeof ROLES)[number][];
+}) {
+  if (column === "status") {
+    return (
+      <span className="flex gap-1">
+        {m.member_status === "frozen" && <Badge>已冻结</Badge>}
+        {m.activated_at === null && <Badge>未激活</Badge>}
+        {m.restriction && <Badge>{restrictionText(m.restriction)}</Badge>}
+      </span>
+    );
+  }
+  if (column === "level") {
+    if (!admin || m.role === "bot" || m.role === "owner") return <LevelBadge level={m.level} />;
+    return (
+      <Form method="post" className="flex items-center gap-1">
+        <input type="hidden" name="intent" value="level" />
+        <input type="hidden" name="id" value={m.id} />
+        <input type="hidden" name="current" value={m.level} />
+        {m.level_locked && (
+          <Lock aria-label="等级已锁定" className="size-3.5 text-muted-foreground" />
+        )}
+        <Select
+          name="level"
+          defaultValue={m.level_locked ? String(m.level) : ""}
+          options={[{ value: "", label: `自动（${levelName(m.level)}）` }, ...LEVELS]}
+          aria-label={`${m.display_name} 的等级`}
+          submitOnChange
+          className="w-40"
+        />
+      </Form>
+    );
+  }
+  if (column === "role") {
+    if (!admin || !roles.some((r) => r.value === m.role)) {
+      return <Badge>{ROLE_FILTERS.find((r) => r.value === m.role)?.label}</Badge>;
+    }
+    return (
+      <Form method="post" className="flex items-center gap-1">
+        <input type="hidden" name="intent" value="role" />
+        <input type="hidden" name="id" value={m.id} />
+        {m.role_locked && (
+          <Lock aria-label="角色已锁定" className="size-3.5 text-muted-foreground" />
+        )}
+        <Select
+          name="role"
+          defaultValue={m.role_locked ? m.role : ""}
+          options={[
+            {
+              value: "",
+              label: `跟随群角色（${ROLES.find((r) => r.value === m.role)?.label}）`,
+            },
+            ...roles,
+          ]}
+          aria-label={`${m.display_name} 的角色`}
+          submitOnChange
+          className="w-44"
+        />
+      </Form>
+    );
+  }
+  if (column === "activated_at") {
+    return <Time value={m.activated_at} never="未激活" />;
+  }
+  if (column === "last_seen_at") {
+    return <Time value={m.last_seen_at} never="从未访问" />;
+  }
+  if (column === "created_at") {
+    return <Time value={m.created_at} />;
+  }
+  if (column === "notify_email") {
+    return m.notify_email ? "开" : <span className="text-muted-foreground">关</span>;
+  }
+  // The counts.
+  return <span className="tabular-nums">{m[column]}</span>;
 }

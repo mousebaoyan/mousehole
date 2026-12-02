@@ -1,6 +1,14 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { createRouter, errorResponse, Int, requireWeb, unix } from "../../platform/http.ts";
-import { MAX_BODY } from "../threads/service.ts";
+import {
+  createRouter,
+  errorResponse,
+  Int,
+  jsonBody,
+  jsonResponse,
+  requireWeb,
+  unix,
+} from "../../platform/http.ts";
+import { MAX_BODY } from "../threads/posting.ts";
 import { deleteDraft, getDraft, listDrafts, saveDraft } from "./service.ts";
 
 // `new` for the new thread, or the ID of the thread a reply is for.
@@ -83,32 +91,28 @@ export const draftsRoutes = createRouter()
       path: "/me/drafts",
       summary: "自己的草稿，最近改过的在前；只能在网页上",
       responses: {
-        200: {
-          description: "草稿",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(
-                  z.object({
-                    thread: z
-                      .object({
-                        id: z.number(),
-                        title: z.string(),
-                        my_anonymity: z.enum(["named", "anonymous", "optional"]).meta({
-                          description: "自己在这个帖子里回复时是否匿名，同帖子详情的 my_anonymity",
-                        }),
-                      })
-                      .nullable()
-                      .meta({ description: "回复的是哪个帖子；发帖的草稿为 null" }),
+        200: jsonResponse(
+          "草稿",
+          z.object({
+            items: z.array(
+              z.object({
+                thread: z
+                  .object({
+                    id: z.number(),
                     title: z.string(),
-                    excerpt: z.string().meta({ description: "正文的前 100 个字" }),
-                    updated_at: z.number(),
-                  }),
-                ),
+                    my_anonymity: z.enum(["named", "anonymous", "optional"]).meta({
+                      description: "自己在这个帖子里回复时是否匿名，同帖子详情的 my_anonymity",
+                    }),
+                  })
+                  .nullable()
+                  .meta({ description: "回复的是哪个帖子；发帖的草稿为 null" }),
+                title: z.string(),
+                excerpt: z.string().meta({ description: "正文的前 100 个字" }),
+                updated_at: z.number(),
               }),
-            },
-          },
-        },
+            ),
+          }),
+        ),
         401: signedOut,
       },
     }),
@@ -124,7 +128,7 @@ export const draftsRoutes = createRouter()
       summary: "一份草稿：key 为 new 是发帖的，为帖子 ID 是回复这个帖子的",
       request: { params: KeyParam },
       responses: {
-        200: { description: "草稿", content: { "application/json": { schema: DraftSchema } } },
+        200: jsonResponse("草稿", DraftSchema),
         401: signedOut,
         404: notFound,
       },
@@ -142,29 +146,24 @@ export const draftsRoutes = createRouter()
         "保存草稿，整份替换。编辑器停止输入 2 秒后调用，离开页面时用 keepalive 补发；发出去后由论坛删除",
       request: {
         params: KeyParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                body: z.string().max(MAX_BODY),
-                title: z.string().max(80).optional(),
-                board: z.string().nullable().optional(),
-                kind: z
-                  .enum(["discussion", "question", "poll", "positioning", "lottery"])
-                  .nullable()
-                  .optional(),
-                poll: DraftPollSchema.nullable().optional(),
-                lottery: DraftLotterySchema.nullable().optional(),
-                positioning: DraftPositioningSchema.nullable().optional(),
-                tags: z.array(z.string().max(20)).max(5).optional(),
-                author_anonymous: z.boolean().optional(),
-                anonymous_replies: z.boolean().optional(),
-                reply_to_id: Int.nullable().optional(),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            body: z.string().max(MAX_BODY),
+            title: z.string().max(80).optional(),
+            board: z.string().nullable().optional(),
+            kind: z
+              .enum(["discussion", "question", "poll", "positioning", "lottery"])
+              .nullable()
+              .optional(),
+            poll: DraftPollSchema.nullable().optional(),
+            lottery: DraftLotterySchema.nullable().optional(),
+            positioning: DraftPositioningSchema.nullable().optional(),
+            tags: z.array(z.string().max(20)).max(5).optional(),
+            author_anonymous: z.boolean().optional(),
+            anonymous_replies: z.boolean().optional(),
+            reply_to_id: Int.nullable().optional(),
+          }),
+        ),
       },
       responses: {
         204: { description: "已保存" },

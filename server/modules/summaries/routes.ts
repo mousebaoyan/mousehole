@@ -7,6 +7,8 @@ import {
   errorResponse,
   IdParam,
   IntParam,
+  jsonBody,
+  jsonResponse,
 } from "../../platform/http.ts";
 import { dueSummaries, saveSummary, setSummaryDisabled, summarySource } from "./service.ts";
 
@@ -25,21 +27,17 @@ export const summariesRoutes = createRouter()
       summary: "该写 AI 总结的帖子，最近有动静的在前；后台关着 AI 总结时为空",
       request: { query: z.object({ limit: z.coerce.number().int().min(1).max(50).default(10) }) },
       responses: {
-        200: {
-          description: "帖子",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(
-                  z.object({
-                    thread_id: z.number(),
-                    replies: z.number().meta({ description: "现在的回复数" }),
-                  }),
-                ),
+        200: jsonResponse(
+          "帖子",
+          z.object({
+            items: z.array(
+              z.object({
+                thread_id: z.number(),
+                replies: z.number().meta({ description: "现在的回复数" }),
               }),
-            },
-          },
-        },
+            ),
+          }),
+        ),
       },
     }),
     async (c) => {
@@ -54,35 +52,31 @@ export const summariesRoutes = createRouter()
       summary: "写总结用的内容：公开、没删的楼层的纯文字，不带名字和投票结果",
       request: { params: ThreadParam },
       responses: {
-        200: {
-          description: "帖子和楼层",
-          content: {
-            "application/json": {
-              schema: z.object({
-                thread: z.object({
-                  id: z.number(),
-                  kind: z.string(),
-                  title: z.string(),
-                  board: z.string().meta({ description: "版块名" }),
-                  tags: z.array(z.string()),
-                  positioning: z.boolean().meta({ description: "保研定位帖" }),
-                }),
-                replies: z.number().meta({ description: "现在的回复数，推送总结时带回来" }),
-                posts: z.array(
-                  z.object({
-                    floor: z.number(),
-                    op: z.boolean().meta({ description: "楼主写的" }),
-                    accepted: z.boolean(),
-                    likes: z.number(),
-                    text: z
-                      .string()
-                      .meta({ description: "正文的纯文字，图片写成[图片]，最多 1000 个字" }),
-                  }),
-                ),
+        200: jsonResponse(
+          "帖子和楼层",
+          z.object({
+            thread: z.object({
+              id: z.number(),
+              kind: z.string(),
+              title: z.string(),
+              board: z.string().meta({ description: "版块名" }),
+              tags: z.array(z.string()),
+              positioning: z.boolean().meta({ description: "保研定位帖" }),
+            }),
+            replies: z.number().meta({ description: "现在的回复数，推送总结时带回来" }),
+            posts: z.array(
+              z.object({
+                floor: z.number(),
+                op: z.boolean().meta({ description: "楼主写的" }),
+                accepted: z.boolean(),
+                likes: z.number(),
+                text: z
+                  .string()
+                  .meta({ description: "正文的纯文字，图片写成[图片]，最多 1000 个字" }),
               }),
-            },
-          },
-        },
+            ),
+          }),
+        ),
         404: errorResponse("帖子不存在、不公开、是抽奖帖，或者总结被版主关闭了"),
       },
     }),
@@ -99,18 +93,13 @@ export const summariesRoutes = createRouter()
       summary: "推送写好的 AI 总结，覆盖原来的",
       request: {
         params: ThreadParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                lead: z.string().trim().min(1).max(80),
-                points: z.array(PointSchema).min(1).max(5),
-                replies: z.number().int().min(0).meta({ description: "取内容时的回复数" }),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            lead: z.string().trim().min(1).max(80),
+            points: z.array(PointSchema).min(1).max(5),
+            replies: z.number().int().min(0).meta({ description: "取内容时的回复数" }),
+          }),
+        ),
       },
       responses: {
         204: { description: "已保存" },
@@ -133,10 +122,7 @@ export const summariesRoutes = createRouter()
       summary: "关闭或恢复这个帖子的 AI 总结；版主",
       request: {
         params: IdParam,
-        body: {
-          required: true,
-          content: { "application/json": { schema: z.object({ disabled: z.boolean() }) } },
-        },
+        body: jsonBody(z.object({ disabled: z.boolean() })),
       },
       responses: { 204: { description: "已修改" }, 403: errorResponse("不是版主") },
     }),

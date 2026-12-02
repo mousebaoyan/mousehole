@@ -1,5 +1,5 @@
 import { redirect } from "react-router";
-import { apiContext } from "../api.server.ts";
+import { apiContext, failure } from "../api.server.ts";
 import type { Route } from "./+types/new-thread.ts";
 
 // Threads are written in the docked composer; this address only takes what it sends.
@@ -64,5 +64,5 @@ export async function action({ request, context }: Route.ActionArgs) {
     },
   });
   if (res.ok) return { ok: true as const, id: (await res.json()).id };
-  return { ok: false as const, message: (await res.json()).error.message };
+  return failure(res);
 }

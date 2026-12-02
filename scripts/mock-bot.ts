@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { gzipSync } from "node:zlib";
 import { z } from "zod";
-import { createBotToken } from "../server/modules/auth/service.ts";
+import { createBotToken } from "../server/modules/auth/tokens.ts";
 import { linkGroup } from "../server/modules/members/service.ts";
 import { SCOPES } from "../server/platform/access.ts";
 import { db } from "../server/platform/db.ts";

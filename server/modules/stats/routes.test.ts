@@ -4,8 +4,8 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { as, createUser, login, nextQq, ownerSession } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
-import { createBotToken } from "../auth/service.ts";
-import { summarizeDays } from "./service.ts";
+import { createBotToken } from "../auth/tokens.ts";
+import { summarizeDays } from "./recording.ts";
 
 const api = testClient(app).api.v1;
 

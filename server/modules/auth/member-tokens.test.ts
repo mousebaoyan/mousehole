@@ -4,7 +4,7 @@ import { createApi } from "../../../app/api.server.ts";
 import { as, createUser, login, ownerSession } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
-import { resolveToken } from "./service.ts";
+import { resolveToken } from "./tokens.ts";
 
 const api = testClient(app).api.v1;
 

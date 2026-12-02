@@ -14,20 +14,20 @@ import { checkBadges, syncBadges } from "./modules/badges/service.ts";
 import { settleCoins } from "./modules/coins/service.ts";
 import { clearOldDrafts } from "./modules/drafts/service.ts";
 import { clearOldEvents, EVENTS_CHANNEL, eventsArrived } from "./modules/events/service.ts";
-import {
-  clearOldNotifications,
-  NOTIFICATIONS_CHANNEL,
-  unreadChanged,
-} from "./modules/notifications/service.ts";
+import { clearOldNotifications } from "./modules/notifications/inbox.ts";
+import { NOTIFICATIONS_CHANNEL, unreadChanged } from "./modules/notifications/live.ts";
 import { promoteActive, recheckL4 } from "./modules/levels/service.ts";
 import { clearOldSearchTerms, indexMissingPosts } from "./modules/search/service.ts";
 import { countVisits } from "./modules/stats/routes.ts";
-import { clearOldStats, flushVisits, summarizeDays } from "./modules/stats/service.ts";
+import { clearOldStats, flushVisits, summarizeDays } from "./modules/stats/recording.ts";
 import { startBounties } from "./modules/threads/bounties.ts";
 import { drawDue } from "./modules/threads/lotteries.ts";
-import { countFrequent, flushViews, recordView, rerenderPosts } from "./modules/threads/service.ts";
+import { countFrequent } from "./modules/threads/frequent.ts";
+import { rerenderPosts } from "./modules/threads/posting.ts";
+import { flushViews, recordView } from "./modules/threads/reading.ts";
 import { clearUnusedUploads } from "./modules/uploads/service.ts";
-import { clearOldDays, recountPeopleReached, refreshAvatars } from "./modules/users/service.ts";
+import { clearOldDays, recountPeopleReached } from "./modules/users/activity.ts";
+import { refreshAvatars } from "./modules/users/avatars.ts";
 import { sendWeeklyLetters } from "./modules/weekly/service.ts";
 import { compressResponses } from "./platform/compress.ts";
 import { clientIp, type AppEnv } from "./platform/http.ts";

@@ -26,14 +26,22 @@ import { searchRoutes } from "./modules/search/routes.ts";
 import { serveSponsorCode, sponsorsRoutes } from "./modules/sponsors/routes.ts";
 import { serveMailOpen, statsRoutes } from "./modules/stats/routes.ts";
 import { summariesRoutes } from "./modules/summaries/routes.ts";
+import { answerRoutes } from "./modules/threads/answer-routes.ts";
 import { bountyRoutes } from "./modules/threads/bounty-routes.ts";
+import { listRoutes } from "./modules/threads/list-routes.ts";
 import { mergeRoutes } from "./modules/threads/merge-routes.ts";
 import { lotteryRoutes } from "./modules/threads/lottery-routes.ts";
 import { pollRoutes } from "./modules/threads/poll-routes.ts";
+import { postingRoutes } from "./modules/threads/posting-routes.ts";
+import { readingRoutes } from "./modules/threads/reading-routes.ts";
+import { reviewRoutes } from "./modules/threads/review-routes.ts";
 import { serveSitemap, threadsRoutes } from "./modules/threads/routes.ts";
 import { suggestionRoutes } from "./modules/threads/suggestion-routes.ts";
 import { serveUpload, uploadsRoutes } from "./modules/uploads/routes.ts";
+import { customizationRoutes } from "./modules/users/customization-routes.ts";
+import { relationRoutes } from "./modules/users/relation-routes.ts";
 import { serveAvatar, serveBackground, usersRoutes } from "./modules/users/routes.ts";
+import { settingsRoutes } from "./modules/users/settings-routes.ts";
 import { weeklyRoutes } from "./modules/weekly/routes.ts";
 import { UNWELCOME_CRAWLERS } from "./platform/crawlers.ts";
 import { db } from "./platform/db.ts";
@@ -50,13 +58,22 @@ const api = createRouter()
   .route("/", memberTokenRoutes)
   .route("/", oauthRoutes)
   .route("/", usersRoutes)
+  .route("/", relationRoutes)
+  .route("/", settingsRoutes)
+  .route("/", customizationRoutes)
   .route("/", levelsRoutes)
   .route("/", badgesRoutes)
   .route("/", coinsRoutes)
   .route("/", sponsorsRoutes)
   .route("/", membersRoutes)
   .route("/", boardsRoutes)
+  // Before threadsRoutes, whose /threads/{id} would take "counts" or "frequent" for an ID.
+  .route("/", listRoutes)
   .route("/", threadsRoutes)
+  .route("/", postingRoutes)
+  .route("/", readingRoutes)
+  .route("/", answerRoutes)
+  .route("/", reviewRoutes)
   .route("/", pollRoutes)
   .route("/", lotteryRoutes)
   .route("/", suggestionRoutes)

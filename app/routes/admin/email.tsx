@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, Plus, X } from "~/components/icons";
 import { pageTitle } from "~/share-meta";
 import { useState } from "react";
 import { Form, useNavigation } from "react-router";
-import { apiContext } from "../../api.server.ts";
+import { apiContext, failure } from "../../api.server.ts";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import type { Route } from "./+types/email.ts";
@@ -45,7 +45,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   const api = context.get(apiContext);
   if (field("intent") === "test") {
     const res = await api.admin.settings["test-email"].$post({ json: { qq: Number(field("qq")) } });
-    if (!res.ok) return { ok: false, message: (await res.json()).error.message };
+    if (!res.ok) return failure(res);
     const { results } = await res.json();
     return {
       ok: results.every((r) => r.error === null),
@@ -93,7 +93,7 @@ export async function action({ request, context }: Route.ActionArgs) {
     };
   });
   const res = await api.admin.settings.$patch({ json: { smtp: { accounts } } });
-  if (!res.ok) return { ok: false, message: (await res.json()).error.message };
+  if (!res.ok) return failure(res);
   // Read back here: the page gets this before the loader has run again.
   const stored = await api.admin.settings.$get();
   if (!stored.ok) throw new Error("Admin settings failed");

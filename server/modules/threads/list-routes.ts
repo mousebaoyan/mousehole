@@ -1,0 +1,305 @@
+import { createRoute, z } from "@hono/zod-openapi";
+import { isMember, reachOf } from "../../platform/access.ts";
+import { AppError } from "../../platform/errors.ts";
+import {
+  authorize,
+  createRouter,
+  errorResponse,
+  IntParam,
+  jsonResponse,
+  pageOf,
+  unix,
+} from "../../platform/http.ts";
+import { summaryLeads } from "../summaries/service.ts";
+import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
+import { assertRelationsShown, relationsShown } from "../users/relations.ts";
+import { findUserId, userBriefs } from "../users/service.ts";
+import { frequentTopics, listFrequent } from "./frequent.ts";
+import { countTabs, listThreads, PAGE_SIZE, type ThreadView, VIEWS } from "./lists.ts";
+import { threadJson, ThreadSchema } from "./schemas.ts";
+import { likeTallies, listLikedPosts, listUserPosts, topPosts } from "./user-posts.ts";
+
+// A floor in lists of someone's posts: what it says, where and when.
+const UserPostSchema = z.object({
+  id: z.number(),
+  thread: z.object({ id: z.number(), title: z.string() }),
+  floor: z.number(),
+  excerpt: z.string().meta({ description: "正文的纯文本，最多 140 个字" }),
+  like_count: z.number(),
+  created_at: z.number(),
+});
+
+function userPostJson(p: {
+  id: number;
+  thread_id: number;
+  title: string;
+  floor: number;
+  excerpt: string;
+  like_count: number;
+  created_at: Date;
+}) {
+  return {
+    id: p.id,
+    thread: { id: p.thread_id, title: p.title },
+    floor: p.floor,
+    excerpt: p.excerpt,
+    like_count: p.like_count,
+    created_at: unix(p.created_at),
+  };
+}
+
+const PersonCountSchema = z.object({ user: UserBriefSchema, count: z.number() });
+
+// Lists of the reader's own, for someone signed in.
+const OWN_VIEWS = new Set<ThreadView>(["unvoted", "unread", "read", "posted", "bookmarked"]);
+
+// Also the MCP's tools' (server/agent/mcp.ts).
+export const ThreadListQuery = z.object({
+  board: z.string().optional(),
+  tag: z.string().optional(),
+  view: z.enum(VIEWS).default("latest").meta({
+    description:
+      "latest 按最后回复，created 按发布时间，hot 热门，unsolved 待解答；要登录的：unvoted 待投票，他人发的、还在投票、自己没投过的投票帖，unread 读过、之后有新楼层，read 读过的、按最后阅读时间，posted 自己发过或回复过的，bookmarked 自己收藏的、按收藏时间",
+  }),
+  cursor: z.string().optional(),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(PAGE_SIZE)
+    .optional()
+    .meta({ description: "每页几个，默认也是最多 30 个" }),
+});
+
+export const listRoutes = createRouter()
+  .openapi(
+    createRoute({
+      method: "get",
+      path: "/threads",
+      summary: "帖子列表",
+      request: {
+        query: ThreadListQuery,
+      },
+      responses: {
+        200: jsonResponse("每页最多 30 个；最新列表的第一页先列置顶的帖子", pageOf(ThreadSchema)),
+        401: errorResponse("自己的列表要先登录"),
+        403: errorResponse("等级不够看这个版块（level_required），message 里有要几级"),
+        404: errorResponse("版块或标签不存在"),
+      },
+    }),
+    async (c) => {
+      const query = c.req.valid("query");
+      const viewer = OWN_VIEWS.has(query.view) ? authorize(c, "read") : c.var.viewer;
+      const page = await listThreads(reachOf(viewer, c.var.token), viewer?.id ?? null, query);
+      const items = page.items.map((t) => threadJson(t, viewer !== null));
+      return c.json({ items, next_cursor: page.next_cursor }, 200);
+    },
+  )
+  .openapi(
+    createRoute({
+      method: "get",
+      path: "/users/{user}/threads",
+      summary: "某人发过的帖子，最新的在前，每页 30 个",
+      request: {
+        params: z.object({ user: UserRefSchema }),
+        query: z.object({ cursor: z.string().optional() }),
+      },
+      responses: {
+        200: jsonResponse("帖子", pageOf(ThreadSchema)),
+        404: errorResponse("用户不存在"),
+      },
+    }),
+    async (c) => {
+      const author = await findUserId(c.req.valid("param").user);
+      const { viewer, token } = c.var;
+      const page = await listThreads(reachOf(viewer, token), viewer?.id ?? null, {
+        author,
+        view: "created",
+        cursor: c.req.valid("query").cursor,
+      });
+      const items = page.items.map((t) => threadJson(t, viewer !== null));
+      return c.json({ items, next_cursor: page.next_cursor }, 200);
+    },
+  )
+  .openapi(
+    createRoute({
+      method: "get",
+      path: "/users/{user}/posts",
+      summary: "某人的回复（不含主楼），最新的在前，每页 30 个，正文只带前 140 个字",
+      request: {
+        params: z.object({ user: UserRefSchema }),
+        query: z.object({
+          solved: z
+            .enum(["true", "false"])
+            .optional()
+            .meta({ description: "true 只要在别人的问答帖里被采纳的回答" }),
+          cursor: IntParam.optional(),
+        }),
+      },
+      responses: {
+        200: jsonResponse("回复", pageOf(UserPostSchema)),
+        404: errorResponse("用户不存在"),
+      },
+    }),
+    async (c) => {
+      const author = await findUserId(c.req.valid("param").user);
+      const { solved, cursor } = c.req.valid("query");
+      const reach = reachOf(c.var.viewer, c.var.token);
+      const page = await listUserPosts(reach, author, { solved: solved === "true", cursor });
+      return c.json({ items: page.items.map(userPostJson), next_cursor: page.next_cursor }, 200);
+    },
+  )
+  .openapi(
+    createRoute({
+      method: "get",
+      path: "/users/{user}/likes",
+      summary: "某人留过表情回应的楼层，最新的在前，每页 30 个；只给成员看，本人关掉公开时只给本人",
+      request: {
+        params: z.object({ user: UserRefSchema }),
+        query: z.object({
+          cursor: z.coerce.number().int().optional().meta({ description: "已经列出的条数" }),
+        }),
+      },
+      responses: {
+        200: jsonResponse(
+          "楼层，带 TA 选的表情和时间",
+          pageOf(UserPostSchema.extend({ emoji: z.string(), liked_at: z.number() })),
+        ),
+        403: errorResponse("不是成员，或者 TA 没有公开（relations_hidden）"),
+        404: errorResponse("用户不存在"),
+      },
+    }),
+    async (c) => {
+      const viewer = authorize(c, "read");
+      if (!isMember(viewer, c.var.token)) throw new AppError(403, "forbidden", "仅成员可查看");
+      const userId = await findUserId(c.req.valid("param").user);
+      await assertRelationsShown(viewer.id, userId);
+      const reach = reachOf(viewer, c.var.token);
+      const page = await listLikedPosts(reach, userId, c.req.valid("query").cursor ?? 0);
+      return c.json(
+        {
+          items: page.items.map((p) => ({
+            ...userPostJson(p),
+            emoji: p.emoji,
+            liked_at: unix(p.liked_at),
+          })),
+          next_cursor: page.next === null ? null : String(page.next),
+        },
+        200,
+      );
+    },
+  )
+  .openapi(
+    createRoute({
+      method: "get",
+      path: "/users/{user}/summary",
+      summary: "概要：获赞最多的 5 层；最常赞 TA 的人、TA 最常赞的人各 10 个，带次数",
+      request: { params: z.object({ user: UserRefSchema }) },
+      responses: {
+        200: jsonResponse(
+          "两份名单只给成员看，TA 关掉公开时只给本人，其余时候为 null；匿名楼层不算，关掉公开的人不出现",
+          z.object({
+            top_posts: z.array(UserPostSchema),
+            likers: z.array(PersonCountSchema).nullable(),
+            liked: z.array(PersonCountSchema).nullable(),
+          }),
+        ),
+        404: errorResponse("用户不存在"),
+      },
+    }),
+    async (c) => {
+      const { viewer, token } = c.var;
+      const userId = await findUserId(c.req.valid("param").user);
+      const reach = reachOf(viewer, token);
+      const top_posts = (await topPosts(reach, userId)).map(userPostJson);
+      if (!viewer || !isMember(viewer, token) || !(await relationsShown(viewer.id, userId))) {
+        return c.json({ top_posts, likers: null, liked: null }, 200);
+      }
+      const { likers, liked } = await likeTallies(reach, userId);
+      const user = await userBriefs([...likers, ...liked].map((p) => p.id));
+      const people = (rows: { id: number; count: number }[]) =>
+        rows.map((r) => ({ user: user(r.id), count: r.count }));
+      return c.json({ top_posts, likers: people(likers), liked: people(liked) }, 200);
+    },
+  )
+  .openapi(
+    createRoute({
+      method: "get",
+      path: "/threads/counts",
+      summary: "当前范围里待投票、未读和待解答的帖子各有几个，列表的标签页和首页的提示用",
+      request: { query: z.object({ board: z.string().optional(), tag: z.string().optional() }) },
+      responses: {
+        200: jsonResponse(
+          "数量",
+          z.object({
+            unread: z.number(),
+            unsolved: z.number(),
+            unvoted: z.number(),
+          }),
+        ),
+        401: errorResponse("没有登录"),
+        404: errorResponse("版块或标签不存在"),
+      },
+    }),
+    async (c) => {
+      const viewer = authorize(c, "read");
+      const reach = reachOf(viewer, c.var.token);
+      return c.json(await countTabs(reach, viewer.id, c.req.valid("query")), 200);
+    },
+  )
+  .openapi(
+    createRoute({
+      method: "get",
+      path: "/threads/frequent",
+      summary:
+        "高频问题：至少 3 个人在至少 3 个不同的日子（北京时间）问过、近 90 天里还有人问的问答帖，按问过的人数排，每页 30 个",
+      request: {
+        query: z.object({
+          tag: z.string().optional(),
+          cursor: z.string().optional(),
+        }),
+      },
+      responses: {
+        200: jsonResponse(
+          "问过的人多的在前，一样多的最近有人问的在前，每小时重算一次",
+          z.object({
+            items: z.array(
+              z.object({
+                thread: ThreadSchema,
+                askers: z.number().meta({
+                  description:
+                    "问过的人数：楼主，和后来在别的日子又问了一遍、有别人回答的人；同一个人实名和匿名算两个",
+                }),
+                lead: z.string().nullable().meta({
+                  description: "AI 总结的第一句；没有总结、没打开 AI 总结或者访客不能看时为 null",
+                }),
+              }),
+            ),
+            topics: z
+              .array(z.object({ name: z.string(), count: z.number() }))
+              .meta({ description: "其中的话题标签和各有几个，多的在前" }),
+            next_cursor: z.string().nullable(),
+          }),
+        ),
+        404: errorResponse("标签不存在"),
+      },
+    }),
+    async (c) => {
+      const { viewer, token } = c.var;
+      const reach = reachOf(viewer, token);
+      const [page, topics] = await Promise.all([
+        listFrequent(reach, viewer?.id ?? null, c.req.valid("query")),
+        frequentTopics(reach),
+      ]);
+      const leads = await summaryLeads(
+        page.items.map((t) => t.id),
+        reach,
+      );
+      const items = page.items.map((t) => ({
+        thread: threadJson(t, viewer !== null),
+        askers: t.askers,
+        lead: leads.get(t.id) ?? null,
+      }));
+      return c.json({ items, topics, next_cursor: page.next_cursor }, 200);
+    },
+  );

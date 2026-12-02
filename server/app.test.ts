@@ -2,7 +2,7 @@ import { testClient } from "hono/testing";
 import { expect, test } from "vitest";
 import { as, createUser, login, nextQq } from "../test/fixtures.ts";
 import { app } from "./app.ts";
-import { createBotToken } from "./modules/auth/service.ts";
+import { createBotToken } from "./modules/auth/tokens.ts";
 
 const api = testClient(app).api.v1;
 

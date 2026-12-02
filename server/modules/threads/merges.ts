@@ -6,14 +6,17 @@ import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { countBoard, findTags, getBoard, setThreadTags } from "../boards/service.ts";
 import { moveDrafts } from "../drafts/service.ts";
-import { moveNotifications, notifyOnPost } from "../notifications/service.ts";
+import { moveNotifications } from "../notifications/inbox.ts";
+import { notifyOnPost } from "../notifications/service.ts";
 import { moveLinks } from "../qq/service.ts";
 import { indexPost } from "../search/service.ts";
 import { dropSummary } from "../summaries/service.ts";
-import { countUserPosts } from "../users/service.ts";
+import { countUserPosts } from "../users/activity.ts";
 import { threadMerged } from "./events.ts";
 import { whyUnmergeable } from "./merge-rules.ts";
-import { countThread, getThread, saveThreadChange } from "./service.ts";
+import { countThread } from "./counters.ts";
+import { getThread } from "./service.ts";
+import { saveThreadChange } from "./editing.ts";
 
 // A moderator merges one thread into another (design §8.20): its floors join the other's, all
 // numbered anew by when they were posted, and it is gone, its old address leading to where its

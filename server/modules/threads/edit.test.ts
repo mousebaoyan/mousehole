@@ -5,7 +5,7 @@ import { as, createUser, login } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
 import { RENDER_VERSION } from "../../platform/markdown.ts";
-import { rerenderPosts } from "./service.ts";
+import { rerenderPosts } from "./posting.ts";
 
 const api = testClient(app).api.v1;
 

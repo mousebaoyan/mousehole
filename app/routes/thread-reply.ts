@@ -1,4 +1,4 @@
-import { apiContext } from "../api.server.ts";
+import { apiContext, failure } from "../api.server.ts";
 import type { Route } from "./+types/thread-reply.ts";
 
 // The docked editor's reply: the new floor's number, or why it wasn't posted.
@@ -16,5 +16,5 @@ export async function action({ params, request, context }: Route.ActionArgs) {
     },
   });
   if (res.ok) return { ok: true as const, floor: (await res.json()).floor };
-  return { ok: false as const, message: (await res.json()).error.message };
+  return failure(res);
 }

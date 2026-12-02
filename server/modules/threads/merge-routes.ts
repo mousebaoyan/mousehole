@@ -6,6 +6,8 @@ import {
   errorResponse,
   IdParam,
   Int,
+  jsonBody,
+  jsonResponse,
   readerOf,
 } from "../../platform/http.ts";
 import { mergeThread, renumberThread } from "./merges.ts";
@@ -18,33 +20,24 @@ export const mergeRoutes = createRouter()
       summary: "把这个帖子合并到另一个帖子，楼层按发的时间重排；版主",
       request: {
         params: IdParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                into: Int,
-                title: z.string().trim().min(4).max(80).optional(),
-                board: z.string().optional(),
-                tags: z
-                  .array(z.string())
-                  .transform((t) => [...new Set(t)])
-                  .optional(),
-                kind: z.enum(["discussion", "question"]).optional(),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            into: Int,
+            title: z.string().trim().min(4).max(80).optional(),
+            board: z.string().optional(),
+            tags: z
+              .array(z.string())
+              .transform((t) => [...new Set(t)])
+              .optional(),
+            kind: z.enum(["discussion", "question"]).optional(),
+          }),
+        ),
       },
       responses: {
-        200: {
-          description: "留下的帖子，和被合并的帖子的主楼现在的楼层号",
-          content: {
-            "application/json": {
-              schema: z.object({ thread_id: z.number(), floor: z.number() }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "留下的帖子，和被合并的帖子的主楼现在的楼层号",
+          z.object({ thread_id: z.number(), floor: z.number() }),
+        ),
         400: errorResponse("有一个帖子不能合并，是同一个帖子，或者标签超过 5 个、不存在"),
         403: errorResponse("不是版主"),
         404: errorResponse("帖子或版块不存在"),
@@ -69,10 +62,7 @@ export const mergeRoutes = createRouter()
       summary: "按发的时间重排楼层号，主楼还是 1 楼；版主",
       request: { params: IdParam },
       responses: {
-        200: {
-          description: "换了号的层数",
-          content: { "application/json": { schema: z.object({ moved: z.number() }) } },
-        },
+        200: jsonResponse("换了号的层数", z.object({ moved: z.number() })),
         403: errorResponse("不是版主"),
         404: errorResponse("帖子不存在"),
       },

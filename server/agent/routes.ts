@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { AGENT_PER_DAY } from "../modules/threads/service.ts";
+import { AGENT_PER_DAY } from "../modules/threads/posting.ts";
 import { AGENT_POSTING_LEVEL } from "../platform/access.ts";
 import { env } from "../platform/env.ts";
 import { handleError, type AppEnv } from "../platform/http.ts";

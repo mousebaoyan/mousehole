@@ -7,7 +7,7 @@ import { afterAll, describe, expect, test, vi } from "vitest";
 import { as, createUser, login } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
-import { AVATARS_DIR, refreshAvatars } from "./service.ts";
+import { AVATARS_DIR, refreshAvatars } from "./avatars.ts";
 
 const api = testClient(app).api.v1;
 

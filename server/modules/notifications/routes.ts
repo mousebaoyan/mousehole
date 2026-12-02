@@ -1,8 +1,18 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { authorize, createRouter, errorResponse, requireWeb, unix } from "../../platform/http.ts";
+import {
+  authorize,
+  createRouter,
+  errorResponse,
+  jsonBody,
+  jsonResponse,
+  pageOf,
+  requireWeb,
+  unix,
+} from "../../platform/http.ts";
 import { liveStream } from "../../platform/sse.ts";
 import { WriterSchema } from "../users/schemas.ts";
-import { countUnread, listNotifications, markRead, onUnreadChange } from "./service.ts";
+import { countUnread, listNotifications, markRead } from "./inbox.ts";
+import { onUnreadChange } from "./live.ts";
 
 const NotificationSchema = z
   .object({
@@ -54,17 +64,7 @@ export const notificationsRoutes = createRouter()
         query: NotificationsQuery,
       },
       responses: {
-        200: {
-          description: "通知",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(NotificationSchema),
-                next_cursor: z.string().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse("通知", pageOf(NotificationSchema)),
         401: errorResponse("没有登录"),
         403: errorResponse("不是成员"),
       },
@@ -88,10 +88,7 @@ export const notificationsRoutes = createRouter()
       path: "/notifications/unread-count",
       summary: "未读通知数",
       responses: {
-        200: {
-          description: "未读数",
-          content: { "application/json": { schema: z.object({ count: z.number() }) } },
-        },
+        200: jsonResponse("未读数", z.object({ count: z.number() })),
         401: errorResponse("没有登录"),
         403: errorResponse("不是成员"),
       },
@@ -104,14 +101,7 @@ export const notificationsRoutes = createRouter()
       path: "/notifications/read",
       summary: "标为已读：ids 里的这几条，或者 all 为 true 时全部",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: ReadNotifications,
-            },
-          },
-        },
+        body: jsonBody(ReadNotifications),
       },
       responses: {
         204: { description: "已标为已读" },

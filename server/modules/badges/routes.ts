@@ -6,6 +6,8 @@ import {
   createRouter,
   errorResponse,
   IdParam,
+  jsonBody,
+  jsonResponse,
   unix,
 } from "../../platform/http.ts";
 import { EVENT_FRAMES } from "../users/customization.ts";
@@ -86,10 +88,7 @@ export const badgesRoutes = createRouter()
       path: "/badges",
       summary: "全部徽章，按组排，带得到的人数",
       responses: {
-        200: {
-          description: "徽章",
-          content: { "application/json": { schema: z.object({ items: z.array(BadgeSchema) }) } },
-        },
+        200: jsonResponse("徽章", z.object({ items: z.array(BadgeSchema) })),
       },
     }),
     async (c) => c.json({ items: await listBadges(c.var.viewer?.id ?? null) }, 200),
@@ -106,18 +105,14 @@ export const badgesRoutes = createRouter()
         }),
       },
       responses: {
-        200: {
-          description: "徽章和得到的人",
-          content: {
-            "application/json": {
-              schema: z.object({
-                badge: BadgeSchema,
-                items: z.array(z.object({ user: UserBriefSchema, granted_at: z.number() })),
-                next: z.number().nullable(),
-              }),
-            },
-          },
-        },
+        200: jsonResponse(
+          "徽章和得到的人",
+          z.object({
+            badge: BadgeSchema,
+            items: z.array(z.object({ user: UserBriefSchema, granted_at: z.number() })),
+            next: z.number().nullable(),
+          }),
+        ),
         404: errorResponse("徽章不存在"),
       },
     }),
@@ -144,12 +139,7 @@ export const badgesRoutes = createRouter()
       summary: "某人得到的全部徽章，金的在前",
       request: { params: z.object({ user: UserRefSchema }) },
       responses: {
-        200: {
-          description: "徽章",
-          content: {
-            "application/json": { schema: z.object({ items: z.array(UserBadgeSchema) }) },
-          },
-        },
+        200: jsonResponse("徽章", z.object({ items: z.array(UserBadgeSchema) })),
         404: errorResponse("用户不存在"),
       },
     }),
@@ -178,25 +168,17 @@ export const badgesRoutes = createRouter()
       path: "/admin/badges",
       summary: "新建活动徽章",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                name: NAME,
-                description: DESCRIPTION,
-                tier: z.enum(TIERS),
-                frame: EventFrame.optional(),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            name: NAME,
+            description: DESCRIPTION,
+            tier: z.enum(TIERS),
+            frame: EventFrame.optional(),
+          }),
+        ),
       },
       responses: {
-        201: {
-          description: "已新建",
-          content: { "application/json": { schema: z.object({ id: z.number() }) } },
-        },
+        201: jsonResponse("已新建", z.object({ id: z.number() })),
         403: errorResponse("不是管理员"),
         409: errorResponse("已有同名的徽章"),
       },
@@ -213,18 +195,13 @@ export const badgesRoutes = createRouter()
       summary: "改活动徽章的名字、说明和活动框；自动授予的徽章不能改",
       request: {
         params: IdParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                name: NAME.optional(),
-                description: DESCRIPTION.optional(),
-                frame: EventFrame.optional(),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            name: NAME.optional(),
+            description: DESCRIPTION.optional(),
+            frame: EventFrame.optional(),
+          }),
+        ),
       },
       responses: {
         204: { description: "已修改" },
@@ -246,14 +223,7 @@ export const badgesRoutes = createRouter()
       summary: "手动授予活动徽章；本人收到通知",
       request: {
         params: IdParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({ user: UserRefSchema, reason: REASON.min(1) }),
-            },
-          },
-        },
+        body: jsonBody(z.object({ user: UserRefSchema, reason: REASON.min(1) })),
       },
       responses: {
         204: { description: "已授予" },

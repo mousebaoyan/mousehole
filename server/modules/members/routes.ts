@@ -5,6 +5,8 @@ import {
   authorizeOwner,
   createRouter,
   errorResponse,
+  jsonBody,
+  jsonResponse,
   unix,
   UnixSeconds,
 } from "../../platform/http.ts";
@@ -45,14 +47,9 @@ const MemberRecordSchema = z.object({
   left_reason: z.enum(["leave", "kick"]).optional(),
 });
 
-const SyncBody = {
-  required: true,
-  content: {
-    "application/json": {
-      schema: z.object({ observed_at: ObservedAt, members: z.array(MemberRecordSchema).max(5000) }),
-    },
-  },
-};
+const SyncBody = jsonBody(
+  z.object({ observed_at: ObservedAt, members: z.array(MemberRecordSchema).max(5000) }),
+);
 
 const SyncCountsSchema = z
   .object({
@@ -70,10 +67,7 @@ const GroupParam = z.object({ group_id: z.coerce.number().int().positive() });
 const time = (date: Date | null) => date && unix(date);
 
 const syncResponses = {
-  200: {
-    description: "各类数量",
-    content: { "application/json": { schema: SyncCountsSchema } },
-  },
+  200: jsonResponse("各类数量", SyncCountsSchema),
   403: errorResponse("token 没有 sync 范围"),
   404: errorResponse("这个群还没有在后台关联"),
 };
@@ -109,10 +103,7 @@ async function groups(enabledOnly: boolean) {
   }));
 }
 
-const groupsResponse = {
-  description: "主群在前",
-  content: { "application/json": { schema: z.object({ items: z.array(GroupSchema) }) } },
-};
+const groupsResponse = jsonResponse("主群在前", z.object({ items: z.array(GroupSchema) }));
 
 export const membersRoutes = createRouter()
   .openapi(
@@ -134,25 +125,20 @@ export const membersRoutes = createRouter()
       summary: "推送群资料：get_group_info 的返回加上 observed_at",
       request: {
         params: GroupParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({
-                observed_at: ObservedAt,
-                group_name: z.string().optional(),
-                member_count: z.number().int().nonnegative().optional(),
-                max_member_count: z.number().int().nonnegative().optional(),
-              }),
-            },
-          },
-        },
+        body: jsonBody(
+          z.object({
+            observed_at: ObservedAt,
+            group_name: z.string().optional(),
+            member_count: z.number().int().nonnegative().optional(),
+            max_member_count: z.number().int().nonnegative().optional(),
+          }),
+        ),
       },
       responses: {
-        200: {
-          description: "stale 为 true 表示比已有的数据旧，被忽略",
-          content: { "application/json": { schema: z.object({ stale: z.boolean() }) } },
-        },
+        200: jsonResponse(
+          "stale 为 true 表示比已有的数据旧，被忽略",
+          z.object({ stale: z.boolean() }),
+        ),
         403: errorResponse("token 没有 sync 范围"),
         404: errorResponse("这个群还没有在后台关联"),
       },
@@ -224,14 +210,7 @@ export const membersRoutes = createRouter()
       path: "/admin/groups",
       summary: "关联 QQ 群；第一个关联的群自动成为主群",
       request: {
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({ group_id: z.number().int().positive() }),
-            },
-          },
-        },
+        body: jsonBody(z.object({ group_id: z.number().int().positive() })),
       },
       responses: {
         204: { description: "已关联" },
@@ -252,16 +231,11 @@ export const membersRoutes = createRouter()
       summary: "启用、停用，或设为主群",
       request: {
         params: GroupParam,
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z
-                .object({ enabled: z.boolean().optional(), is_primary: z.literal(true).optional() })
-                .refine((b) => b.enabled !== undefined || b.is_primary, "至少要改一项"),
-            },
-          },
-        },
+        body: jsonBody(
+          z
+            .object({ enabled: z.boolean().optional(), is_primary: z.literal(true).optional() })
+            .refine((b) => b.enabled !== undefined || b.is_primary, "至少要改一项"),
+        ),
       },
       responses: {
         204: { description: "已修改，相关成员的成员资格和显示名已重算" },
@@ -286,14 +260,7 @@ export const membersRoutes = createRouter()
       summary: "设置角色：指定的角色会锁定，同步不再覆盖；null 改回跟着群里的角色",
       request: {
         params: z.object({ user: UserRefSchema }),
-        body: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: z.object({ role: z.enum(["user", "moderator", "admin"]).nullable() }),
-            },
-          },
-        },
+        body: jsonBody(z.object({ role: z.enum(["user", "moderator", "admin"]).nullable() })),
       },
       responses: {
         204: { description: "已设置" },

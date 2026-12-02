@@ -7,6 +7,7 @@ import {
   createRouter,
   errorResponse,
   IdParam,
+  jsonResponse,
   readerOf,
 } from "../../platform/http.ts";
 import { UserBriefSchema } from "../users/schemas.ts";
@@ -14,10 +15,7 @@ import { cancelLottery, enter, getLottery, leave, listEntries } from "./lotterie
 import { lotteryJson, LotterySchema } from "./schemas.ts";
 import { getThread } from "./service.ts";
 
-const lotteryResponse = {
-  description: "抽奖",
-  content: { "application/json": { schema: LotterySchema } },
-};
+const lotteryResponse = jsonResponse("抽奖", LotterySchema);
 
 const notFound = errorResponse("帖子不存在，或者不是抽奖帖");
 
@@ -88,24 +86,20 @@ export const lotteryRoutes = createRouter()
       summary: "参与的人：开奖前按参与的先后，开奖后按抽中的先后，带 prize（中了第几个奖项）",
       request: { params: IdParam },
       responses: {
-        200: {
-          description: "参与的人",
-          content: {
-            "application/json": {
-              schema: z.object({
-                items: z.array(
-                  z.object({
-                    user: UserBriefSchema,
-                    prize: z
-                      .number()
-                      .nullable()
-                      .meta({ description: "中了第几个奖项，从 0 数；没中为 null" }),
-                  }),
-                ),
+        200: jsonResponse(
+          "参与的人",
+          z.object({
+            items: z.array(
+              z.object({
+                user: UserBriefSchema,
+                prize: z
+                  .number()
+                  .nullable()
+                  .meta({ description: "中了第几个奖项，从 0 数；没中为 null" }),
               }),
-            },
-          },
-        },
+            ),
+          }),
+        ),
         401: errorResponse("没有登录"),
         404: notFound,
       },

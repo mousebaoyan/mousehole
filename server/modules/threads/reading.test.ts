@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { as, createUser, login } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
-import { recountPeopleReached } from "../users/service.ts";
+import { recountPeopleReached } from "../users/activity.ts";
 
 const api = testClient(app).api.v1;
 

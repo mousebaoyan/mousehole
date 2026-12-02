@@ -2,7 +2,7 @@ import { testClient } from "hono/testing";
 import { beforeAll, describe, expect, test } from "vitest";
 import { as, createUser, login, readStream } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
-import { unreadChanged } from "./service.ts";
+import { unreadChanged } from "./live.ts";
 
 const api = testClient(app).api.v1;
 

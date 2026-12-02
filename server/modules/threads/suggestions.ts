@@ -7,13 +7,8 @@ import { recordAudit } from "../audit/service.ts";
 import { findTags, getBoard } from "../boards/service.ts";
 import { notifySuggestion } from "../notifications/service.ts";
 import { userBriefs } from "../users/service.ts";
-import {
-  assertMayChange,
-  assertMayPost,
-  getThread,
-  levelPower,
-  saveThreadChange,
-} from "./service.ts";
+import { assertMayChange, assertMayPost, getThread, levelPower } from "./service.ts";
+import { saveThreadChange } from "./editing.ts";
 
 // L3 suggests a better title, board or tags for a thread by someone below them; its author or a
 // moderator accepts or turns it down (design §6.6).
