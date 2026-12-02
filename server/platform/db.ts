@@ -1,5 +1,5 @@
-import { Kysely, PostgresDialect } from "kysely";
-import { Client, Pool, types } from "pg";
+import { Kysely, PostgresDialect, type Transaction } from "kysely";
+import { Client, DatabaseError, Pool, types } from "pg";
 import type { DB } from "../../db/types.ts";
 import { env } from "./env.ts";
 import { log } from "./log.ts";
@@ -13,6 +13,24 @@ const pool = new Pool({ connectionString: env.DATABASE_URL, max: 10 });
 pool.on("error", (error) => log("error", "Idle database connection failed", { error }));
 
 export const db = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
+
+// Two transactions locking the same rows in opposite orders (a reply and a reaction on its
+// thread, say) make PostgreSQL abort one of them as a deadlock. Run again, it goes through. What a
+// transaction does must therefore be database work only, which the abort rolled back.
+const ATTEMPTS = 3;
+
+export async function transaction<T>(work: (trx: Transaction<DB>) => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await db.transaction().execute(work);
+    } catch (error) {
+      if (!(error instanceof DatabaseError && error.code === "40P01") || attempt === ATTEMPTS) {
+        throw error;
+      }
+      log("warn", "Deadlock, running the transaction again", { attempt });
+    }
+  }
+}
 
 function listenFailed(error: unknown) {
   log("warn", "LISTEN connection failed", { error });

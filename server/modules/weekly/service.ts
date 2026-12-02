@@ -1,5 +1,5 @@
 import { sql } from "kysely";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
 import { queueMail, unsubscribeUrl } from "../../platform/mail.ts";
 import { recordRun } from "../../platform/schedule.ts";
@@ -177,7 +177,7 @@ export async function sendWeeklyLetters(now = new Date()) {
       };
     }),
   );
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     await queueMail(trx, mails);
     await recordRun(trx, SENT, now);
   });

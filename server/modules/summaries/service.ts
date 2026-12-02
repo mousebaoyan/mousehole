@@ -1,7 +1,7 @@
 import { sql, type NotNull, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { GUEST, type Actor, type Reader } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { excerpt } from "../../platform/markdown.ts";
 import { getSettings } from "../../platform/settings.ts";
@@ -129,7 +129,7 @@ export async function saveSummary(
   if (floors.some((f) => f < 1 || f > thread.floor_count)) {
     throw new AppError(400, "invalid_request", "引用的楼层不在这个帖子里");
   }
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const saved = await trx
       .insertInto("thread_summaries")
       .values({
@@ -173,7 +173,7 @@ export async function setSummaryDisabled(actor: Actor, threadId: number, disable
     .where("deleted_at", "is", null)
     .executeTakeFirst();
   if (!thread) throw new AppError(404, "thread_not_found", "帖子不存在");
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     if (disabled) {
       await trx
         .insertInto("thread_summaries")

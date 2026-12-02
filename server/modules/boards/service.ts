@@ -2,7 +2,7 @@ import { sql, type ExpressionBuilder, type Transaction, type Updateable } from "
 import { DatabaseError } from "pg";
 import type { Boards, DB, Tags } from "../../../db/types.ts";
 import { GUEST, type Actor } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 
@@ -88,7 +88,7 @@ export async function createBoard(
   actor: Actor,
   board: BoardFields & { slug: string; name: string },
 ) {
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     const created = await trx
       .insertInto("boards")
       .values({
@@ -115,7 +115,7 @@ export async function updateBoard(
   slug: string,
   { position, ...change }: BoardFields & { position?: number },
 ) {
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     // All of them, locked: a move renumbers every board.
     const boards = await trx
       .selectFrom("boards")
@@ -154,7 +154,7 @@ export async function updateBoard(
 }
 
 export async function deleteBoard(actor: Actor, slug: string) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const deleted = await trx
       .deleteFrom("boards")
       .where("slug", "=", slug)
@@ -190,7 +190,7 @@ export async function listTags() {
 }
 
 export async function createTag(actor: Actor, tag: TagFields & { name: string }) {
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     const created = await trx
       .insertInto("tags")
       .values(tag)
@@ -209,7 +209,7 @@ export async function createTag(actor: Actor, tag: TagFields & { name: string })
 }
 
 export async function updateTag(actor: Actor, id: number, change: TagFields) {
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     const updated = await trx
       .updateTable("tags")
       .set(change)
@@ -236,7 +236,7 @@ export async function updateTag(actor: Actor, id: number, change: TagFields) {
 // Moves the threads over, then drops the tag. Threads that had both keep one.
 export async function mergeTag(actor: Actor, id: number, into: number) {
   if (id === into) throw new AppError(400, "invalid_request", "不能合并到自己");
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     const tags = await trx
       .selectFrom("tags")
       .select(["id", "name"])
@@ -272,7 +272,7 @@ export async function mergeTag(actor: Actor, id: number, into: number) {
 
 // Threads lose the tag along with it.
 export async function deleteTag(actor: Actor, id: number) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     await trx.deleteFrom("thread_tags").where("tag_id", "=", id).execute();
     const deleted = await trx
       .deleteFrom("tags")

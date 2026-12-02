@@ -1,7 +1,7 @@
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import type { Actor } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
@@ -137,7 +137,7 @@ export async function vote(actor: Actor, thread: Opened, optionIds: number[]) {
   }
   if (thread.locked) throw new AppError(403, "thread_locked", "帖子已锁定");
   const chosen = [...new Set(optionIds)];
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const poll = await trx
       .selectFrom("polls")
       .selectAll()
@@ -217,7 +217,7 @@ export async function closePoll(actor: Actor, moderator: boolean, thread: Opened
   if (thread.author_id !== actor.userId && !moderator) {
     throw new AppError(403, "forbidden", "只有楼主和版主能结束投票");
   }
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const poll = await trx
       .selectFrom("polls")
       .select(["closes_at", "closed_at"])

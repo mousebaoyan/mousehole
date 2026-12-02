@@ -1,7 +1,7 @@
 import { type NotNull, sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import type { Actor, UserRef } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { avatarUrl } from "./avatars.ts";
@@ -10,7 +10,7 @@ import { frameMoves, FRAMES, type Look, SHOWN_BADGES } from "./customization.ts"
 // For the bootstrap command: the owner sets the site up before any group is synced (design
 // §10). There is one, with no QQ number.
 export async function ensureOwner() {
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     const owner = await trx
       .selectFrom("users")
       .select("id")
@@ -29,7 +29,7 @@ export async function ensureOwner() {
 
 // For the bootstrap command on a local copy: an admin with a QQ number, who can post too.
 export async function ensureAdmin(qq: number) {
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     const { id } = await trx
       .insertInto("users")
       .values({ qq, display_name: String(qq), role: "admin", role_locked: true })

@@ -1,6 +1,6 @@
 import { sql } from "kysely";
 import { restrictionOf, type Actor } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { recordAudit } from "../audit/service.ts";
 import { notifyLevel } from "../notifications/service.ts";
 import { saveLevel } from "../users/service.ts";
@@ -129,7 +129,7 @@ export async function promoteActive() {
     const level = earnedLevel(totals, recent);
     if (level <= row.level) continue;
     const next = level < 4 ? level + 1 : null;
-    await db.transaction().execute(async (trx) => {
+    await transaction(async (trx) => {
       await saveLevel(trx, row.id, { level });
       await notifyLevel(trx, row.id, level, {
         earned: requirements(level, totals, recent),
@@ -148,7 +148,7 @@ export async function recheckL4() {
     .execute();
   for (const row of rows) {
     if (keepsL4(standing(row).recent)) continue;
-    await db.transaction().execute((trx) => saveLevel(trx, row.id, { level: 3 }));
+    await transaction((trx) => saveLevel(trx, row.id, { level: 3 }));
   }
 }
 
@@ -171,7 +171,7 @@ export async function setLevel(
   userId: number,
   change: { level: number; locked: boolean },
 ) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const from = await saveLevel(trx, userId, change);
     await recordAudit(trx, actor, {
       action: "user.level",

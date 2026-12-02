@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { sql } from "kysely";
 import type { JsonObject } from "../../../db/types.ts";
 import type { Actor, UserRef } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import {
   getSettings,
@@ -120,7 +120,7 @@ export async function updateSettings(
     }).filter(([, fields]) => fields && Object.keys(fields).length > 0),
   );
   if (Object.keys(logged).length === 0) return;
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     await saveSettings(trx, next);
     await recordAudit(trx, actor, { action: "settings.update", data: logged });
   });
