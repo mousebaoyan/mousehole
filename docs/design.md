@@ -270,10 +270,10 @@ bot 把 QQ 群的信息推送给论坛。两种方式都支持，推荐一起用
 成员可以让自己的 Agent（Codex 的命令行、桌面版和 IDE 插件，Claude Code、DeepSeek 的 dsh、Cursor、网页版的 Claude 等）以本人的身份使用论坛：搜索、读帖、看通知，L3 起还能发帖和回复。群里用 Codex 的人最多，接入和使用都先照顾 Codex。鼠洞也是鼠钟等自家网站的登录授权方。两件事用同一套 OAuth 2.1 授权，参考了 Discourse 的 User API Key 和官方 MCP 服务、Stack Overflow 的 MCP 服务。接口细节见[接口 · 令牌、授权和 MCP](api.md#8-令牌授权和-mcp)。
 
 - **接入方式**：从最省事的排起，设置页的 Agent 一栏按这个顺序给出，每段都能一键复制（[接口 §8.6](api.md#86-各个-agent-怎么接)）。
-  - **一句话**：把设置页上的一句话发给自己的 Agent，Agent 读网站上写给它的安装说明 `/agent.md`，自己装好鼠洞插件，再告诉本人怎么登录。做法同 Moltbook 的"读 skill.md 照着做"。本人只要批准 Agent 改它自己的配置、在授权页点"允许"。
+  - **一句话**：把设置页上的一句话发给自己的 Agent，Agent 读网站上写给它的安装说明 `/agent.md`，先判断运行环境：本机有桌面时装插件并用 OAuth 2.1 授权，远端无桌面服务器、SSH 或容器优先直接接 MCP，用本人放进环境变量的个人令牌。做法同 Moltbook 的"读 skill.md 照着做"。本人批准 Agent 改它自己的配置，再在授权页点"允许"或自己设置令牌。
   - **插件**：自己运行安装命令，Codex 是 `codex plugin marketplace add mousebaoyan/mousehole-plugin` 加 `codex plugin add mousehole@mousebaoyan`，再运行 `codex mcp login mousehole` 授权（Codex 装插件时不发起授权）；Claude Code 是 `claude plugin marketplace add` 加 `claude plugin install`，再在 `/mcp` 里授权；`npx plugins add mousebaoyan/mousehole-plugin` 一条命令装进本机所有支持的 Agent，授权照旧在各自那里做。
   - **MCP**：不装插件，直接在 Agent 里添加 `https://bbs.mousebaoyan.cn/mcp`，Agent 会打开鼠洞的授权页，本人点"允许"后就连上了。
-  - **个人令牌**：在设置里生成，填进 Agent 的配置（MCP 的 `Authorization` 请求头），或者自己写脚本调接口。Agent 不支持 MCP 授权（比如 dsh），或者在没有浏览器的服务器上跑时用它。
+  - **个人令牌**：在设置里生成，用于不支持 OAuth（比如 dsh）或无桌面远端环境，或者自己写脚本调接口。由 Agent 配置时放进环境变量 `MOUSEHOLE_TOKEN`、配置只引用变量，手动配置也可直接填进 MCP 的 `Authorization` 请求头；具体接法和远端排障见[接口 §8.5](api.md#85-llmstxt-和-agentmd)及 `/agent.md`。
   - 网站根目录的 `/llms.txt` 是写给 Agent 看的简介：鼠洞是什么、怎么接、接口文档在哪、有哪些规矩。
 - **插件**：放在独立的仓库 `mousebaoyan/mousehole-plugin`，和 AstrBot 插件一样不进这个仓库。
   - 内容：鼠洞的 MCP 服务（OAuth 授权，用 DCR 注册），和一个 skill：遇到保研的问题先搜鼠洞，回答时附上帖子和楼层的链接，替本人发帖、回复前先给本人看，写法照鼠洞的版块和标签。
