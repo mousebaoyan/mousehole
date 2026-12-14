@@ -1,7 +1,7 @@
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { restrictionOf, type Actor, type UserRef, type Viewer } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import { excerpt } from "../../platform/markdown.ts";
@@ -37,7 +37,7 @@ export async function restrict(
   change: { type: "mute" | "ban"; until: Date | null; reason: string },
 ) {
   const user = await ordinaryMember(ref);
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     await saveRestriction(trx, user.id, { type: change.type, until: change.until });
     if (change.type === "ban") {
       await endAllSessions(trx, user.id);
@@ -64,7 +64,7 @@ export async function lift(actor: Actor, admin: boolean, ref: UserRef, reason: s
   if (current.type === "ban" && !admin) {
     throw new AppError(403, "forbidden", "只有管理员能解除封禁");
   }
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     await saveRestriction(trx, user.id, null);
     await recordAudit(trx, actor, {
       action: "user.unrestrict",
@@ -149,7 +149,7 @@ async function fileReport(
 ) {
   if (post.deleted_at !== null) throw new AppError(404, "post_not_found", "回复不存在");
   const holds = boost === null && (await reportHolds(viewer, post));
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const held = holds && (await holdReported(trx, post.id, viewer.id));
     const created = await trx
       .insertInto("reports")
@@ -281,7 +281,7 @@ export async function countOpenReports() {
 }
 
 export async function handleReport(actor: Actor, id: number, status: "resolved" | "dismissed") {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const handled = await trx
       .updateTable("reports")
       .set({ status, handler_id: actor.userId, handled_at: sql<Date>`now()` })
@@ -401,7 +401,7 @@ export async function countArchiveFlags() {
 
 // Once handled: the floor hidden, or found fine.
 export async function clearArchiveFlags(actor: Actor, postId: number) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const { numDeletedRows } = await trx
       .deleteFrom("archive_flags")
       .where("post_id", "=", postId)

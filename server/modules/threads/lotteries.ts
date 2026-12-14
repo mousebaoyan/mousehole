@@ -3,7 +3,7 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { type Actor, type Viewer } from "../../platform/access.ts";
 import { STAFF } from "../../platform/site.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { notifyLottery } from "../notifications/service.ts";
@@ -196,7 +196,7 @@ export async function enter(actor: Actor, viewer: Viewer, thread: Opened) {
   if (thread.status !== "visible") throw forbidden("帖子待审核或已隐藏，暂时不能参与");
   if (thread.locked) throw new AppError(403, "thread_locked", "帖子已锁定");
   if (thread.author_id === viewer.id) throw forbidden("不能参与自己发起的抽奖");
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const lottery = await lockOpen(trx, thread.id);
     if (lottery.entry === "reply") throw forbidden("此抽奖通过回复帖子参与");
     if (viewer.level < lottery.min_level && !STAFF.includes(viewer.role)) {
@@ -218,7 +218,7 @@ export async function enter(actor: Actor, viewer: Viewer, thread: Opened) {
 }
 
 export async function leave(actor: Actor, viewer: Viewer, thread: Opened) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const lottery = await lockOpen(trx, thread.id);
     if (lottery.entry === "reply") throw forbidden("此抽奖通过回复帖子参与，删除回复即退出");
     const removed = await trx
@@ -241,7 +241,7 @@ export async function cancelLottery(actor: Actor, moderator: boolean, thread: Op
   if (thread.author_id !== actor.userId && !moderator) {
     throw forbidden("只有楼主和版主能取消抽奖");
   }
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const lottery = await lockOpen(trx, thread.id);
     await trx
       .updateTable("lotteries")
@@ -304,7 +304,7 @@ export async function drawDue() {
 // Fixes who it is drawn from in the entries, gives out the prizes in the draw order, and tells
 // everyone: the entrants how it went, the author that it is drawn, the plugin who won.
 async function draw(threadId: number) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const lottery = await selectLottery(trx)
       .where("lotteries.thread_id", "=", threadId)
       .where("lotteries.drawn_at", "is", null)

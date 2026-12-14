@@ -2,7 +2,7 @@ import { sql, type NotNull, type Transaction } from "kysely";
 import { DatabaseError } from "pg";
 import type { DB } from "../../../db/types.ts";
 import { GUEST, type Actor } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
@@ -109,7 +109,7 @@ export async function checkBadges() {
     const badge = bySlug.get(rule.slug);
     if (!badge) throw new Error(`Badge ${rule.slug} is not synced`);
     const quiet = badge.caught_up_at === null;
-    await db.transaction().execute(async (trx) => {
+    await transaction(async (trx) => {
       const { rows } = await sql<Granted>`
         INSERT INTO user_badges (user_id, badge_id, post_id)
         SELECT q.user_id, ${badge.id}, q.post_id FROM (${rule.earned}) q
@@ -309,7 +309,7 @@ export async function createBadge(
   actor: Actor,
   fields: { name: string; description: string; tier: Tier; frame?: EventFrame | null },
 ) {
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     const badge = await trx
       .insertInto("badges")
       .values({ ...fields, grouping: "limited", position: RULES.length })
@@ -349,7 +349,7 @@ export async function updateBadge(
   id: number,
   change: { name?: string; description?: string; frame?: EventFrame | null },
 ) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     await manualBadge(trx, id);
     await trx
       .updateTable("badges")
@@ -369,7 +369,7 @@ export async function updateBadge(
 }
 
 export async function grantBadge(actor: Actor, id: number, userId: number, reason: string) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const badge = await manualBadge(trx, id);
     const granted = await trx
       .insertInto("user_badges")
@@ -390,7 +390,7 @@ export async function grantBadge(actor: Actor, id: number, userId: number, reaso
 
 // Taking an event badge back also takes it off as their title and off their card.
 export async function revokeBadge(actor: Actor, id: number, userId: number, reason: string | null) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const badge = await manualBadge(trx, id);
     const revoked = await trx
       .deleteFrom("user_badges")

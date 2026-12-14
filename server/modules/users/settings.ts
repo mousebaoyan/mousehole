@@ -1,7 +1,7 @@
 import { type Kysely, sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import type { Actor, UserRef } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { renderMarkdown } from "../../platform/markdown.ts";
 import { recordAudit } from "../audit/service.ts";
@@ -99,7 +99,7 @@ export async function getSettings(userId: number) {
 export async function buyLook(actor: Actor, look: Look) {
   const moving = movingLook(look);
   if (!moving) throw new AppError(400, "invalid_request", "这一款没有动态版");
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const user = await trx
       .selectFrom("users")
       .select(["level", "role"])
@@ -148,7 +148,7 @@ export async function updateSettings(
 ) {
   const { notify_prefs, user_status, ...rest } = change;
   if (Object.keys(change).length === 0) return;
-  const was = await db.transaction().execute(async (trx) => {
+  const was = await transaction(async (trx) => {
     const background =
       change.background === undefined
         ? undefined
@@ -267,7 +267,7 @@ export async function clearCustomization(
   reason: string,
 ) {
   const userId = await findUserId(ref);
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     await trx
       .updateTable("users")
       .set(
@@ -329,7 +329,7 @@ export async function dropRevokedBadge(trx: Transaction<DB>, userId: number, bad
 export async function setQqBio(actor: Actor, userId: number, bio: string) {
   const characters = Array.from(new Intl.Segmenter().segment(bio), (s) => s.segment);
   const qq_bio = characters.slice(0, MAX_BIO).join("");
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     await trx.updateTable("users").set({ qq_bio }).where("id", "=", userId).execute();
     await recordAudit(trx, actor, {
       action: "user.qq_bio",

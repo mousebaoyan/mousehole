@@ -1,7 +1,7 @@
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import type { Actor, Reader, Viewer } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { countBoard, findTags, getBoard, setThreadTags } from "../boards/service.ts";
@@ -54,7 +54,7 @@ export async function mergeThread(
   }
   const tagIds = await findTags(tags);
 
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     // Both locked, so nothing is posted to either meanwhile, and checked as they are now; the
     // lower ID first, so two merges of the same pair wait for each other rather than deadlock.
     const lock = async (id: number) => {
@@ -222,7 +222,7 @@ export async function mergeThread(
 // many floors changed number.
 export async function renumberThread(actor: Actor, reader: Reader, threadId: number) {
   await getThread(threadId, reader);
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     await trx
       .selectFrom("threads")
       .select("id")

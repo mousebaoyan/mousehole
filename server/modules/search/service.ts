@@ -1,7 +1,7 @@
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { GUEST } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { plainText } from "../../platform/markdown.ts";
 import {
   anyQuery,
@@ -49,7 +49,7 @@ export async function indexMissingPosts() {
       .limit(500)
       .execute();
     if (missing.length === 0) return;
-    await db.transaction().execute(async (trx) => {
+    await transaction(async (trx) => {
       for (const { id } of missing) await indexPost(trx, id);
     });
   }

@@ -1,7 +1,7 @@
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { sql } from "kysely";
 import type { Actor } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { cropImage, type Region } from "../../platform/images.ts";
 import { recordAudit } from "../audit/service.ts";
@@ -76,7 +76,7 @@ export async function uploadBackground(
     await writeFile(`${file(actor.userId, place)}.tmp`, files[i]);
     await rename(`${file(actor.userId, place)}.tmp`, file(actor.userId, place));
   }
-  const version = await db.transaction().execute(async (trx) => {
+  const version = await transaction(async (trx) => {
     const row = await trx
       .updateTable("users")
       .set((eb) => ({ background: "custom", background_version: eb("background_version", "+", 1) }))

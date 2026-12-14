@@ -2,7 +2,7 @@ import type { NotNull } from "kysely";
 import { mkdir, readFile, rename, stat, utimes, writeFile } from "node:fs/promises";
 import type { Actor } from "../../platform/access.ts";
 import { readCapped } from "../../platform/body.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { processAvatar } from "../../platform/images.ts";
 import { log } from "../../platform/log.ts";
@@ -52,7 +52,7 @@ async function saveAvatar(id: number, avatar: Buffer, custom: boolean, actor?: A
   const path = `${AVATARS_DIR}/${id}.webp`;
   await writeFile(`${path}.tmp`, avatar);
   await rename(`${path}.tmp`, path);
-  const avatar_version = await db.transaction().execute(async (trx) => {
+  const avatar_version = await transaction(async (trx) => {
     const row = await trx
       .updateTable("users")
       .set((eb) => ({ avatar_version: eb("avatar_version", "+", 1), avatar_custom: custom }))

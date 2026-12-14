@@ -1,7 +1,7 @@
 import { type ExpressionBuilder, type RawBuilder, sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import type { Actor } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { checkIn } from "../coins/service.ts";
 import { recordEvent } from "../events/service.ts";
 import { RECENT_DAYS } from "../levels/rules.ts";
@@ -91,7 +91,7 @@ export async function recordLogin(trx: Transaction<DB>, userId: number) {
 }
 
 export async function recordSeen(userId: number) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const days = await recordDay(trx, userId, "site");
     await trx.updateTable("users").set(seen(days)).where("id", "=", userId).execute();
   });

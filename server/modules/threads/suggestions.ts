@@ -1,7 +1,7 @@
 import { sql } from "kysely";
 import { jsonObjectFrom } from "kysely/helpers/postgres";
 import type { Actor, Reader, Viewer } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { findTags, getBoard } from "../boards/service.ts";
@@ -44,7 +44,7 @@ export async function suggestChange(
     throw new AppError(400, "invalid_request", "建议的标题、版块和标签都和现在一样");
   }
 
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const created = await trx
       .insertInto("thread_suggestions")
       .values({
@@ -187,7 +187,7 @@ export async function decideSuggestion(
   const thread = await getThread(found.thread_id, reader);
   assertMayChange(reader.staff, viewer, thread.author_id, thread.locked);
 
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const s = await trx
       .selectFrom("thread_suggestions")
       .selectAll()

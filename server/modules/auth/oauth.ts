@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "kysely";
 import type { Actor, Viewer } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import { hashToken, newToken } from "../../platform/tokens.ts";
@@ -61,7 +61,7 @@ export async function listApps() {
 export async function createApp(actor: Actor, input: AppInput) {
   const clientId = randomUUID();
   const secret = newToken();
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     const { id } = await trx
       .insertInto("oauth_clients")
       .values({ ...input, client_id: clientId, secret_hash: hashToken(secret) })
@@ -84,7 +84,7 @@ export async function updateApp(
   input: Partial<AppInput> & { disabled?: boolean },
 ) {
   const { disabled, ...fields } = input;
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const updated = await trx
       .updateTable("oauth_clients")
       .set({
@@ -114,7 +114,7 @@ export async function updateApp(
 
 export async function renewAppSecret(actor: Actor, id: number) {
   const secret = newToken();
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const updated = await trx
       .updateTable("oauth_clients")
       .set({ secret_hash: hashToken(secret) })
@@ -294,7 +294,7 @@ export async function authorizeApp(
   }
 
   const code = newToken();
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     await trx
       .insertInto("oauth_codes")
       .values({
@@ -354,7 +354,7 @@ export async function exchangeCode(req: TokenRequest) {
   }
   // The code goes with the token in one transaction: until it commits, the code still holds a new
   // Agent's app against the daily clearing. A wrong try commits only the code's going.
-  const token = await db.transaction().execute(async (trx) => {
+  const token = await transaction(async (trx) => {
     const grant =
       req.code &&
       (await trx

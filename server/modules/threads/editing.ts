@@ -1,7 +1,7 @@
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import type { Actor, Reader, Viewer } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { excerpt, RENDER_VERSION, renderMarkdown } from "../../platform/markdown.ts";
 import { recordAudit } from "../audit/service.ts";
@@ -51,7 +51,7 @@ export async function editPost(
   const { html, images, links } = await renderMarkdown(markdown, showImages);
   await assertWithinL0(viewer, source, links, null);
 
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     if (source) await linkSource(trx, source, post.thread_id, postId);
     if (markdown === post.body) return;
     const edited = await trx
@@ -147,7 +147,7 @@ export async function editThread(
   if (board && !reader.staff) assertMayPost(viewer, board);
   const tagIds = tags === undefined ? null : await findTags(tags);
 
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     await saveThreadChange(trx, thread, viewer.id, {
       title,
       tagIds,
@@ -237,7 +237,7 @@ export async function deleteThread(actor: Actor, viewer: Viewer, reader: Reader,
   if (!reader.staff && thread.reply_count > 0) {
     throw forbidden("帖子已有回复，不能删除；如需删除请联系版主");
   }
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     // As the row was, locked: someone else may have just deleted or hidden it.
     const deleted = await trx
       .updateTable("threads")
@@ -267,7 +267,7 @@ export async function deletePost(actor: Actor, viewer: Viewer, reader: Reader, p
   const thread = await assertVisible(post.thread_id, reader);
   assertMayChange(reader.staff, viewer, post.author_id, thread.locked);
 
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     // A deleted answer is no longer accepted. As the row was, locked, as in deleteThread.
     const deleted = await trx
       .updateTable("posts")

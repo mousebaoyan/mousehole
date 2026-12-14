@@ -1,7 +1,7 @@
 import { sql, type Insertable, type Transaction } from "kysely";
 import type { DB, GroupMembers } from "../../../db/types.ts";
 import type { Actor, UserRef } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { checkIn } from "../coins/service.ts";
@@ -93,7 +93,7 @@ export async function setRole(
   if (user.role === "bot") throw new AppError(403, "forbidden", "bot 账号的角色不能修改");
   if (user.id === actor.userId) throw new AppError(403, "forbidden", "不能修改自己的角色");
   if (!byOwner && (user.role === "admin" || role === "admin")) throw ownerOnly();
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const { from, locked } = await saveRole(trx, user.id, role);
     if (role !== null) {
       if (from !== role || !locked) {
@@ -125,7 +125,7 @@ export async function setRole(
 
 // A name of one's own, or null to follow QQ again; the display name follows at once.
 export async function setCustomName(actor: Actor, userId: number, name: string | null) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     await saveCustomName(trx, userId, name);
     await refreshAccounts(trx, actor, [userId]);
     await recordAudit(trx, actor, {
@@ -173,7 +173,7 @@ export async function syncMembers(
   groupId: number,
   push: { observedAt: Date; members: MemberRecord[]; full: boolean },
 ) {
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     const group = await lockGroup(trx, groupId);
     const counts: SyncCounts = {
       joined: 0,
@@ -328,7 +328,7 @@ export async function listGroups(enabledOnly: boolean) {
 }
 
 export async function linkGroup(actor: Actor, groupId: number) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const hasPrimary = await trx
       .selectFrom("qq_groups")
       .select("id")
@@ -356,7 +356,7 @@ export async function updateGroup(
   groupId: number,
   change: { enabled?: boolean; isPrimary?: true },
 ) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     await lockGroup(trx, groupId);
     const touched = [groupId];
     if (change.isPrimary) {

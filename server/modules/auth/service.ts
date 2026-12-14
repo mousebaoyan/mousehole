@@ -3,7 +3,7 @@ import type { Kysely, NotNull, Transaction } from "kysely";
 import { randomInt } from "node:crypto";
 import type { DB } from "../../../db/types.ts";
 import { type Actor, restrictionOf, type Viewer } from "../../platform/access.ts";
-import { db } from "../../platform/db.ts";
+import { db, transaction } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { LINE, mailPage, MUTED, TEAL } from "../../platform/mail-page.ts";
 import { sendMail } from "../../platform/mail.ts";
@@ -61,7 +61,7 @@ async function requireMethod(method: "code" | "link" | "email") {
 
 export async function loginWithLink(token: string, client: Client) {
   await requireMethod("link");
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     const ticket = await trx
       .deleteFrom("login_tickets")
       .where("kind", "=", "link")
@@ -166,7 +166,7 @@ export async function listSessions(userId: number) {
 
 // Logging out, or signing another device out; `logout` tells the two apart in the audit log.
 export async function endSession(actor: Actor, sessionId: number, logout: boolean) {
-  await db.transaction().execute(async (trx) => {
+  await transaction(async (trx) => {
     const ended = await trx
       .deleteFrom("sessions")
       .where("id", "=", sessionId)
@@ -252,7 +252,7 @@ export async function loginWithEmailCode(qq: number, code: string, client: Clien
     );
   }
 
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     await trx.deleteFrom("email_codes").where("user_id", "=", member.id).execute();
     const actor: Actor = {
       userId: member.id,
@@ -322,7 +322,7 @@ export async function pollLoginCode(secret: string, client: Client) {
     return { status: "pending" as const, code: ticket.code, expires_at: ticket.expires_at, hint };
   }
 
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     // Deleting first makes a confirmed code good for one session only.
     const used = await trx
       .deleteFrom("login_tickets")
@@ -349,7 +349,7 @@ export async function pollLoginCode(secret: string, client: Client) {
 export async function confirmLoginCode(actor: Actor, code: string) {
   await requireMethod("code");
   rateLimit(`code:user:${actor.userId}`, 10, 10 * MINUTE);
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     await assertNotBanned(trx, actor.userId);
     const ticket = await trx
       .updateTable("login_tickets")
@@ -374,7 +374,7 @@ export async function confirmLoginCode(actor: Actor, code: string) {
 export async function issueLinkFor(actor: Actor) {
   await requireMethod("link");
   rateLimit(`link:user:${actor.userId}`, 10, 60 * MINUTE);
-  return db.transaction().execute(async (trx) => {
+  return transaction(async (trx) => {
     await assertNotBanned(trx, actor.userId);
     const token = await issueLoginLink(actor.userId, trx);
     await recordAudit(trx, actor, {
