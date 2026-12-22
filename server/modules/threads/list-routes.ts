@@ -165,7 +165,7 @@ export const listRoutes = createRouter()
       request: {
         params: z.object({ user: UserRefSchema }),
         query: z.object({
-          cursor: z.coerce.number().int().optional().meta({ description: "已经列出的条数" }),
+          cursor: z.coerce.number().int().min(0).optional().meta({ description: "已经列出的条数" }),
         }),
       },
       responses: {

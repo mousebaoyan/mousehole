@@ -501,12 +501,14 @@ export const usersRoutes = createRouter()
             .number()
             .int()
             .min(1)
+            .max(36_500)
             .optional()
             .meta({ description: "最近 N 天内访问过" }),
           unseen_for: z.coerce
             .number()
             .int()
             .min(1)
+            .max(36_500)
             .optional()
             .meta({ description: "N 天以上没访问，包括从没访问过的" }),
           sort: z.enum(MEMBER_SORTS).default("created_at"),

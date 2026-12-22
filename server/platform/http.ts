@@ -61,7 +61,14 @@ export function handleError(error: Error, c: Context) {
       error.status,
     );
   }
-  if (error instanceof HTTPException) return error.getResponse();
+  // Hono's own: a page of another site posting here, or a body that can't be read.
+  if (error instanceof HTTPException) {
+    const refused =
+      error.status === 403
+        ? { code: "forbidden", message: "只能从本站的页面提交" }
+        : { code: "invalid_request", message: "请求内容的格式不正确" };
+    return c.json({ error: refused }, error.status);
+  }
   log("error", "Unhandled error", { error, method: c.req.method, path: c.req.path });
   return c.json({ error: { code: "internal_error", message: "服务器出现错误，请稍后重试" } }, 500);
 }
@@ -80,6 +87,11 @@ export const IntParam = z.coerce.number().int().min(INT.min).max(INT.max);
 export const IdParam = z.object({ id: IntParam });
 export const UnixSeconds = z.number().int().min(0).max(LAST_SECOND);
 export const UnixSecondsParam = z.coerce.number().int().min(0).max(LAST_SECOND);
+
+// What a PATCH changes: any of the fields, but not none.
+export function changesTo<S extends z.ZodRawShape>(fields: z.ZodObject<S>) {
+  return fields.partial().refine((change) => Object.keys(change).length > 0, "没有要修改的内容");
+}
 
 // Who asks and how: all the functions below need of a request, so any route's context will do.
 export type Asking = {

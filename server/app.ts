@@ -48,7 +48,7 @@ import { db } from "./platform/db.ts";
 import { env } from "./platform/env.ts";
 import { AppError } from "./platform/errors.ts";
 import { createRouter, handleError, type AppEnv } from "./platform/http.ts";
-import { requestBody } from "./platform/body.ts";
+import { requestBody, storableText } from "./platform/body.ts";
 import { idempotency } from "./platform/idempotency.ts";
 import { SITE_NAME } from "./platform/site.ts";
 
@@ -156,7 +156,7 @@ export const app = new Hono<AppEnv>()
     }
     await next();
   })
-  .use("/api/v1/*", requestBody, idempotency)
+  .use("/api/v1/*", requestBody, storableText, idempotency)
   .get("/healthz", async (c) => {
     await sql`select 1`.execute(db);
     return c.text("ok");

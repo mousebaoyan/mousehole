@@ -33,7 +33,7 @@ export const relationRoutes = createRouter()
         params: UserParam,
         query: z.object({
           list: z.enum(RELATION_LISTS),
-          cursor: z.coerce.number().int().optional().meta({ description: "已经列出的人数" }),
+          cursor: z.coerce.number().int().min(0).optional().meta({ description: "已经列出的人数" }),
         }),
       },
       responses: {

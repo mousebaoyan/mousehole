@@ -28,7 +28,7 @@ import {
 } from "./oauth.ts";
 import { ROLES } from "../../platform/site.ts";
 
-const RedirectUri = z.url().refine((uri) => {
+const RedirectUri = z.url({ abort: true }).refine((uri) => {
   const { protocol, hostname } = new URL(uri);
   return (
     !uri.includes("#") &&

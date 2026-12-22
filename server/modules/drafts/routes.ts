@@ -16,7 +16,7 @@ import { LOTTERY_ENTRIES, POLL_RESULTS } from "../threads/types.ts";
 const KeyParam = z.object({
   key: z
     .string()
-    .regex(/^(new|\d+)$/, "应为 new 或帖子 ID")
+    .regex(/^(new|\d{1,9})$/, "应为 new 或帖子 ID")
     .transform((k) => (k === "new" ? null : Number(k))),
 });
 

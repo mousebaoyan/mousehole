@@ -64,3 +64,30 @@ export const requestBody = createMiddleware(async (c, next) => {
   c.req.raw = new Request(raw.url, { method: raw.method, headers, body });
   return next();
 });
+
+// What PostgreSQL can't hold: U+0000 in text, half of a surrogate pair in jsonb. In JSON they are
+// always written as escapes, which browsers use for little else.
+function storable(json: string) {
+  let fine = true;
+  try {
+    JSON.parse(json, (_key, value: unknown) => {
+      if (typeof value === "string" && (value.includes("\0") || !value.isWellFormed()))
+        fine = false;
+      return value;
+    });
+  } catch {
+    // Not JSON at all, which the route's own check says.
+    return true;
+  }
+  return fine;
+}
+
+export const storableText = createMiddleware(async (c, next) => {
+  const json = c.req.header("content-type")?.startsWith("application/json")
+    ? await c.req.text()
+    : "";
+  if (c.req.url.includes("%00") || (json.includes("\\u") && !storable(json))) {
+    throw new AppError(400, "invalid_request", "内容里有无法保存的字符");
+  }
+  return next();
+});
