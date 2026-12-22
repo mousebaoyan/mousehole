@@ -225,15 +225,16 @@ function PinsField({ pins, userId }: { pins: Pin[]; userId: number }) {
   const [own, setOwn] = useState<OwnThreads | null>(null);
   const loading = useSending();
   function load(cursor?: string) {
-    void loading.send(async () => {
-      const { threads } = browserApi.users[":user"];
-      const param = { user: String(userId) };
-      const page = await (await answered(threads.$get({ param, query: { cursor } }))).json();
-      setOwn((shown) => ({
-        ...page,
-        items: cursor && shown ? [...shown.items, ...page.items] : page.items,
-      }));
-    });
+    const { threads } = browserApi.users[":user"];
+    const param = { user: String(userId) };
+    void loading.send(
+      async () => (await answered(threads.$get({ param, query: { cursor } }))).json(),
+      (page) =>
+        setOwn((shown) => ({
+          ...page,
+          items: cursor && shown ? [...shown.items, ...page.items] : page.items,
+        })),
+    );
   }
   function move(at: number, by: number) {
     const next = [...value];

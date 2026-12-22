@@ -4,6 +4,7 @@ import {
   type ReactNode,
   use,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -28,10 +29,15 @@ import { useHydrated } from "~/hydrated";
 // The drafts on the server as the forum layout lists them.
 type DraftList = { thread: ThreadRef | null }[];
 
-// `new`, or the thread a reply is for. Edits keep no draft: the floor itself still has the text.
-function draftKey(target: ComposerTarget) {
-  if (target.mode === "edit") return null;
+// Which writing it is: `new`, the thread a reply is for, or the floor being edited.
+function writingKey(target: ComposerTarget) {
+  if (target.mode === "edit") return `edit ${target.post.id}`;
   return target.mode === "thread" ? "new" : String(target.thread.id);
+}
+
+// Edits keep no draft: the floor itself still has the text.
+function draftKey(target: ComposerTarget) {
+  return target.mode === "edit" ? null : writingKey(target);
 }
 
 function isEmpty(content: Content) {
@@ -112,6 +118,10 @@ export function ComposerProvider({
   children: ReactNode;
 }) {
   const [writing, setWriting] = useState<Writing | null>(null);
+  const latest = useRef(writing);
+  useLayoutEffect(() => {
+    latest.current = writing;
+  }, [writing]);
   const [saveState, setSaveState] = useState<SaveState>(null);
   // The layout lists the drafts again after each submission; saves in between add and remove.
   const [drafts, setDrafts] = useState(() => ({ listed, keys: keyed(listed) }));
@@ -173,6 +183,14 @@ export function ComposerProvider({
     pending.current = { key, writing: next };
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, SAVE_AFTER_MS);
+  }
+
+  // For an image uploaded to a writing, which may have changed or been left since.
+  function replace(key: string, part: string, by: string) {
+    const now = latest.current;
+    if (!now || writingKey(now.target) !== key) return;
+    const text = now.content.text.replace(part, () => by);
+    change({ ...now, content: { ...now.content, text } });
   }
 
   useEffect(() => {
@@ -314,12 +332,14 @@ export function ComposerProvider({
       {children}
       {writing && (
         <ComposerPanel
-          // Whether it starts full-screen depends on what is being written.
-          key={writing.target.mode}
+          // Whether it starts full-screen, and what an answer still on its way is to, go with
+          // what is being written.
+          key={writingKey(writing.target)}
           writing={writing}
           saveState={draftKey(writing.target) === null ? null : saveState}
           textarea={textarea}
           onChange={(content) => change({ ...writing, content })}
+          onReplace={(part, by) => replace(writingKey(writing.target), part, by)}
           onCollapse={(collapsed) => {
             setWriting({ ...writing, collapsed });
             if (!collapsed) focus();

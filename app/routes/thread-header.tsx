@@ -79,11 +79,13 @@ export function ThreadHeader({
 
   // The page opens again where the reader was, with the change in it.
   const apply = (request: () => Promise<Answer>, said?: string) =>
-    void send(async () => {
-      await answered(request());
-      if (said) toast(said);
-      await navigate(`?floor=${current}`, { replace: true });
-    });
+    void send(
+      () => answered(request()),
+      () => {
+        if (said) toast(said);
+        return navigate(`?floor=${current}`, { replace: true });
+      },
+    );
   const change = (json: Change) => apply(() => api.$patch({ param, json }));
   const decide = (id: number, status: "accepted" | "rejected") =>
     apply(() =>

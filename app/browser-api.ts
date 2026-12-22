@@ -1,10 +1,17 @@
 import { hc } from "hono/client";
 import type { ApiType } from "../server/app.ts";
 
-// One that never reached the server, or that the proxy answered while the server restarts, comes
-// back like any the API refuses.
+// Resolves once the whole answer is here, so reading it can't fail halfway.
+async function fetchWhole(input: RequestInfo | URL, init?: RequestInit) {
+  const res = await fetch(input, init);
+  await res.clone().arrayBuffer();
+  return res;
+}
+
+// One that never reached the server, whose answer was cut off, or that the proxy answered while
+// the server restarts, comes back like any the API refuses.
 async function send(input: RequestInfo | URL, init?: RequestInit) {
-  const res = await fetch(input, init).catch(() => null);
+  const res = await fetchWhole(input, init).catch(() => null);
   if (res && (res.ok || res.headers.get("content-type")?.startsWith("application/json")))
     return res;
   const error = { code: "unreachable", message: "网络异常，请稍后重试" };

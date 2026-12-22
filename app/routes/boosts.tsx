@@ -141,11 +141,11 @@ export function BoostChip({
                 onClick={async () => {
                   close();
                   if (!(await confirmDialog("删除这条短评？", "删除"))) return;
-                  void removing.send(async () => {
-                    const param = { id: String(id) };
-                    await answered(browserApi.boosts[":id"].$delete({ param, json: {} }));
-                    setRemoved(true);
-                  });
+                  const param = { id: String(id) };
+                  void removing.send(
+                    () => answered(browserApi.boosts[":id"].$delete({ param, json: {} })),
+                    () => setRemoved(true),
+                  );
                 }}
               >
                 <Trash2 /> 删除短评

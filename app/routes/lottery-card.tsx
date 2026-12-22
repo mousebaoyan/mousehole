@@ -37,11 +37,11 @@ export function LotteryCard({
   const { entry, cancel, entries } = browserApi.threads[":id"].lottery;
   const param = { id: String(threadId) };
   const enter = () =>
-    void send(async () => setLottery(await (await answered(entry.$put({ param }))).json()));
+    void send(async () => (await answered(entry.$put({ param }))).json(), setLottery);
   const leave = () =>
-    void send(async () => setLottery(await (await answered(entry.$delete({ param }))).json()));
+    void send(async () => (await answered(entry.$delete({ param }))).json(), setLottery);
   const callOff = () =>
-    void send(async () => setLottery(await (await answered(cancel.$post({ param }))).json()));
+    void send(async () => (await answered(cancel.$post({ param }))).json(), setLottery);
 
   const drawn = lottery.drawn_at !== null;
   const open = !drawn && !lottery.cancelled && lottery.draws_at > now;

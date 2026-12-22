@@ -94,6 +94,7 @@ export function ComposerPanel({
   saveState,
   textarea,
   onChange,
+  onReplace,
   onCollapse,
   onClose,
   onPosted,
@@ -102,6 +103,7 @@ export function ComposerPanel({
   saveState: SaveState;
   textarea: RefObject<HTMLTextAreaElement | null>;
   onChange: (content: Content) => void;
+  onReplace: (part: string, by: string) => void;
   onCollapse: (collapsed: boolean) => void;
   onClose: () => void;
   onPosted: (to: string) => void;
@@ -168,7 +170,7 @@ export function ComposerPanel({
   }
 
   function send() {
-    if (ready && !busy) void post(async () => onPosted(await posted()));
+    if (ready && !busy) void post(posted, onPosted);
   }
 
   function resize(next: number) {
@@ -274,6 +276,7 @@ export function ComposerPanel({
                 <MarkdownEditor
                   value={content.text}
                   onChange={(text) => onChange({ ...content, text })}
+                  onReplace={onReplace}
                   onSubmit={send}
                   label={withPositioning ? "补充说明" : field}
                   textarea={textarea}

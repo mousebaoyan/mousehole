@@ -106,10 +106,10 @@ export function PostCard({
   // Fetches the Markdown to edit.
   const editing = useSending(toast);
   const edit = () =>
-    void editing.send(async () => {
-      const res = await answered(api.$get({ param, query: { body: "markdown" } }));
-      onEdit((await res.json()).body ?? "");
-    });
+    void editing.send(
+      async () => (await answered(api.$get({ param, query: { body: "markdown" } }))).json(),
+      ({ body }) => onEdit(body ?? ""),
+    );
   const me = useMe();
   const navigate = useNavigate();
   const reaction = useReaction(post);

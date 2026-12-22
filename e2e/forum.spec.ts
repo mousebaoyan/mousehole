@@ -230,3 +230,61 @@ test("在帖子里投票、回应、短评、收藏、关注和编辑，刷新�
   await expect(page.getByText("网络异常，请稍后重试")).toBeVisible();
   await expect(floor.getByRole("button", { name: /^已回应/ })).toBeVisible();
 });
+
+test("图片上传时接着写的标题和正文都在；编辑还没打开就离开的，不会在别的页面上打开", async ({
+  page,
+}) => {
+  const db = new Client({ connectionString: SERVER_ENV.DATABASE_URL });
+  await db.connect();
+  const { rows } = await db.query<{ id: number }>(`
+    WITH author AS (INSERT INTO users (qq, display_name) VALUES (20003, '写错字的人') RETURNING id),
+      board AS (INSERT INTO boards (slug, name) VALUES ('slow', '网速慢') RETURNING id),
+      thread AS (
+        INSERT INTO threads (board_id, author_id, title, last_poster_id)
+        SELECT board.id, author.id, '有错字的帖子', author.id FROM board, author
+        RETURNING id, author_id)
+    INSERT INTO posts (thread_id, floor, author_id, body, html)
+    SELECT id, 1, author_id, '错字', '<p>错字</p>' FROM thread RETURNING thread_id AS id`);
+  await db.end();
+  await signIn(page, ["--qq", "10005"]);
+
+  const uploaded = Promise.withResolvers<void>();
+  let uploads = 0;
+  await page.route("**/api/v1/uploads", async (route) => {
+    await uploaded.promise;
+    uploads += 1;
+    await route.fulfill({ status: 201, json: { url: `/uploads/${uploads}.webp` } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "发帖" }).click();
+  const image = { mimeType: "image/png", buffer: Buffer.from("png") };
+  await page.locator('input[type="file"]').setInputFiles([
+    { name: "左.png", ...image },
+    { name: "右.png", ...image },
+  ]);
+  const body = page.getByLabel("正文");
+  await expect(body).toHaveValue("![上传中：左.png…]()\n![上传中：右.png…]()");
+  await page.getByLabel("标题").fill("传图时写的标题");
+  await body.press("ControlOrMeta+End");
+  await body.pressSequentially("和正文");
+  uploaded.resolve();
+  await expect(body).toHaveValue("![左](/uploads/1.webp)\n![右](/uploads/2.webp)和正文");
+  await expect(page.getByLabel("标题")).toHaveValue("传图时写的标题");
+
+  await page.goto(`/t/${rows[0]?.id}`);
+  const left = Promise.withResolvers<void>();
+  await page.route("**/api/v1/posts/*?body=markdown", async (route) => {
+    await left.promise;
+    await route.continue();
+  });
+  const markdown = page.waitForResponse("**/api/v1/posts/*?body=markdown");
+  const floor = page.locator("#floor-1");
+  await floor.getByRole("button", { name: "更多" }).click();
+  await floor.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.getByRole("link", { name: "全部帖子" }).click();
+  await page.waitForURL("/");
+  left.resolve();
+  await (await markdown).finished();
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  await expect(page.getByRole("region", { name: "编辑" })).toHaveCount(0);
+});

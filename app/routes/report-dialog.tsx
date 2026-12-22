@@ -22,15 +22,19 @@ export function ReportDialog({ target, onClose }: { target: ReportTarget; onClos
     const reason = [form.get("reason"), form.get("note")]
       .flatMap((v) => (typeof v === "string" && v.trim() ? [v.trim()] : []))
       .join("：");
-    void send(async () => {
-      const json = { reason };
-      await answered(
-        "postId" in target
-          ? browserApi.posts[":id"].report.$post({ param: { id: String(target.postId) }, json })
-          : browserApi.boosts[":id"].report.$post({ param: { id: String(target.boostId) }, json }),
-      );
-      setReported(true);
-    });
+    const json = { reason };
+    void send(
+      () =>
+        answered(
+          "postId" in target
+            ? browserApi.posts[":id"].report.$post({ param: { id: String(target.postId) }, json })
+            : browserApi.boosts[":id"].report.$post({
+                param: { id: String(target.boostId) },
+                json,
+              }),
+        ),
+      () => setReported(true),
+    );
   }
   return (
     <Dialog ref={ref} onClose={onClose}>

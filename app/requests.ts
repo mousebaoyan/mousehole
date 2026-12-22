@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "~/components/ui/toast";
 
 type Refusal = { ok: false; json(): Promise<{ error: { message: string } }> };
@@ -37,17 +37,29 @@ async function refusalOf(work: () => Promise<unknown>) {
 }
 
 // Something the reader asked for by a click: `busy` while it is on its way, `problem` when it was
-// refused, which `tell` says too when given.
+// refused, which `tell` says too when given. `then` gets the answer, unless the reader has left
+// what they clicked: it may open another page or put something else in the place of what they are
+// reading by now.
 export function useSending(tell?: (problem: string) => void) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   return {
     busy,
     problem,
-    send: async (work: () => Promise<unknown>) => {
+    send: async <T>(request: () => Promise<T>, then: (answer: T) => unknown) => {
       setBusy(true);
       setProblem(null);
-      const refusal = await refusalOf(work);
+      const refusal = await refusalOf(async () => {
+        const answer = await request();
+        if (shown.current) await then(answer);
+      });
       setBusy(false);
       setProblem(refusal);
       if (refusal !== null) tell?.(refusal);
@@ -65,7 +77,7 @@ export function useLoaded<T>(load: () => Promise<T>, tell?: (problem: string) =>
     loading: busy,
     problem,
     load: () => {
-      if (!busy) void send(async () => setData(await load()));
+      if (!busy) void send(load, setData);
     },
   };
 }

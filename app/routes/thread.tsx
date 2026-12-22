@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { data, redirect, useNavigate } from "react-router";
+import { data, redirect, useLocation, useNavigate } from "react-router";
 import { ArrowDown, Reply } from "~/components/icons";
 import { apiContext, apiError } from "../api.server.ts";
 import type { UserBrief } from "~/api-types";
@@ -89,14 +89,10 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 export default function Thread({ loaderData }: Route.ComponentProps) {
   // Out here, so what was read carries over the page's fresh starts.
   const read = useReading(loaderData.thread.id, loaderData.thread.read_floors);
-  // Each load starts afresh: a jump to a floor that isn't on the page, or a change to one.
-  return (
-    <ThreadPage
-      key={`${loaderData.thread.id}:${loaderData.start}:${loaderData.now}`}
-      {...loaderData}
-      read={read}
-    />
-  );
+  // Each load starts afresh: a jump to a floor that isn't on the page, or a change to one, which
+  // may come within the second the page was opened.
+  const { key } = useLocation();
+  return <ThreadPage key={`${key}:${loaderData.now}`} {...loaderData} read={read} />;
 }
 
 // `read` is null for guests, whose reading isn't tracked.
@@ -136,10 +132,10 @@ function ThreadPage({
   // Changes to a floor: the page then opens again where `to` says, with the change in it.
   const changing = useSending(toast);
   const change = (to: string, request: () => Promise<Answer>) =>
-    void changing.send(async () => {
-      await answered(request());
-      await navigate(to, { replace: true });
-    });
+    void changing.send(
+      () => answered(request()),
+      () => navigate(to, { replace: true }),
+    );
   const [posts, setPosts] = useState(initial);
   const [atEnd, setAtEnd] = useState(!moreAfter);
   const top = useRef<HTMLLIElement>(null);
@@ -174,19 +170,21 @@ function ThreadPage({
   const later = useSending(toast);
   const earlier = useSending(toast);
   useNearView(bottom, !atEnd && !later.busy && later.problem === null, () => {
-    void later.send(async () => {
-      const res = await answered(api.posts.$get({ param, query: { after: String(last) } }));
-      const { items } = await res.json();
-      setPosts((shown) => [...shown, ...items]);
-      setAtEnd(items.length < BATCH);
-    });
+    void later.send(
+      async () =>
+        (await answered(api.posts.$get({ param, query: { after: String(last) } }))).json(),
+      ({ items }) => {
+        setPosts((shown) => [...shown, ...items]);
+        setAtEnd(items.length < BATCH);
+      },
+    );
   });
   useNearView(top, first > 1 && !earlier.busy && earlier.problem === null, () => {
-    void earlier.send(async () => {
-      const res = await answered(api.posts.$get({ param, query: { before: String(first) } }));
-      const { items } = await res.json();
-      setPosts((shown) => [...items, ...shown]);
-    });
+    void earlier.send(
+      async () =>
+        (await answered(api.posts.$get({ param, query: { before: String(first) } }))).json(),
+      ({ items }) => setPosts((shown) => [...items, ...shown]),
+    );
   });
 
   // Floors put above keep what was being read in place: the first floor that was on the page is

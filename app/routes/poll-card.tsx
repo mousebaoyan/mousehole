@@ -40,16 +40,15 @@ export function PollCard({
   const api = browserApi.threads[":id"].poll;
   const param = { id: String(threadId) };
   const vote = (options: number[]) =>
-    void send(async () => {
-      const res = await answered(api.vote.$put({ param, json: { options } }));
-      setPoll(await res.json());
-      setChanging(false);
-    });
+    void send(
+      async () => (await answered(api.vote.$put({ param, json: { options } }))).json(),
+      (voted) => {
+        setPoll(voted);
+        setChanging(false);
+      },
+    );
   const close = () =>
-    void send(async () => {
-      const res = await answered(api.close.$post({ param }));
-      setPoll(await res.json());
-    });
+    void send(async () => (await answered(api.close.$post({ param }))).json(), setPoll);
 
   return (
     <section aria-label="投票" className="mt-4 rounded-2xl border bg-secondary/30 p-4">

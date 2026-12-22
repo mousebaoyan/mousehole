@@ -200,6 +200,7 @@ function findMention(el: HTMLTextAreaElement, text: string, caret: number): Ment
 export function MarkdownEditor({
   value,
   onChange,
+  onReplace,
   onSubmit,
   label,
   textarea,
@@ -207,6 +208,8 @@ export function MarkdownEditor({
 }: {
   value: string;
   onChange: (value: string) => void;
+  // Replaces a part of the text as it is by then: more may have been typed since.
+  onReplace: (part: string, by: string) => void;
   onSubmit: () => void;
   label: string;
   textarea: RefObject<HTMLTextAreaElement | null>;
@@ -287,30 +290,29 @@ export function MarkdownEditor({
     });
   }
 
-  // Each image gets a placeholder at the caret, replaced by the image once it is uploaded. The
-  // text box holds the latest text, which may have changed while the image was on its way.
+  // Each image gets a placeholder at the caret, on a line of its own, replaced by the image once
+  // it is uploaded.
   async function upload(files: File[]) {
-    setUploadError(null);
-    for (const file of files) {
-      const el = textarea.current;
-      if (!el) return;
-      if (file.size > MAX_IMAGE) {
-        setUploadError(`${file.name} 超过 20MB`);
-        continue;
-      }
-      const caret = el.selectionEnd;
-      // On a line of its own.
-      const placeholder = `${caret === 0 || el.value[caret - 1] === "\n" ? "" : "\n"}![上传中：${file.name}…]()`;
-      change(
-        el.value.slice(0, caret) + placeholder + el.value.slice(caret),
-        caret + placeholder.length,
-      );
+    const el = textarea.current;
+    if (!el) return;
+    const tooLarge = files.find((file) => file.size > MAX_IMAGE);
+    setUploadError(tooLarge ? `${tooLarge.name} 超过 20MB` : null);
+    const images = files
+      .filter((file) => file.size <= MAX_IMAGE)
+      .map((file) => ({ file, placeholder: `![上传中：${file.name}…]()` }));
+    if (images.length === 0) return;
+    const caret = el.selectionEnd;
+    const inserted =
+      (caret === 0 || el.value[caret - 1] === "\n" ? "" : "\n") +
+      images.map((i) => i.placeholder).join("\n");
+    change(el.value.slice(0, caret) + inserted + el.value.slice(caret), caret + inserted.length);
+    for (const { file, placeholder } of images) {
       const res = await browserApi.uploads.$post({ form: { file } });
-      const alt = file.name.replace(/\.[^.]*$/, "").replaceAll(/[[\]]/g, "");
       if (res.ok) {
-        onChange(el.value.replace(placeholder, `![${alt}](${(await res.json()).url})`));
+        const alt = file.name.replace(/\.[^.]*$/, "").replaceAll(/[[\]]/g, "");
+        onReplace(placeholder, `![${alt}](${(await res.json()).url})`);
       } else {
-        onChange(el.value.replace(placeholder, ""));
+        onReplace(placeholder, "");
         setUploadError(`${file.name}：${(await res.json()).error.message}`);
       }
     }
