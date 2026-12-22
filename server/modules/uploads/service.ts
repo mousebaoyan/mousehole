@@ -51,10 +51,12 @@ async function save(path: string, data: Buffer) {
 export async function storeUpload(userId: number, file: Buffer) {
   const sha256 = createHash("sha256").update(file).digest();
   const hex = sha256.toString("hex");
+  // Its day to be used in starts over.
   const existing = await db
-    .selectFrom("uploads")
-    .select(["id", "width", "height"])
+    .updateTable("uploads")
+    .set({ created_at: sql<Date>`now()` })
     .where("sha256", "=", sha256)
+    .returning(["id", "width", "height"])
     .executeTakeFirst();
   if (existing) return { ...existing, url: uploadUrl(hex) };
 

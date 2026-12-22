@@ -87,9 +87,11 @@ describe("上传图片", () => {
     expect(await res.json()).toMatchObject({ error: { code: "invalid_image" } });
   });
 
-  test("帖子里显示上传的图片并写明大小；一天内没被用上的图片被清理掉", async () => {
+  test("帖子里显示上传的图片并写明大小；一天内没被用上的图片被清理掉，再传一次重新算一天", async () => {
     const used = await upload(await picture(1200, 600, "#5a7fa6").jpeg().toBuffer());
     const unused = await upload(await picture(400, 400, "#ad7a9f").jpeg().toBuffer());
+    const again = await picture(300, 300, "#7a9fad").jpeg().toBuffer();
+    const reused = await upload(again);
     const admin = as(await login((await createUser("admin")).id));
     await api.boards.$post({ json: { slug: "pics", name: "图片" } }, admin);
     const thread = await api.threads.$post(
@@ -109,15 +111,17 @@ describe("上传图片", () => {
     await db
       .updateTable("uploads")
       .set({ created_at: new Date(Date.now() - 2 * 86_400_000) })
-      .where("id", "in", [used.id, unused.id])
+      .where("id", "in", [used.id, unused.id, reused.id])
       .execute();
+    expect(await upload(again)).toEqual(reused);
     await clearUnusedUploads();
     const left = await db
       .selectFrom("uploads")
       .select("id")
-      .where("id", "in", [used.id, unused.id])
+      .where("id", "in", [used.id, unused.id, reused.id])
+      .orderBy("id")
       .execute();
-    expect(left).toEqual([{ id: used.id }]);
+    expect(left).toEqual([{ id: used.id }, { id: reused.id }]);
     expect(existsSync(file(unused.url))).toBe(false);
     expect(existsSync(file(used.url))).toBe(true);
   });

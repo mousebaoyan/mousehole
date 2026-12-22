@@ -120,7 +120,9 @@ describe("会话", () => {
   test("退出后会话失效", async () => {
     const cookie = await login((await createUser()).id);
 
-    expect((await api.auth.logout.$post({}, as(cookie))).status).toBe(204);
+    // Clicked twice.
+    const out = await Promise.all([1, 2].map(() => api.auth.logout.$post({}, as(cookie))));
+    expect(out.map((res) => res.status)).toEqual([204, 204]);
     expect((await api.me.$get({}, as(cookie))).status).toBe(401);
   });
 
