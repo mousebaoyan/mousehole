@@ -3,6 +3,7 @@ import { Form, useBlocker, useNavigation } from "react-router";
 import { Button } from "~/components/ui/button";
 import { chooseDialog } from "~/components/ui/dialog";
 import { toast } from "~/components/ui/toast";
+import { useUnloadGuard } from "~/unload-guard";
 
 type Result = { ok: boolean; message: string };
 
@@ -64,13 +65,7 @@ export function SettingsForm({
     ]).then((choice) => (choice === "leave" ? blocker.proceed() : blocker.reset()));
   }, [blocker]);
 
-  // Closing or reloading the tab: browsers ask in their own words.
-  useEffect(() => {
-    if (!dirty) return undefined;
-    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
-    addEventListener("beforeunload", ask);
-    return () => removeEventListener("beforeunload", ask);
-  }, [dirty]);
+  useUnloadGuard(dirty);
 
   return (
     <Form

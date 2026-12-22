@@ -19,7 +19,7 @@ export type FilterChoice = {
 };
 
 // A pill that opens links to the same page with one filter changed, so the filters live in the
-// address and can be shared. The thread lists and search use it.
+// address and can be shared.
 export function FilterMenu({
   label,
   trigger,

@@ -15,7 +15,7 @@ import { summaryLeads } from "../summaries/service.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { assertRelationsShown, relationsShown } from "../users/relations.ts";
 import { findUserId, userBriefs } from "../users/service.ts";
-import { frequentTopics, listFrequent } from "./frequent.ts";
+import { frequentCount, frequentTopics, listFrequent } from "./frequent.ts";
 import { countTabs, listThreads, PAGE_SIZE, type ThreadView, VIEWS } from "./lists.ts";
 import { threadJson, ThreadSchema } from "./schemas.ts";
 import { likeTallies, listLikedPosts, listUserPosts, topPosts } from "./user-posts.ts";
@@ -313,5 +313,18 @@ export const listRoutes = createRouter()
         lead: leads.get(t.id) ?? null,
       }));
       return c.json({ items, topics, next_cursor: page.next_cursor }, 200);
+    },
+  )
+  .openapi(
+    createRoute(may.guest, {
+      method: "get",
+      path: "/threads/frequent/count",
+      summary: "高频问题有几个",
+      description: "返回 `{ count }`，只数能打开的",
+      responses: { 200: jsonResponse("数量", z.object({ count: z.number() })) },
+    }),
+    async (c) => {
+      const { viewer, token } = c.var;
+      return c.json({ count: await frequentCount(reachOf(viewer, token)) }, 200);
     },
   );

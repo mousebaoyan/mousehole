@@ -27,7 +27,8 @@ export function matching<T extends { label: string }>(items: readonly T[], query
 }
 
 // Stays at the top of a scrolling list. Takes the focus only with a mouse: on a phone the
-// keyboard would cover the list before anyone asked to type.
+// keyboard would cover the list before anyone asked to type. The page stays where it is, for the
+// menu to be fitted to the screen (useEdge).
 export function SearchBox({
   value,
   onChange,
@@ -39,7 +40,7 @@ export function SearchBox({
 }) {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (matchMedia("(pointer: fine)").matches) input.current?.focus();
+    if (matchMedia("(pointer: fine)").matches) input.current?.focus({ preventScroll: true });
   }, []);
   return (
     <div className="sticky -top-1 -mx-1 -mt-1 mb-1 border-b bg-popover p-1.5">

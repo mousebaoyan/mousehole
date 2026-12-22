@@ -25,6 +25,7 @@ import { Button } from "~/components/ui/button";
 import { chooseDialog, confirmDialog } from "~/components/ui/dialog";
 import { useMe } from "~/forum";
 import { useHydrated } from "~/hydrated";
+import { useUnloadGuard } from "~/unload-guard";
 
 // The drafts on the server as the forum layout lists them.
 type DraftList = { thread: ThreadRef | null }[];
@@ -33,6 +34,19 @@ type DraftList = { thread: ThreadRef | null }[];
 function draftKey(target: ComposerTarget) {
   if (target.mode === "edit") return null;
   return target.mode === "thread" ? "new" : String(target.thread.id);
+}
+
+function writingKey(target: ComposerTarget) {
+  return target.mode === "edit" ? `edit ${target.post.id}` : draftKey(target);
+}
+
+// An edit not saved yet, which is lost once something else takes its place.
+function unsavedEdit({ target, content }: Writing) {
+  return target.mode === "edit" && content.text !== target.post.markdown;
+}
+
+async function mayDrop(writing: Writing) {
+  return !unsavedEdit(writing) || confirmDialog("正在编辑的楼层有未保存的修改，要放弃吗？", "放弃");
 }
 
 function isEmpty(content: Content) {
@@ -195,6 +209,7 @@ export function ComposerProvider({
     change({ ...now.writing, content: { ...content, text } });
   }
 
+  useUnloadGuard(writing !== null && unsavedEdit(writing));
   useEffect(() => {
     const leaving = () => flush(true);
     addEventListener("pagehide", leaving);
@@ -209,24 +224,24 @@ export function ComposerProvider({
     asked.current += 1;
     const ask = asked.current;
     return (target: ComposerTarget) => {
-      if (asked.current === ask) open(target);
+      if (asked.current === ask) void open(target);
     };
   }
 
-  function open(target: ComposerTarget, collapsed = false) {
+  async function open(target: ComposerTarget, collapsed = false) {
     if (!me) {
       void navigate("/login");
       return;
     }
     asked.current += 1;
-    const key = draftKey(target);
     const now = latest.current.writing;
-    if (now && key !== null && draftKey(now.target) === key) {
-      // The same draft: replying to another floor of the thread changes whom it answers.
+    if (now && writingKey(now.target) === writingKey(target)) {
+      // Replying to another floor of the thread changes whom the same draft answers.
       change({ ...now, target, collapsed });
       if (!collapsed) focus();
       return;
     }
+    if (now && !(await mayDrop(now))) return;
     flush();
     const content =
       target.mode === "edit"
@@ -309,11 +324,8 @@ export function ComposerProvider({
 
   async function close() {
     if (!writing) return;
-    const { target, content } = writing;
-    if (target.mode === "edit") {
-      const changed = content.text !== target.post.markdown;
-      if (changed && !(await confirmDialog("放弃这次修改？", "放弃"))) return;
-    } else if (!isEmpty(content)) {
+    if (!(await mayDrop(writing))) return;
+    if (writing.target.mode !== "edit" && !isEmpty(writing.content)) {
       const choice = await chooseDialog("内容尚未发布，要保存为草稿吗？", [
         { value: "", label: "继续编辑", variant: "ghost" },
         { value: "discard", label: "放弃", variant: "destructive" },

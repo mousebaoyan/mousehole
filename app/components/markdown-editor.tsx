@@ -25,6 +25,7 @@ import { cn } from "~/cn";
 import { browserApi } from "~/browser-api";
 import { Dropdown, menuItem } from "~/components/disclosure";
 import { EmojiButton, insertEmoji } from "~/components/emoji-button";
+import { PostBody } from "~/components/post-body";
 import { PROSE } from "~/components/prose";
 import { Button } from "~/components/ui/button";
 import { UserAvatar } from "~/components/user-avatar";
@@ -509,7 +510,7 @@ export function MarkdownEditor({
         </div>
         <div className="min-h-0 flex-1 bg-secondary/40 px-4 py-1 sm:overflow-y-auto sm:overscroll-contain">
           {value.trim() && html ? (
-            <div className={PROSE} dangerouslySetInnerHTML={{ __html: html }} />
+            <PostBody html={html} className={PROSE} />
           ) : (
             <p className="py-2 text-body text-muted-foreground">预览</p>
           )}

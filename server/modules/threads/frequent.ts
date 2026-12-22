@@ -114,6 +114,16 @@ export async function listFrequent(
   };
 }
 
+// How many of them the reader can open.
+export async function frequentCount(reach: number) {
+  const { ids } = frequent;
+  const { count } = await visibleThreads(reach)
+    .select(sql<number>`count(*)::integer`.as("count"))
+    .where("threads.id", "=", sql<number>`any(${ids}::integer[])`)
+    .executeTakeFirstOrThrow();
+  return count;
+}
+
 // The topic tags among them, with how many of them the reader can open, most first.
 export async function frequentTopics(reach: number) {
   const { ids } = frequent;
