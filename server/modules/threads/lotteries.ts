@@ -10,19 +10,10 @@ import { notifyLottery } from "../notifications/service.ts";
 import { userBriefs } from "../users/service.ts";
 import { lotteryDrawn } from "./events.ts";
 import { isPublic } from "./visibility.ts";
+import type { LotterySpec, Prize } from "./specs.ts";
 
 // The lottery under a lottery thread's opening post; see design §8.13. Written with the thread and
 // fixed from then on; the forum draws it at its time, in an order anyone can check.
-
-export type Prize = { name: string; winners: number };
-
-export type LotterySpec = {
-  prizes: Prize[];
-  entry: "button" | "reply";
-  min_level: number;
-  // Unix seconds.
-  draws_at: number;
-};
 
 function sha256(text: string) {
   return createHash("sha256").update(text).digest("hex");

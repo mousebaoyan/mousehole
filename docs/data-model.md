@@ -121,7 +121,7 @@
 - 被读（[总体设计 §8.15](design.md#815-影响力每周邮件和周榜)）：阅读上报时已经算出新读的楼层（并入前后区间集合之差），在同一个事务里按作者分组，不算自己的、匿名的、不公开的楼层，把次数累加到每个作者的 `user_reads`（每人每天一行，按北京时间）。`user_reads` 用来算最近 7 天和每周邮件，超过 55 天的每天清理，次数并进 `users.older_reads`；被读的总次数是两者之和。上报时不改作者的 `users` 行：读者自己那一行也要改，两个人同时读对方的楼层会互相等对方的锁。
 - 帮到的人：`users.people_reached` 是读过这个人至少一层的人数，每小时给今天有 `user_reads` 的人重算：按 `thread_users_thread` 取出他发过楼层的帖子的读者，`read_floors @> floor` 的去重计数。
 - 每周来信每小时看一次到没到时间（周一 9 点），`job_runs` 的 `weekly_letters` 记这周发过了；`users.weekly_email` 是成员自己的开关。
-- `job_runs` 记不能重复、要接着上次做的定时任务做到了哪里（每周来信、鼠币结算），由 `platform/schedule.ts` 的 `recordRun` 在任务的事务里写入。
+- `job_runs` 记不能重复、要接着上次做的定时任务做到了哪里（每周来信、鼠币结算），由 `platform/schedule.ts` 的 `recordRun` 在任务的事务里写入。每天一次的任务也各有一行，记上次跑完的时间，满一天才再跑。
 - 每周来信和周榜现算，每周各一次：赞看 `reactions.created_at`，采纳看 `posts.accepted_at`，新帖新回复看 `created_at`，被读看 `user_reads`，读帖子的人数看 `thread_users.last_read_at` 落在这一周里的行，徽章看 `user_badges.granted_at`。
 
 ## 个性化

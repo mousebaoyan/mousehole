@@ -39,7 +39,7 @@ import { log } from "./platform/log.ts";
 import { clearIdempotencyKeys } from "./platform/idempotency.ts";
 import { clearOldMail, MAIL_CHANNEL, sendQueued } from "./platform/mail.ts";
 import { migrate } from "./platform/migrate.ts";
-import { every } from "./platform/schedule.ts";
+import { every, runDaily } from "./platform/schedule.ts";
 
 await migrate();
 await syncBadges();
@@ -66,19 +66,22 @@ every(3600_000, "Starting bounties", startBounties);
 every(3600_000, "Settling coins", settleCoins);
 every(3600_000, "Summarizing the day's stats", summarizeDays);
 every(3600_000, "Counting frequent questions", countFrequent);
-const DAY_MS = 24 * 3600_000;
-every(DAY_MS, "Clearing unused uploads", clearUnusedUploads);
-every(DAY_MS, "Clearing expired logins", clearExpiredLogins);
-every(DAY_MS, "Clearing unused Agent apps", clearUnusedAgentApps);
-every(DAY_MS, "Clearing old idempotency keys", clearIdempotencyKeys);
-every(DAY_MS, "Clearing old notifications", clearOldNotifications);
-every(DAY_MS, "Clearing old events", clearOldEvents);
-every(DAY_MS, "Clearing old drafts", clearOldDrafts);
-every(DAY_MS, "Rechecking L4", recheckL4);
-every(DAY_MS, "Clearing old active days", clearOldDays);
-every(DAY_MS, "Clearing old stats", clearOldStats);
-every(DAY_MS, "Clearing old mail log", clearOldMail);
-every(DAY_MS, "Clearing old search terms", clearOldSearchTerms);
+every(10 * 60_000, "Daily jobs", () =>
+  runDaily({
+    unused_uploads: clearUnusedUploads,
+    expired_logins: clearExpiredLogins,
+    unused_agent_apps: clearUnusedAgentApps,
+    idempotency_keys: clearIdempotencyKeys,
+    old_notifications: clearOldNotifications,
+    old_events: clearOldEvents,
+    old_drafts: clearOldDrafts,
+    recheck_l4: recheckL4,
+    old_days: clearOldDays,
+    old_stats: clearOldStats,
+    old_mail: clearOldMail,
+    old_search_terms: clearOldSearchTerms,
+  }),
+);
 
 // A thread served from the guest page cache skips the loader that counts its view.
 function countCachedView(c: Context) {

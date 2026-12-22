@@ -1,10 +1,12 @@
 import { sql } from "kysely";
 import { testClient } from "hono/testing";
-import { beforeAll, describe, expect, test } from "vitest";
-import { as, createUser, login } from "../../../test/fixtures.ts";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { as, createUser, login, countsKept } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
+
+afterAll(countsKept);
 
 const api = testClient(app).api.v1;
 

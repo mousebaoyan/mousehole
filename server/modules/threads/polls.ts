@@ -7,26 +7,10 @@ import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { userBriefs } from "../users/service.ts";
 import { isPublic } from "./visibility.ts";
+import type { PollSpec } from "./specs.ts";
 
 // The poll under a poll thread's opening post; see design §8.11. Written with the thread, and
 // fixed from then on but for votes and closing.
-
-export type PollSpec =
-  | {
-      preset?: undefined;
-      options: string[];
-      // Rows each rated with the options, one choice a row; null for a plain poll.
-      rows: string[] | null;
-      multiple: boolean;
-      // For a multiple choice, at most this many; null for any.
-      max_choices: number | null;
-      anonymous: boolean;
-      results: "voted" | "always";
-      // Unix seconds; null for never.
-      closes_at: number | null;
-    }
-  // 保研定位 (design §8.14): the poster names the schools, the forum sets the rest.
-  | { preset: "positioning"; rows: string[] };
 
 // How hard each school would be, easiest first; then 不清楚 for a voter who can't tell, which
 // counts as having voted but not toward the school's results.

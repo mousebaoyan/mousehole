@@ -18,8 +18,8 @@ import { countActive } from "../users/activity.ts";
 import { membersByQq } from "../users/service.ts";
 import { replyAnonymity } from "./anonymity.ts";
 import { contentPending } from "./events.ts";
-import { createLottery, type LotterySpec } from "./lotteries.ts";
-import { createPoll, type PollSpec } from "./polls.ts";
+import { createLottery } from "./lotteries.ts";
+import { createPoll } from "./polls.ts";
 import { addReadFloors, readFloors } from "./reading.ts";
 import { publishPost, publishThread, statusFor } from "./review.ts";
 import {
@@ -32,6 +32,7 @@ import {
   levelRequired,
 } from "./service.ts";
 import { dayStart, TODAY } from "../../platform/beijing.ts";
+import type { LotterySpec, PollSpec } from "./specs.ts";
 
 // Longest Markdown a post may have.
 export const MAX_BODY = 30_000;

@@ -2,8 +2,7 @@ import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
-import type { LotterySpec } from "../threads/lotteries.ts";
-import type { PollSpec } from "../threads/polls.ts";
+import type { LotterySpec, PollSpec } from "../threads/specs.ts";
 import { replyAnonymity } from "../threads/anonymity.ts";
 
 // What people are still writing, saved by the composer as they type; see design §8.2. A null

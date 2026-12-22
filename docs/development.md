@@ -51,7 +51,7 @@ test/                   Vitest 的全局准备：测试用的数据库
 
 ### 1.3 模块之间
 
-- 一个模块只通过另一个模块的服务文件（`service.ts` 和拆出的子领域文件）导出的函数和它协作，也可以用它的 `schemas.ts` 和纯规则文件，不引用它的接口文件。模块之间不能循环依赖。
+- 一个模块只通过另一个模块的服务文件（`service.ts` 和拆出的子领域文件）导出的函数和它协作，也可以用它的 `schemas.ts` 和纯规则文件，不引用它的接口文件。模块的服务之间不能循环依赖；接口文件和 `schemas.ts` 在所有服务上面，不查库的规则和类型文件谁都能用，都不算在内。`server/conventions.test.ts` 会检查。
 - 每张表只由一个模块写入。比如通知只由 `notifications` 写，回复模块要发通知就调用它的函数。读不受限制，查询里可以直接 join。
 - 需要在同一个事务里完成的协作，由调用方开事务，被调用的服务函数把事务（Kysely 的 `Transaction`）作为第一个参数接收。
 - 不必和主操作同时成败的后续动作，不在服务里直接做：要发的邮件写进待发的队列（`platform/mail.ts` 的 `queueMail`），交给插件的写成事件，都在事务提交后才发出去。
@@ -123,6 +123,7 @@ test/                   Vitest 的全局准备：测试用的数据库
 - Vitest 写服务和接口测试；Playwright 只跑少数关键流程（登录、发帖、回复、后台设置），在 `e2e/`：对着构建好的论坛跑，端口 3300、数据库 `mousehole_e2e` 都是它自己的，每次重建，不碰本地数据；`pnpm e2e` 先构建再跑，第一次要 `pnpm exec playwright install chromium`，CI 在构建之后跑；`pnpm load-test`（`scripts/load-test.ts`）用于[总体设计 §11.4](design.md#114-验收) 的性能验收，不放进 CI。新加常用的页面或接口时，把它加进 `server/indexes.test.ts`，CI 会检查它的查询走索引。
 - 涉及数据库的测试连真实的 PostgreSQL 18，不 mock 数据库。`test/` 在全局准备时迁移一个模板库，每个测试文件开始前从模板复制一个自己的库，所以测试文件之间可以并行。模板库按 `DATABASE_URL` 里的库名命名（`<库名>_test`），各个 worktree 用各自的库，同时跑测试互不干扰；一次测试要用 50 个左右的连接，所以本地的 PostgreSQL 开到 300 个连接（`compose.yaml`）。同一个文件里的测试共用一个库：每个测试自己准备数据，不依赖其他测试的执行顺序。
 - 接口测试用 `hono/testing` 的 `testClient(app)` 发请求，走完整的中间件（认证、代操作、幂等），类型和页面用的客户端一致。带 Cookie 的写请求要像浏览器一样带上 `Origin`，否则会被 CSRF 检查拦下。bot 的完整流程用 `scripts/mock-bot` 跑：开着 `pnpm dev`，先 `pnpm mock-bot setup --owner <你的QQ号>`（建 token、关联演示群、推送假成员，token 存在不进仓库的 `.mock-bot.json`），`pnpm mock-bot seed` 建演示用的版块和标签，再 `pnpm mock-bot demo` 在新的群里逐项检查成员同步和登录流程。新的 bot 接口做好后，在 `demo` 里加上对应的步骤。
+- 发、删、审、合并内容的测试，在文件开头写 `afterAll(countsKept)`（`test/fixtures.ts`）：跑完后把存的计数重新数一遍，和 `pnpm check-counts` 是同一份。
 - 过期、冷却这类逻辑，直接构造已经过期的数据来测，不 `sleep` 等待。
 
 ## 6. 术语

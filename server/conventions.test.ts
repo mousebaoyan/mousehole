@@ -1,4 +1,5 @@
 import { globSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path/posix";
 import { expect, test } from "vitest";
 
 // Rules of docs/development.md that the code can be checked against.
@@ -60,4 +61,54 @@ test("公开、被采纳和北京时间的写法只在各自的文件里", () =>
     const files = sources.filter(({ text }) => pattern.test(text)).map(({ file }) => file);
     expect(files.filter((file) => file !== home)).toEqual([]);
   }
+});
+
+// The files of server/ each file imports, types included.
+const imports = new Map(
+  sources.map(({ file, text }) => [
+    file,
+    [...text.matchAll(/from\s+"(\.[^"]+)"/g)].map(([, path]) => join(dirname(file), path)),
+  ]),
+);
+
+function reaches(file: string, target: string, seen = new Set<string>()): boolean {
+  if (file === target) return true;
+  if (seen.has(file)) return false;
+  seen.add(file);
+  return (imports.get(file) ?? []).some((next) => reaches(next, target, seen));
+}
+
+function moduleOf(file: string) {
+  return file.split("/")[1];
+}
+
+// Routes and what they answer with sit above every module's services; a file that never reaches the
+// database is rules or types, which anyone may use. What is left are the services.
+const services = [...imports.keys()].filter(
+  (file) =>
+    file.startsWith("modules/") &&
+    !/(?:^|[/-])(?:routes|schemas)\.ts$/.test(file) &&
+    reaches(file, "platform/db.ts"),
+);
+
+test("服务不引用接口文件，模块的服务之间不成环", () => {
+  const uses = new Map<string, Set<string>>();
+  for (const file of services) {
+    const module = moduleOf(file);
+    for (const next of imports.get(file) ?? []) {
+      expect(next, `${file} 引用了接口文件`).not.toMatch(/routes\.ts$/);
+      if (!services.includes(next) || moduleOf(next) === module) continue;
+      uses.set(module, (uses.get(module) ?? new Set()).add(moduleOf(next)));
+    }
+  }
+  expect(uses.get("threads")).toContain("users");
+  function cycle(module: string, path: string[]): string[] | undefined {
+    if (path.includes(module)) return [...path.slice(path.indexOf(module)), module];
+    for (const next of uses.get(module) ?? []) {
+      const found = cycle(next, [...path, module]);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  expect([...uses.keys()].map((module) => cycle(module, [])).find(Boolean)).toBeUndefined();
 });
