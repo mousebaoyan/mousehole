@@ -1,10 +1,11 @@
 import { sql } from "kysely";
 import { testClient } from "hono/testing";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { as, createUser, login, countsKept } from "../../../test/fixtures.ts";
+import { as, countsKept, createUser, inTurn, login } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
+import { setLastPost } from "./counters.ts";
 
 afterAll(countsKept);
 
@@ -98,11 +99,7 @@ async function reply(who: Person, threadId: number, minute: number, replyTo?: nu
     .set({ created_at: at(minute) })
     .where("id", "=", id)
     .execute();
-  await db
-    .updateTable("threads")
-    .set({ last_post_at: sql<Date>`greatest(last_post_at, ${at(minute)})` })
-    .where("id", "=", threadId)
-    .execute();
+  await db.transaction().execute((trx) => setLastPost(trx, threadId));
   return id;
 }
 
@@ -200,6 +197,21 @@ describe("合并帖子", () => {
       },
       replier: before.replier,
     });
+  });
+
+  test("合并的同时，被合并的帖子的楼主第一次读留下的帖子：都成功", async () => {
+    const kept = await thread(asker, 10);
+    const gone = await thread(other, 20);
+    const merging = async () => {
+      expect((await merge(gone.id, { into: kept.id })).status).toBe(200);
+    };
+    const reading = () =>
+      api.threads[":id"].read.$post(
+        { param: { id: String(kept.id) }, json: { floors: [[1, 1]], seconds: 10 } },
+        other.who,
+      );
+    const row = sql`SELECT id FROM users WHERE id = ${other.id} FOR NO KEY UPDATE`;
+    expect((await inTurn(row, merging, reading)).status).toBe(204);
   });
 
   test("被合并的帖子的地址说出它的楼层现在在哪；它的楼主收到通知，插件收到事件", async () => {

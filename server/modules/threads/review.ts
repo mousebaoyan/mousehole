@@ -9,7 +9,7 @@ import { notifyOnPost, notifyPost, notifyThread } from "../notifications/service
 import { dropCitingSummary } from "../summaries/service.ts";
 import { showImages } from "../uploads/service.ts";
 import { userBriefs, writer } from "../users/service.ts";
-import { countReply, countThread } from "./counters.ts";
+import { countReply, countThread, setLastPost } from "./counters.ts";
 import { postCreated, postDeleted, threadCreated, threadDeleted } from "./events.ts";
 import { lockThread, lockThreadIfThere } from "./lock.ts";
 import { assertVisible, EXCERPT, getPost, postNotFound } from "./service.ts";
@@ -48,6 +48,7 @@ export async function publishThread(
     .where("threads.id", "=", threadId)
     .executeTakeFirstOrThrow();
   await countThread(trx, threadId, thread, 1);
+  await setLastPost(trx, threadId);
   if (announce) {
     await threadCreated(trx, thread.opening);
     // Content brought over from the groups tells nobody (design §8.6).
@@ -108,15 +109,7 @@ export async function publishPost(
     .where("posts.id", "=", postId)
     .executeTakeFirstOrThrow();
   const replyTo = await countReply(trx, post, 1);
-  // When it was written, however late it is approved, archived or shown again, so that the last
-  // activity is always the newest floor's.
-  const at = sql<Date>`(SELECT created_at FROM posts WHERE id = ${postId})`;
-  await trx
-    .updateTable("threads")
-    .set({ last_post_at: at, last_poster_id: post.author_id })
-    .where("id", "=", post.thread_id)
-    .where("last_post_at", "<=", at)
-    .execute();
+  await setLastPost(trx, post.thread_id);
   if (announce) {
     await postCreated(trx, postId);
     // Content brought over from the groups tells nobody (design §8.6).
@@ -158,14 +151,7 @@ export async function withdrawPost(
     .where("posts.id", "=", postId)
     .executeTakeFirstOrThrow();
   await countReply(trx, post, -1);
-  await sql`
-    UPDATE threads SET last_post_at = last.created_at, last_poster_id = last.author_id
-    FROM (
-      SELECT created_at, author_id FROM posts
-      WHERE thread_id = ${post.thread_id} AND ${isPublic("posts")}
-      ORDER BY created_at DESC, id DESC LIMIT 1
-    ) last
-    WHERE threads.id = ${post.thread_id} AND last.created_at < threads.last_post_at`.execute(trx);
+  await setLastPost(trx, post.thread_id);
   await dropCitingSummary(trx, post.thread_id, post.floor);
   await postDeleted(trx, postId, byId, reason);
 }

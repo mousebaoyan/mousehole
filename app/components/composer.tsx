@@ -29,7 +29,7 @@ import { chooseDialog, confirmDialog } from "~/components/ui/dialog";
 import { toast } from "~/components/ui/toast";
 import { useMe } from "~/forum";
 import { useHydrated } from "~/hydrated";
-import { outsideForum, useCloseGuard, useLeaveGuard } from "~/leave-guard";
+import { LeavingContext, outsideForum, useCloseGuard, useLeaveGuard } from "~/leave-guard";
 
 // The drafts on the server as the forum layout lists them.
 type DraftList = { thread: ThreadRef | null }[];
@@ -166,8 +166,9 @@ export function ComposerProvider({
   const textarea = useRef<HTMLTextAreaElement>(null);
   // The draft being fetched into the composer, and why it couldn't be.
   const [restoring, setRestoring] = useState<{ key: string; problem: string | null } | null>(null);
-  // While it is posted, or saved to be closed, what is written stays as it is.
-  const [held, setHeld] = useState(false);
+  // While it is posted, or saved to be closed or left, what is written stays as it is.
+  const [busy, setBusy] = useState(false);
+  const held = use(LeavingContext) || busy;
   const me = useMe();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -191,7 +192,7 @@ export function ComposerProvider({
 
   // An edit is only saved by submitting it, a draft by itself.
   const editing = writing !== null && unsavedEdit(writing);
-  useLeaveGuard(writing !== null, outsideForum, async () => !editing && flushed());
+  useLeaveGuard(writing !== null, outsideForum, async () => !editing && saver.flush());
   useCloseGuard(editing || (writing !== null && saveState === "failed"));
   useEffect(() => {
     addEventListener("pagehide", saver.leave);
@@ -244,16 +245,11 @@ export function ComposerProvider({
     if (!collapsed) focus();
   }
 
-  async function flushed() {
-    setHeld(true);
-    const saved = await saver.flush();
-    setHeld(false);
-    return saved;
-  }
-
   // Nothing else is opened, and nothing closed, over what couldn't be saved.
   async function savedAll() {
-    const saved = await flushed();
+    setBusy(true);
+    const saved = await saver.flush();
+    setBusy(false);
     if (!saved) toast("草稿保存失败，请稍后重试");
     return saved;
   }
@@ -352,9 +348,9 @@ export function ComposerProvider({
       if (choice === null) return;
       if (choice === "save" && !(await savedAll())) return;
       if (choice === "discard") {
-        setHeld(true);
+        setBusy(true);
         const gone = await saver.remove(draft.key);
-        setHeld(false);
+        setBusy(false);
         if (!gone && drafts.keys.has(draft.key)) toast("草稿没有删掉，请稍后在草稿页放弃");
       }
     } else if (draft && !restoring && !(await savedAll())) return;
@@ -366,13 +362,13 @@ export function ComposerProvider({
   async function post(target: ComposerTarget, request: () => Promise<string>) {
     const key = draftKey(target);
     if (key === null) return request();
-    setHeld(true);
+    setBusy(true);
     try {
       const to = await saver.post(key, request);
       setDrafts(relisted({ key, thread: null, body: null }));
       return to;
     } finally {
-      setHeld(false);
+      setBusy(false);
     }
   }
 

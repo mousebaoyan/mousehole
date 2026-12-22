@@ -12,7 +12,7 @@ import {
 import { use, useEffect } from "react";
 import type { Route } from "./+types/root.ts";
 import { browserApi } from "./browser-api.ts";
-import { useLeaveQuestion } from "./leave-guard.ts";
+import { LeavingContext, useLeaveQuestion } from "./leave-guard.ts";
 import { Nonce } from "./nonce.ts";
 import { SITE_URL } from "./site.server.ts";
 import { buttonVariants } from "~/components/ui/button";
@@ -86,7 +86,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  useLeaveQuestion();
+  const leaving = useLeaveQuestion();
   const loading = useNavigation().state === "loading";
   // Opened from a link in an email: the click is told once, and the mark comes off the address
   // (design §8.6). Replaced directly: a router navigation would load the page again.
@@ -99,10 +99,10 @@ export default function App() {
     history.replaceState(history.state, "", url);
   }, []);
   return (
-    <>
+    <LeavingContext value={leaving}>
       {loading && <div aria-hidden="true" className="nav-progress" />}
       <Outlet />
-    </>
+    </LeavingContext>
   );
 }
 

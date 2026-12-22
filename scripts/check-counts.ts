@@ -2,12 +2,16 @@ import { sql, type RawBuilder } from "kysely";
 import { isCredited, isPublic } from "../server/modules/threads/visibility.ts";
 import { db } from "../server/platform/db.ts";
 
-// The counts kept with threads, floors, boards, tags and people, against what they count. They are
-// added to and taken from as things happen; a difference is a bug in what does so. Reads only, so
-// it can run on any copy of the database.
+// The counts kept with threads, floors, boards, tags and people, and the threads' last activity,
+// against what they come from. They are kept up as things happen; a difference is a bug in what does
+// so. Reads only, so it can run on any copy of the database.
 
 const floors = (condition: RawBuilder<boolean>) => sql`(SELECT count(*) FROM posts
   JOIN threads ON threads.id = posts.thread_id WHERE ${condition})`;
+
+const lastPost = (column: string) => sql`(SELECT ${sql.ref(column)} FROM posts
+  WHERE posts.thread_id = threads.id AND ${isPublic("posts")}
+  ORDER BY posts.created_at DESC, posts.id DESC LIMIT 1)`;
 
 const COUNTS: Record<string, { of: string; where?: RawBuilder<boolean>; is: RawBuilder<unknown> }> =
   {
@@ -28,6 +32,16 @@ const COUNTS: Record<string, { of: string; where?: RawBuilder<boolean>; is: RawB
       of: "threads",
       where: sql`threads.deleted_at IS NULL`,
       is: sql`(SELECT like_count FROM posts WHERE posts.thread_id = threads.id AND posts.floor = 1)`,
+    },
+    "threads.last_post_at": {
+      of: "threads",
+      where: isPublic("threads"),
+      is: lastPost("created_at"),
+    },
+    "threads.last_poster_id": {
+      of: "threads",
+      where: isPublic("threads"),
+      is: lastPost("author_id"),
     },
     "posts.reply_count": {
       of: "posts",

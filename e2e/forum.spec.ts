@@ -370,12 +370,40 @@ test("刚写的草稿，马上退出登录或者发布中关掉标签页，都�
     await tab.getByLabel("回复内容").fill(text);
   };
   await drafting(page, "退出前写的");
+  // Another link clicked while it is saved for the admin pages goes there instead.
+  const saving = Promise.withResolvers<void>();
+  await page.route("**/me/drafts/*", async (route) => {
+    await saving.promise;
+    await route.continue();
+  });
+  const save = page.waitForRequest("**/me/drafts/*");
+  await page.getByRole("link", { name: "管理后台" }).click();
+  await save;
+  await page.getByRole("link", { name: "通知" }).first().click();
+  await page.waitForURL("/notifications");
+  saving.resolve();
+  const writing = page.getByLabel("回复内容");
+  await expect(writing).toHaveValue("退出前写的");
+  await expect(writing).toBeEditable();
+  expect(new URL(page.url()).pathname).toBe("/notifications");
+
+  // Nothing can be written after what was saved for signing out.
+  const leaving = Promise.withResolvers<void>();
+  await page.route("**/logout*", async (route) => {
+    await leaving.promise;
+    await route.continue();
+  });
+  await writing.fill("退出前写的，又改了改");
   await page.getByRole("button", { name: "我的账号" }).click();
+  const out = page.waitForRequest("**/logout*");
   await page.getByRole("button", { name: "退出" }).click();
+  await out;
+  await expect(writing).not.toBeEditable();
+  leaving.resolve();
   await expect(page.getByRole("link", { name: "登录" })).toBeVisible();
   await signIn(page, ["--qq", "10001"]);
   await page.goto("/drafts");
-  await expect(page.getByText("退出前写的")).toBeVisible();
+  await expect(page.getByText("退出前写的，又改了改")).toBeVisible();
 
   const tab = await context.newPage();
   await drafting(tab, "发布中关掉的");

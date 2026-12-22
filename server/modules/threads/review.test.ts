@@ -316,6 +316,25 @@ describe("隐藏和恢复", () => {
     expect(await last()).toEqual({ last_post_at: at(0), last_poster_id: byAuthor });
     await setPost(second.id, "visible");
     expect((await last()).last_post_at).toEqual(at(2));
+
+    // Written in the same second, as archived ones may be, the later floor is the last.
+    const same = await reply(id, author.who);
+    await db
+      .updateTable("posts")
+      .set({ created_at: at(2) })
+      .where("id", "=", same.id)
+      .execute();
+    await setPost(same.id, "hidden");
+    expect((await last()).last_poster_id).not.toBe(byAuthor);
+    await setPost(same.id, "visible");
+    expect(await last()).toEqual({ last_post_at: at(2), last_poster_id: byAuthor });
+
+    // Gone while the whole thread is hidden, they are not in it when it comes back.
+    await setThread(id, "hidden");
+    await remove("posts", second.id);
+    await remove("posts", same.id);
+    await setThread(id, "visible");
+    expect(await last()).toEqual({ last_post_at: at(0), last_poster_id: byAuthor });
   });
 
   test("主楼随帖子改状态；帖子隐藏时不能回复，也不能单独改回复的状态", async () => {

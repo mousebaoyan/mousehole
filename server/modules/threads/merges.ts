@@ -14,7 +14,7 @@ import { dropSummary } from "../summaries/service.ts";
 import { countUserPosts } from "../users/activity.ts";
 import { threadMerged } from "./events.ts";
 import { whyUnmergeable } from "./merge-rules.ts";
-import { countThread } from "./counters.ts";
+import { countThread, setLastPost } from "./counters.ts";
 import { lockThread } from "./lock.ts";
 import { getThread } from "./service.ts";
 import { saveThreadChange } from "./editing.ts";
@@ -82,8 +82,9 @@ export async function mergeThread(
       .execute();
     await number(trx, kept.id, floors);
     // Once its floors have moved, so their authors keep counting them.
-    await countThread(trx, gone.id, gone, -1);
+    // Readers first, as they write their own rows: the thread's, then theirs in users.
     await mergeReaders(trx, gone.id, kept.id);
+    await countThread(trx, gone.id, gone, -1);
 
     // What answered its author now answers their floor, which is no longer the opening post.
     const answering = await trx
@@ -115,7 +116,6 @@ export async function mergeThread(
         .where("accepted_at", "is not", null)
         .execute();
     }
-    const later = gone.last_post_at > kept.last_post_at ? gone : kept;
     await trx
       .updateTable("threads")
       .set((eb) => ({
@@ -123,12 +123,6 @@ export async function mergeThread(
         floor_count: floors.length,
         reply_count: eb("reply_count", "+", gone.reply_count + 1),
         view_count: eb("view_count", "+", gone.view_count),
-        // From the row, not the Date read from it, which would drop the microseconds.
-        last_post_at: eb
-          .selectFrom("threads as later")
-          .select("later.last_post_at")
-          .where("later.id", "=", later.id),
-        last_poster_id: later.last_poster_id,
         accepted_count: eb
           .selectFrom("posts")
           .select(sql<number>`count(*)::smallint`.as("n"))
@@ -138,6 +132,7 @@ export async function mergeThread(
       }))
       .where("id", "=", kept.id)
       .execute();
+    await setLastPost(trx, kept.id);
     // The replies come along, and the opening post as one of them.
     await countBoard(trx, kept.board_id, { threads: 0, posts: gone.reply_count + 1 });
     await countUserPosts(trx, gone.author_id, { threads: 0, posts: 1 });

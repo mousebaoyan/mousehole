@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { useBlocker, useLocation } from "react-router";
+import { createContext, useEffect, useRef } from "react";
+import { type Location, useBlocker, useLocation } from "react-router";
 import { chooseDialog } from "~/components/ui/dialog";
 
 type Loses = (from: string, to: string) => boolean;
@@ -41,33 +41,41 @@ export function useCloseGuard(unsaved: boolean) {
   }, [unsaved]);
 }
 
-async function mayLeave(from: string, to: string) {
-  const losing = [...guards].filter((guard) => guard.loses(from, to));
-  const saved = await Promise.all(losing.map(async (guard) => (await guard.save?.()) ?? false));
-  if (saved.every(Boolean)) return true;
-  const choice = await chooseDialog("有未保存的修改，离开后将丢失。", [
+function asked() {
+  return chooseDialog("有未保存的修改，离开后将丢失。", [
     { value: "", label: "继续编辑", variant: "ghost" },
     { value: "leave", label: "放弃修改并离开", variant: "destructive" },
   ]);
-  return choice === "leave";
 }
 
-// In the root, for all of them: the router only heeds one blocker.
+// True from the click on a link that loses something until its page is there, or it is called off:
+// what was saved for it stays as it is.
+export const LeavingContext = createContext(false);
+
+// In the root, for all of them: the router only heeds one blocker. Returns whether one is on its way.
 export function useLeaveQuestion() {
   const { pathname } = useLocation();
-  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
-    [...guards].some((guard) => guard.loses(currentLocation.pathname, nextLocation.pathname)),
-  );
+  const latest = useRef<Location>(undefined);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    latest.current = nextLocation;
+    return [...guards].some((guard) =>
+      guard.loses(currentLocation.pathname, nextLocation.pathname),
+    );
+  });
   useEffect(() => {
     if (blocker.state !== "blocked") return undefined;
-    // Another link may be clicked while something is being saved.
-    const replaced = new AbortController();
+    const ended = new AbortController();
     void (async () => {
-      const leaves = await mayLeave(pathname, blocker.location.pathname);
-      if (replaced.signal.aborted) return;
+      const losing = [...guards].filter((g) => g.loses(pathname, blocker.location.pathname));
+      const saved = await Promise.all(losing.map(async (g) => (await g.save?.()) ?? false));
+      // Another link may have been clicked meanwhile, and its page be loading.
+      const stays = ended.signal.aborted || latest.current !== blocker.location;
+      const leaves = !stays && (saved.every(Boolean) || (await asked()) === "leave");
+      if (ended.signal.aborted) return;
       if (leaves) blocker.proceed();
       else blocker.reset();
     })();
-    return () => replaced.abort();
+    return () => ended.abort();
   }, [blocker, pathname]);
+  return blocker.state !== "unblocked";
 }

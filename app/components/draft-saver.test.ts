@@ -150,6 +150,22 @@ describe("保存草稿", () => {
     expect(server.get("new")).toBe("第三版");
   });
 
+  test("发布前的保存在路上时关了页面又回来：等关页面时发的那次到了才发布", async () => {
+    const { saver, write } = start();
+    write("要发的");
+    const post = vi.fn(async () => {
+      server.delete("new");
+    });
+    const posting = saver.post("new", post);
+    await settle();
+    saver.leave();
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    await requests[1].answer();
+    await posting;
+    expect(server.has("new")).toBe(false);
+  });
+
   test("放弃时删除排在在路上的保存后面；本来就没有的算删掉了", async () => {
     const { saver, write } = start();
     write("不要了");

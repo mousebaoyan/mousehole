@@ -71,7 +71,12 @@ export function draftSaver(told: (state: SaveState) => void, stored: (draft: Dra
   async function flush() {
     clearTimeout(timer);
     last = sendNext(last);
-    await last;
+    // The page may close meanwhile, and come back: what leave() sent counts as well.
+    let before;
+    do {
+      before = last;
+      await before;
+    } while (before !== last);
     return waiting === null;
   }
 
