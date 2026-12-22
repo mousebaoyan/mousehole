@@ -53,9 +53,16 @@ export function PostBody({ html, className }: { html: string; className?: string
     const box = area.current?.getBoundingClientRect();
     if (!link || !box || !body.current) return;
 
-    const mention = link.classList.contains("mention")
-      ? MENTION.exec(link.getAttribute("href") ?? "")
-      : null;
+    // A footnote, or the way back from one. Not left to the browser: the thread page changes the
+    // address without the router (routes/thread.tsx), which would take this for another page.
+    const href = link.getAttribute("href") ?? "";
+    if (href.startsWith("#")) {
+      e.preventDefault();
+      document.getElementById(href.slice(1))?.scrollIntoView();
+      return;
+    }
+
+    const mention = link.classList.contains("mention") ? MENTION.exec(href) : null;
     if (mention) {
       e.preventDefault();
       const at = link.getBoundingClientRect();

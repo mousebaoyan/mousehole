@@ -8,13 +8,14 @@ import type { Route } from "./+types/forum-layout.ts";
 
 export async function loader({ context }: Route.LoaderArgs) {
   const api = context.get(apiContext);
-  const [me, boards, tags, unread, site, drafts] = await Promise.all([
+  const [me, boards, tags, unread, site, drafts, frequent] = await Promise.all([
     api.me.$get(),
     api.boards.$get(),
     api.tags.$get(),
     api.notifications["unread-count"].$get(),
     api.site.$get(),
     api.me.drafts.$get(),
+    api.threads.frequent.count.$get(),
   ]);
   return {
     banner: (await site.json()).banner,
@@ -22,6 +23,7 @@ export async function loader({ context }: Route.LoaderArgs) {
     unread: unread.ok ? (await unread.json()).count : 0,
     boards: (await boards.json()).items,
     tags: (await tags.json()).items,
+    frequent: (await frequent.json()).count,
     // Which drafts there are, for the composer and the sidebar.
     drafts: drafts.ok ? (await drafts.json()).items.map((d) => ({ thread: d.thread })) : [],
   };

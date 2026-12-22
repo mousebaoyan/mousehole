@@ -310,7 +310,7 @@ describe("高频问题", () => {
     expect(page.next_cursor).toBeNull();
   });
 
-  test("只列看的人能打开的，话题标签按其中的帖子数排，院校和方向不列", async () => {
+  test("只列、只数看的人能打开的，话题标签按其中的帖子数排，院校和方向不列", async () => {
     const guest = await frequent({});
     expect(guest.items.map((i) => i.thread.id)).toEqual([
       ids.four,
@@ -326,6 +326,10 @@ describe("高频问题", () => {
       { name: "夏令营", count: 3 },
       { name: "预推免", count: 1 },
     ]);
+    expect(await (await api.threads.frequent.count.$get()).json()).toEqual({ count: 4 });
+    expect(await (await api.threads.frequent.count.$get({}, people.x)).json()).toEqual({
+      count: 5,
+    });
     const tagged = await frequent({ tag: "预推免" });
     expect(tagged.items.map((i) => i.thread.id)).toEqual([ids.three]);
   });

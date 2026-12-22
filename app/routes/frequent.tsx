@@ -1,6 +1,4 @@
-import type { ReactNode } from "react";
-import { Link } from "react-router";
-import { cn } from "~/cn";
+import { FilterMenu } from "~/components/filter-menu";
 import { Sparkle, Users } from "~/components/icons";
 import { Pages, type Loaded } from "~/components/pages";
 import { ThreadList, ThreadRow } from "~/components/thread-list";
@@ -28,47 +26,32 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 // The pages each entry of the history showed (components/pages.tsx).
 const kept = new Map<string, Loaded<typeof loader>[]>();
 
-function TopicLink({
-  tag,
-  chosen,
-  children,
-}: {
-  tag: string | null;
-  chosen: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <Link
-      to={tag === null ? "/frequent" : `/frequent?tag=${encodeURIComponent(tag)}`}
-      aria-current={chosen ? "page" : undefined}
-      className={cn(
-        "rounded-full px-3 py-1 text-meta text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground",
-        chosen && "bg-secondary font-medium text-foreground",
-      )}
-    >
-      {children}
-    </Link>
-  );
+function pageUrl(tag: string | null) {
+  return tag === null ? "/frequent" : `/frequent?tag=${encodeURIComponent(tag)}`;
 }
 
 export default function Frequent({ loaderData }: Route.ComponentProps) {
   const { tag, topics, items } = loaderData;
   return (
     <section className="flex flex-col gap-4">
-      <h1 className="px-1 text-xl font-semibold">高频问题</h1>
-      {topics.length > 0 && (
-        <nav aria-label="按话题筛选" className="flex flex-wrap gap-1.5">
-          <TopicLink tag={null} chosen={tag === null}>
-            全部
-          </TopicLink>
-          {topics.map((t) => (
-            <TopicLink key={t.name} tag={t.name} chosen={t.name === tag}>
-              #{t.name}
-              <span className="ml-1 text-muted-foreground tabular-nums">{t.count}</span>
-            </TopicLink>
-          ))}
-        </nav>
-      )}
+      <div className="flex items-center justify-between gap-4 px-1">
+        <h1 className="text-xl font-semibold">高频问题</h1>
+        {topics.length > 0 && (
+          <FilterMenu
+            label="按标签筛选"
+            trigger={tag === null ? "全部标签" : `#${tag}`}
+            choices={[
+              { to: pageUrl(null), label: "全部标签", chosen: tag === null },
+              ...topics.map((t) => ({
+                to: pageUrl(t.name),
+                label: `#${t.name}`,
+                chosen: t.name === tag,
+                count: t.count,
+              })),
+            ]}
+          />
+        )}
+      </div>
       {items.length === 0 ? (
         <p className="py-16 text-center text-sm text-muted-foreground">暂无高频问题</p>
       ) : (

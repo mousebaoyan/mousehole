@@ -17,7 +17,7 @@ import {
   NotebookPen,
 } from "~/components/icons";
 import { useDrafts } from "~/components/composer";
-import { useBoards, useMe, useTags } from "~/forum";
+import { useBoards, useFrequentCount, useMe, useTags } from "~/forum";
 import { MAIN_SITE } from "../../server/platform/site.ts";
 
 const item = ({ isActive }: { isActive: boolean }) =>
@@ -52,6 +52,7 @@ export function ForumNav() {
   const me = useMe();
   const drafts = useDrafts();
   const boards = useBoards();
+  const frequent = useFrequentCount();
   const [allTopics, setAllTopics] = useState(false);
   // Schools and majors are many; they stay in the list's tag filter. Tags come most used first.
   const topics = useTags().filter((t) => t.kind === "topic");
@@ -64,6 +65,7 @@ export function ForumNav() {
         </NavLink>
         <NavLink to="/frequent" className={item}>
           <MessageCircleQuestionMark className="size-4" /> 高频问题
+          <Count n={frequent} />
         </NavLink>
         {me &&
           mine.map((m) => (

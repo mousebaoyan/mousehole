@@ -27,3 +27,8 @@ export function usePostableBoards() {
 export function useTags() {
   return useForum().tags;
 }
+
+// How many frequent questions there are.
+export function useFrequentCount() {
+  return useForum().frequent;
+}

@@ -181,6 +181,9 @@ test("在帖子里投票、回应、短评、收藏、关注和编辑，刷新�
       floors AS (
         INSERT INTO posts (thread_id, floor, author_id, body, html)
         SELECT id, floor, author_id, '第 ' || floor || ' 层', '<p>第 ' || floor || ' 层</p>'
+          || CASE floor WHEN 50 THEN '<p>见注<sup class="footnote-ref"><a href="#fn-e2e-1">[1]</a>'
+            || '</sup></p>' || repeat('<p>很长</p>', 60) || '<section class="footnotes"><ol>'
+            || '<li id="fn-e2e-1">脚注的内容</li></ol></section>' ELSE '' END
         FROM thread, generate_series(1, 50) floor)
     SELECT id FROM thread`);
   await db.end();
@@ -211,6 +214,10 @@ test("在帖子里投票、回应、短评、收藏、关注和编辑，刷新�
   await page.locator("#floor-20").scrollIntoViewIfNeeded();
   await page.locator("#floor-40").scrollIntoViewIfNeeded();
   await page.locator("#floor-50").scrollIntoViewIfNeeded();
+  // A footnote is gone to on the page as it is, with every floor still there.
+  await page.getByRole("link", { name: "[1]" }).click();
+  await expect(page.getByText("脚注的内容")).toBeInViewport();
+  await expect(page.locator('[id^="floor-"]')).toHaveCount(50);
   await page.getByRole("button", { name: "收藏", exact: true }).click();
   await expect(page.getByRole("button", { name: "已收藏" })).toBeVisible();
 
@@ -231,7 +238,7 @@ test("在帖子里投票、回应、短评、收藏、关注和编辑，刷新�
   await expect(floor.getByRole("button", { name: /^已回应/ })).toBeVisible();
 });
 
-test("图片上传时接着写的标题和正文都在；编辑还没打开就改编辑别的楼层，或者离开了的，不再打开", async ({
+test("图片上传时接着写的标题和正文都在；没保存的编辑先问才换掉；编辑还没打开就改编辑别的楼层，或者离开了的，不再打开", async ({
   page,
 }) => {
   const db = new Client({ connectionString: SERVER_ENV.DATABASE_URL });
@@ -275,6 +282,8 @@ test("图片上传时接着写的标题和正文都在；编辑还没打开就�
   await expect(body).toHaveValue("![左](/uploads/1.webp)\n![右](/uploads/2.webp)和正文");
   await expect(page.getByLabel("标题")).toHaveValue("传图时写的标题");
 
+  // Tall enough for the floors to stay clear of the editor docked over the page.
+  await page.setViewportSize({ width: 1280, height: 1200 });
   await page.goto(`/t/${rows[0]?.thread_id}`);
   const markdown = `**/api/v1/posts/${rows[0]?.id}?body=markdown`;
   let answered = Promise.withResolvers<void>();
@@ -305,7 +314,21 @@ test("图片上传时接着写的标题和正文都在；编辑还没打开就�
     await editor.fill("改好的 2");
   });
   await expect(editor).toHaveValue("改好的 2");
-  await editor.fill("错字 2");
+
+  // Nothing takes the place of an unsaved edit without asking.
+  const reply = page.locator("#floor-1").getByRole("button", { name: "回复", exact: true });
+  await reply.click();
+  await expect(page.getByText("有未保存的修改")).toBeVisible();
+  await page.getByRole("button", { name: "取消" }).click();
+  await expect(editor).toHaveValue("改好的 2");
+  await edit(2);
+  await expect(editor).toHaveValue("改好的 2");
+  await reply.click();
+  await page.getByRole("button", { name: "放弃" }).click();
+  await expect(page.getByLabel("回复内容")).toHaveValue("");
+  await page.getByRole("region", { name: "回复" }).getByRole("button", { name: "关闭" }).click();
+  await edit(2);
+  await expect(editor).toHaveValue("错字 2");
   await page.getByRole("region", { name: "编辑" }).getByRole("button", { name: "关闭" }).click();
   await expect(editor).toHaveCount(0);
 
