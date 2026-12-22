@@ -41,6 +41,7 @@ import {
 } from "./schemas.ts";
 import { getPost, getThread, listPosts, listReplies, revealAliases } from "./service.ts";
 import { threadSuggestions } from "./suggestions.ts";
+import { NOTIFY_LEVELS, STATUSES, VIAS } from "./types.ts";
 
 const ThreadDetailSchema = ThreadSchema.extend({
   url: z.string(),
@@ -48,7 +49,7 @@ const ThreadDetailSchema = ThreadSchema.extend({
     .array(z.number())
     .meta({ description: "被采纳、公开的回答在第几楼，从小到大" }),
   excerpt: z.string().meta({ description: "主楼正文的前 100 个字，分享卡片用" }),
-  status: z.string().meta({
+  status: z.enum(STATUSES).meta({
     description: "visible 公开；pending 待审核、hidden 已隐藏，这两种只有作者和版主打得开",
   }),
   author_anonymous: z.boolean().meta({ description: "楼主匿名" }),
@@ -69,7 +70,7 @@ const ThreadDetailSchema = ThreadSchema.extend({
     .optional()
     .meta({ description: "读过的楼层区间，含两端，例如 [[1, 20], [480, 495]]；只在登录时有" }),
   bookmarked: z.boolean().optional().meta({ description: "自己是否收藏了；只在登录时有" }),
-  notify_level: z.string().optional().meta({
+  notify_level: z.enum(NOTIFY_LEVELS).optional().meta({
     description:
       "自己的关注级别：watching 每个新楼层都通知，normal 回复我、@我时通知，muted 都不通知；只在登录时有",
   }),
@@ -94,7 +95,7 @@ const PostSchema = z
     author: WriterSchema,
     html: z.string().optional().meta({ description: "渲染好的正文；带 ?body=markdown 时没有" }),
     body: z.string().optional().meta({ description: "Markdown 原文；只在 ?body=markdown 时有" }),
-    via: z.string().meta({ description: "web、bot、qq 或 agent（成员的 Agent 发的）" }),
+    via: z.enum(VIAS).meta({ description: "web、bot、qq 或 agent（成员的 Agent 发的）" }),
     reply_to: z.object({ id: z.number(), floor: z.number(), author: WriterSchema }).nullable(),
     reply_count: z.number(),
     like_count: z.number(),
@@ -112,7 +113,7 @@ const PostSchema = z
     members_only: z.boolean().meta({
       description: "作者设置了不给访客看：访客拿到的这一层没有正文、表情和短评",
     }),
-    status: z.string().meta({
+    status: z.enum(STATUSES).meta({
       description: "visible 公开；pending 待审核、hidden 已隐藏，这两种只有作者和版主看得到",
     }),
     accepted: z.boolean().meta({ description: "问答帖里被采纳为答案" }),

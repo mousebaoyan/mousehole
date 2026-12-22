@@ -244,7 +244,7 @@ export async function syncMembers(
         for (const r of missing) {
           const left = {
             left_at: push.observedAt,
-            left_reason: "unknown",
+            left_reason: "unknown" as const,
             observed_at: push.observedAt,
           };
           writes.push({ ...r, ...left });

@@ -149,7 +149,7 @@ function MergeForm({
   const [kept, gone] = keptId === thread.id ? [thread, other] : [other, thread];
   const [title, setTitle] = useState(kept.title);
   const [board, setBoard] = useState(kept.board.slug);
-  const [kind, setKind] = useState(kept.kind);
+  const [kind, setKind] = useState<string>(kept.kind);
   const [tags, setTags] = useState([...new Set([...thread.tags, ...other.tags])]);
   const accepted = thread.accepted_floors.length + other.accepted_floors.length > 0;
 

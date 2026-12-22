@@ -41,11 +41,15 @@ const reported = {
   409: errorResponse("已经举报过了"),
 };
 
+const REPORT_STATUSES = ["open", "resolved", "dismissed"] as const;
+
 const ReportSchema = z
   .object({
     id: z.number(),
     reason: z.string(),
-    status: z.string().meta({ description: "open 待处理，resolved 已处理，dismissed 已驳回" }),
+    status: z
+      .enum(REPORT_STATUSES)
+      .meta({ description: "open 待处理，resolved 已处理，dismissed 已驳回" }),
     held: z.boolean().meta({
       description: "L4 举报等级比自己低的人，这一层先隐藏了；驳回时恢复",
     }),
@@ -201,7 +205,7 @@ export const moderationRoutes = createRouter()
       summary: "举报，最新的在前，每页 30 条；cursor 是上一页最后一条的 ID",
       request: {
         query: z.object({
-          status: z.enum(["open", "resolved", "dismissed"]).default("open"),
+          status: z.enum(REPORT_STATUSES).default("open"),
           cursor: IntParam.optional(),
         }),
       },

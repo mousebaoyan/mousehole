@@ -4,10 +4,7 @@ import { apiContext } from "../api.server.ts";
 import { LogoMark } from "~/components/logo";
 import { Button, buttonVariants } from "~/components/ui/button";
 import type { Route } from "./+types/unsubscribe.ts";
-import {
-  NOTIFICATION_LABELS,
-  NOTIFICATION_TYPES,
-} from "../../server/modules/notifications/types.ts";
+import { NOTIFICATION_TYPES, NOTIFICATIONS } from "../../server/modules/notifications/types.ts";
 
 export function meta() {
   return [{ title: pageTitle("关闭邮件提醒") }];
@@ -23,7 +20,7 @@ function kindOf(request: Request) {
 
 export function loader({ request }: Route.LoaderArgs) {
   const kind = kindOf(request);
-  return { what: kind === "weekly" ? "每周来信" : `「${NOTIFICATION_LABELS[kind]}」的邮件提醒` };
+  return { what: kind === "weekly" ? "每周来信" : `「${NOTIFICATIONS[kind].label}」的邮件提醒` };
 }
 
 // Opening the link only shows this page: QQ Mail opens links to check them. Mail apps with their

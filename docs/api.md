@@ -159,12 +159,11 @@ token 由站长在后台创建，只显示一次。每个 token 绑定一个 bot
 
 ### 2.5 内容格式
 
-发帖和回复时，`content` 三选一；编辑只接受 `markdown`：
+发帖和回复时，`content` 二选一；编辑只接受 `markdown`：
 
 ```jsonc
 { "markdown": "正文……" }
 { "onebot": [ { "type": "text", "data": { "text": "……" } } ] }
-{ "chat_log": [ { "qq": 123456789, "name": "鼠鼠", "time": 1760000000, "message": [ … ] } ] } // 二期
 ```
 
 `markdown` 最长 30000 个字符，写法见[总体设计 §8.2](design.md#82-正文)。
@@ -183,8 +182,6 @@ token 由站长在后台创建，只显示一次。每个 token 绑定一个 bot
 | 其他 | "[消息]" |
 
 转换后没有内容（例如只有一个 `@全体成员`）返回 `400 invalid_request`。带 `source` 的内容标为群聊收录（`via: "qq"`）。
-
-`chat_log` 用来发"聊天记录帖"（`kind: "chatlog"`，二期），每条消息的 `message` 同样是 OneBot 消息段。插件把合并转发的节点展开后传进来即可。
 
 `source` 表示内容整理自同一个聊天里的哪几条 QQ 消息（1–50 条，不能重复，按在群里发出的先后排），一条消息只能属于一层：
 

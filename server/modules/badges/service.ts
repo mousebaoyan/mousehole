@@ -12,8 +12,9 @@ import { notifyBadges } from "../notifications/service.ts";
 import { dropRevokedBadge } from "../users/settings.ts";
 import { shownToGuests, userBriefs } from "../users/service.ts";
 import type { EVENT_FRAMES } from "../users/customization.ts";
-import { GROUPINGS, haveOf, RULES, type Tier } from "./rules.ts";
+import { GROUPINGS, haveOf, RULES } from "./rules.ts";
 import { isPublic } from "../threads/visibility.ts";
+import type { Tier } from "../../platform/site.ts";
 
 type EventFrame = (typeof EVENT_FRAMES)[number];
 
@@ -61,7 +62,7 @@ export async function syncBadges() {
 }
 
 type Granted = { user_id: number; post_id: number | null };
-type Badge = { id: number; name: string; description: string; tier: string };
+type Badge = { id: number; name: string; description: string; tier: Tier };
 
 // Tells of new badges: a notification, and an event the plugin congratulates gold ones from.
 async function announce(trx: Transaction<DB>, badge: Badge, granted: Granted[]) {

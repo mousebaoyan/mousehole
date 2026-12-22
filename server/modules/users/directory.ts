@@ -2,6 +2,7 @@ import { type NotNull, sql } from "kysely";
 import { db } from "../../platform/db.ts";
 import { avatarUrl } from "./avatars.ts";
 import { userBriefs } from "./service.ts";
+import type { MemberStatus, Role } from "../../platform/site.ts";
 
 const MEMBERS_PAGE = 50;
 
@@ -22,9 +23,9 @@ export const MEMBER_SORTS = [
 // by any of MEMBER_SORTS with those never seen or activated last, and a page of them at a time.
 export async function listMembers(filter: {
   q?: string;
-  status?: "member" | "frozen";
+  status?: MemberStatus;
   activated?: boolean;
-  role?: string;
+  role?: Role;
   level?: number;
   restricted?: boolean;
   email?: boolean;

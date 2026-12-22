@@ -1,8 +1,8 @@
-import { sql, type NotNull, type Transaction } from "kysely";
-import type { DB } from "../../../db/types.ts";
-import { queueMail } from "../../platform/mail.ts";
+import { sql, type Insertable, type NotNull, type Transaction } from "kysely";
+import type { DB, Notifications } from "../../../db/types.ts";
+import { queueMail, type QueuedMail } from "../../platform/mail.ts";
 import { getSettings, type EmailPolicy, type Settings } from "../../platform/settings.ts";
-import { STAFF } from "../../platform/site.ts";
+import { STAFF, type Tier } from "../../platform/site.ts";
 import { tellUnread } from "./live.ts";
 import {
   badgeReminders,
@@ -10,35 +10,19 @@ import {
   levelReminder,
   lotteryReminders,
   sponsorReminder,
+  type LotteryResult,
   type Notice,
+  type Person,
   type Sponsored,
   type Standing,
-  type Told,
 } from "./reminders.ts";
-import { NOTIFICATION_TYPES, SITE_ONLY, type NotificationType } from "./types.ts";
+import { NOTIFICATION_TYPES, NOTIFICATIONS, type NotificationType } from "./types.ts";
 
 export { NOTIFICATION_TYPES };
 
-// While unread, these become one per floor (likes, boosts) or per thread (new floors), counting
-// up, with the latest person in front: "A 等 3 人".
-const MERGED = new Set<NotificationType>(["like", "boost", "thread_reply", "watching"]);
-const PER_THREAD = new Set<NotificationType>(["thread_reply", "watching"]);
-
-// Unless turned off, every type shows on the site; emails only come for these, unless the owner
-// says otherwise.
-const EMAIL_BY_DEFAULT = new Set<NotificationType>([
-  "reply",
-  "mention",
-  "solved",
-  "moderation",
-  "level",
-  "lottery",
-  "sponsor",
-]);
-
 function policyOf(settings: Settings, type: NotificationType): EmailPolicy {
-  if (SITE_ONLY.has(type)) return "never";
-  return settings.notify.email[type] ?? (EMAIL_BY_DEFAULT.has(type) ? "on" : "off");
+  const { email } = NOTIFICATIONS[type];
+  return email === "never" ? "never" : (settings.notify.email[type] ?? email);
 }
 
 // Whether each type may go by email, and whether it does for people who never set it.
@@ -83,48 +67,42 @@ export async function notifyPrefs(saved: Record<string, { site?: boolean; email?
   );
 }
 
-// Written in the transaction that caused it. Nobody hears of their own doing, nor anyone who left
-// the groups, muted the thread or can't read its board, nor the owner, who has no QQ and is in no
-// group. Each type shows on the site and goes by email, as each person set it.
-async function notify(trx: Transaction<DB>, userIds: number[], notice: Notice | SiteNotice) {
-  const ids = [...new Set(userIds)].filter((id) => id !== notice.actorId);
-  if (ids.length === 0) return;
-  const { read_level } = await trx
-    .selectFrom("threads")
-    .innerJoin("boards", "boards.id", "threads.board_id")
-    .select("boards.read_level")
-    .where("threads.id", "=", notice.threadId)
-    .executeTakeFirstOrThrow();
-  const recipients = await trx
+type Told = Omit<Insertable<Notifications>, "type" | "group_key">;
+
+// Everyone told of anything is told here, in the transaction that caused it: on the site and by
+// email, as each person set the type. Not those who left the groups, nor the owner, who has no QQ
+// and is in no group. `mails` writes the emails to the people it is given, by their IDs; types told
+// on the site only have none.
+async function tell(
+  trx: Transaction<DB>,
+  type: NotificationType,
+  told: Told[],
+  mails?: (to: Map<number, Person>) => Promise<QueuedMail[]>,
+) {
+  if (told.length === 0) return;
+  const people = await trx
     .selectFrom("users")
-    .leftJoin("thread_users", (join) =>
-      join
-        .onRef("thread_users.user_id", "=", "users.id")
-        .on("thread_users.thread_id", "=", notice.threadId),
+    .select(["id", "qq", ...(await switches(type))])
+    .where(
+      "id",
+      "in",
+      told.map((t) => t.user_id),
     )
-    .select(["users.id", "users.qq", ...(await switches(notice.type))])
-    .where("users.id", "in", ids)
-    .where("users.member_status", "=", "member")
-    .where(sql<boolean>`thread_users.notify_level IS DISTINCT FROM 'muted'`)
-    .where((eb) => eb.or([eb("users.level", ">=", read_level), eb("users.role", "in", STAFF)]))
-    .where("users.qq", "is not", null)
+    .where("member_status", "=", "member")
+    .where("qq", "is not", null)
     .$narrowType<{ qq: NotNull }>()
     .execute();
-  const onSite = recipients.filter((r) => r.site);
+  const site = new Set(people.filter((p) => p.site).map((p) => p.id));
+  const onSite = told.filter((t) => site.has(t.user_id));
   if (onSite.length > 0) {
-    const key = PER_THREAD.has(notice.type) ? notice.threadId : notice.postId;
+    const { merged } = NOTIFICATIONS[type];
     await trx
       .insertInto("notifications")
       .values(
-        onSite.map((r) => ({
-          user_id: r.id,
-          type: notice.type,
-          actor_id: notice.actorId,
-          actor_alias: notice.actorAlias,
-          thread_id: notice.threadId,
-          post_id: notice.postId,
-          group_key: MERGED.has(notice.type) ? `${notice.type}:${key}` : null,
-          data: notice.data ?? {},
+        onSite.map((t) => ({
+          ...t,
+          type,
+          group_key: merged ? `${type}:${merged === "thread" ? t.thread_id : t.post_id}` : null,
         })),
       )
       .onConflict((oc) =>
@@ -143,17 +121,57 @@ async function notify(trx: Transaction<DB>, userIds: number[], notice: Notice | 
       .execute();
     await tellUnread(
       trx,
-      onSite.map((r) => r.id),
+      onSite.map((t) => t.user_id),
     );
   }
-  const byEmail = recipients.filter((r) => r.email);
-  if (byEmail.length > 0 && notice.type !== "suggestion") {
-    await queueMail(trx, await floorReminders(trx, byEmail, notice));
-  }
+  const byEmail = new Map(people.filter((p) => p.email).map((p) => [p.id, p]));
+  if (mails && byEmail.size > 0) await queueMail(trx, await mails(byEmail));
 }
 
-// About a thread rather than a floor, and on the site only.
-type SiteNotice = Omit<Notice, "type" | "postId"> & { type: "suggestion"; postId: null };
+// Something in a thread, told to those of `userIds` who can read its board and haven't muted it;
+// nobody hears of their own doing.
+async function listeners(
+  trx: Transaction<DB>,
+  userIds: number[],
+  about: { actorId: number; threadId: number },
+) {
+  const ids = [...new Set(userIds)].filter((id) => id !== about.actorId);
+  if (ids.length === 0) return [];
+  const rows = await trx
+    .selectFrom("users")
+    .innerJoin("threads", (join) => join.on("threads.id", "=", about.threadId))
+    .innerJoin("boards", "boards.id", "threads.board_id")
+    .leftJoin("thread_users", (join) =>
+      join
+        .onRef("thread_users.user_id", "=", "users.id")
+        .onRef("thread_users.thread_id", "=", "threads.id"),
+    )
+    .select("users.id")
+    .where("users.id", "in", ids)
+    .where(sql<boolean>`thread_users.notify_level IS DISTINCT FROM 'muted'`)
+    .where((eb) =>
+      eb.or([eb("users.level", ">=", eb.ref("boards.read_level")), eb("users.role", "in", STAFF)]),
+    )
+    .execute();
+  return rows.map((r) => r.id);
+}
+
+async function tellOfFloor(trx: Transaction<DB>, userIds: number[], notice: Notice) {
+  const to = await listeners(trx, userIds, notice);
+  await tell(
+    trx,
+    notice.type,
+    to.map((user_id) => ({
+      user_id,
+      actor_id: notice.actorId,
+      actor_alias: notice.actorAlias,
+      thread_id: notice.threadId,
+      post_id: notice.postId,
+      data: notice.data,
+    })),
+    (people) => floorReminders(trx, [...people.values()], notice),
+  );
+}
 
 // A change suggested for someone's thread (new), what became of a suggestion (accepted or
 // rejected), or a moderator accepting one for someone's thread (applied); design §6.6.
@@ -164,14 +182,12 @@ export async function notifySuggestion(
   threadId: number,
   kind: "new" | "accepted" | "rejected" | "applied",
 ) {
-  await notify(trx, [userId], {
-    type: "suggestion",
-    actorId,
-    actorAlias: null,
-    threadId,
-    postId: null,
-    data: { kind },
-  });
+  const to = await listeners(trx, [userId], { actorId, threadId });
+  await tell(
+    trx,
+    "suggestion",
+    to.map((user_id) => ({ user_id, actor_id: actorId, thread_id: threadId, data: { kind } })),
+  );
 }
 
 // Going up a level, automatically or from an admin (design §6.6); going down is not told, nor
@@ -182,23 +198,9 @@ export async function notifyLevel(
   level: number,
   standing: Standing,
 ) {
-  const type = "level";
-  const person = await trx
-    .selectFrom("users")
-    .select(["id", "qq", ...(await switches(type))])
-    .where("id", "=", userId)
-    .where("qq", "is not", null)
-    .$narrowType<{ qq: NotNull }>()
-    .executeTakeFirst();
-  if (!person) return;
-  if (person.site) {
-    await trx
-      .insertInto("notifications")
-      .values({ user_id: userId, type, data: { level: String(level) } })
-      .execute();
-    await tellUnread(trx, [userId]);
-  }
-  if (person.email) await queueMail(trx, [await levelReminder(person, level, standing)]);
+  await tell(trx, "level", [{ user_id: userId, data: { level: String(level) } }], (to) =>
+    Promise.all([...to.values()].map((person) => levelReminder(person, level, standing))),
+  );
 }
 
 // A lottery drawn or called off (design §8.13): each entrant hears how it went for them, its author
@@ -206,66 +208,27 @@ export async function notifyLevel(
 export async function notifyLottery(
   trx: Transaction<DB>,
   thread: { id: number; title: string },
-  told: Told[],
+  results: LotteryResult[],
 ) {
-  if (told.length === 0) return;
-  const type = "lottery";
-  const people = await trx
-    .selectFrom("users")
-    .select(["id", "qq", ...(await switches(type))])
-    .where(
-      "id",
-      "in",
-      told.map((t) => t.userId),
-    )
-    .where("member_status", "=", "member")
-    .where("qq", "is not", null)
-    .$narrowType<{ qq: NotNull }>()
-    .execute();
-  const person = new Map(people.map((p) => [p.id, p]));
-  const onSite = told.filter((t) => person.get(t.userId)?.site);
-  if (onSite.length > 0) {
-    await trx
-      .insertInto("notifications")
-      .values(
-        onSite.map((t) => ({
-          user_id: t.userId,
-          type,
-          thread_id: thread.id,
-          data: { result: t.result, ...(t.result === "won" && { prize: t.prize }) },
-        })),
-      )
-      .execute();
-    await tellUnread(
-      trx,
-      onSite.map((t) => t.userId),
-    );
-  }
-  const emailed = new Map(people.filter((p) => p.email).map((p) => [p.id, p]));
-  await queueMail(trx, await lotteryReminders(trx, thread, told, emailed));
+  await tell(
+    trx,
+    "lottery",
+    results.map((r) => ({
+      user_id: r.userId,
+      thread_id: thread.id,
+      data: { result: r.result, ...(r.result === "won" && { prize: r.prize }) },
+    })),
+    (to) => lotteryReminders(trx, thread, results, to),
+  );
 }
 
 // Badges earned (design §8.8), several people at once when a check finds them. One earned for a
 // floor points there.
 export async function notifyBadges(
   trx: Transaction<DB>,
-  badge: { id: number; name: string; description: string; tier: string },
+  badge: { id: number; name: string; description: string; tier: Tier },
   granted: { user_id: number; post_id: number | null }[],
 ) {
-  const type = "badge";
-  const people = await trx
-    .selectFrom("users")
-    .select(["id", "qq", ...(await switches(type))])
-    .where(
-      "id",
-      "in",
-      granted.map((g) => g.user_id),
-    )
-    .where("member_status", "=", "member")
-    .where("qq", "is not", null)
-    .$narrowType<{ qq: NotNull }>()
-    .execute();
-  const person = new Map(people.map((p) => [p.id, p]));
   const postIds = granted.flatMap((g) => (g.post_id === null ? [] : [g.post_id]));
   const threadOf = new Map(
     postIds.length === 0
@@ -278,30 +241,25 @@ export async function notifyBadges(
             .execute()
         ).map((p) => [p.id, p.thread_id]),
   );
-  const onSite = granted.filter((g) => person.get(g.user_id)?.site);
-  if (onSite.length > 0) {
-    await trx
-      .insertInto("notifications")
-      .values(
-        onSite.map((g) => ({
-          user_id: g.user_id,
-          type,
-          thread_id: g.post_id === null ? null : threadOf.get(g.post_id),
-          post_id: g.post_id,
-          data: { badge_id: String(badge.id), name: badge.name },
-        })),
-      )
-      .execute();
-    await tellUnread(
-      trx,
-      onSite.map((g) => g.user_id),
-    );
-  }
-  const emailed = granted.flatMap((g) => {
-    const p = person.get(g.user_id);
-    return p?.email ? [{ person: p, post_id: g.post_id }] : [];
-  });
-  if (emailed.length > 0) await queueMail(trx, await badgeReminders(trx, badge, emailed));
+  await tell(
+    trx,
+    "badge",
+    granted.map((g) => ({
+      user_id: g.user_id,
+      thread_id: g.post_id === null ? null : threadOf.get(g.post_id),
+      post_id: g.post_id,
+      data: { badge_id: String(badge.id), name: badge.name },
+    })),
+    (to) =>
+      badgeReminders(
+        trx,
+        badge,
+        granted.flatMap((g) => {
+          const person = to.get(g.user_id);
+          return person ? [{ person, post_id: g.post_id }] : [];
+        }),
+      ),
+  );
 }
 
 // A sponsorship registered, told to the payee, or confirmed or turned down, told to whoever paid
@@ -313,23 +271,13 @@ export async function notifySponsorship(
   sponsored: Sponsored,
 ) {
   if (userId === doneBy) return;
-  const type = "sponsor";
   const { action, sponsorship } = sponsored;
-  const person = await trx
-    .selectFrom("users")
-    .select(["id", "qq", ...(await switches(type))])
-    .where("id", "=", userId)
-    .where("member_status", "=", "member")
-    .where("qq", "is not", null)
-    .$narrowType<{ qq: NotNull }>()
-    .executeTakeFirst();
-  if (!person) return;
-  if (person.site) {
-    await trx
-      .insertInto("notifications")
-      .values({
+  await tell(
+    trx,
+    "sponsor",
+    [
+      {
         user_id: userId,
-        type,
         // The payee sees who paid; whoever paid hears it from nobody in particular.
         actor_id: action === "pending" ? sponsorship.user_id : null,
         data: {
@@ -338,11 +286,10 @@ export async function notifySponsorship(
           ...(action === "rejected" &&
             sponsorship.reason !== null && { reason: sponsorship.reason }),
         },
-      })
-      .execute();
-    await tellUnread(trx, [userId]);
-  }
-  if (person.email) await queueMail(trx, [await sponsorReminder(trx, person, sponsored)]);
+      },
+    ],
+    (to) => Promise.all([...to.values()].map((person) => sponsorReminder(trx, person, sponsored))),
+  );
 }
 
 // A new floor: the author of the floor it replies to, then those @-ed in it, then the thread's
@@ -368,21 +315,21 @@ export async function notifyPost(
     postId: post.id,
   };
   const told = new Set<number>();
-  async function tell(ids: number[], type: Notice["type"]) {
+  async function tellFirst(ids: number[], type: Notice["type"]) {
     const fresh = ids.filter((id) => !told.has(id));
-    await notify(trx, fresh, { ...notice, type });
+    await tellOfFloor(trx, fresh, { ...notice, type });
     for (const id of fresh) told.add(id);
   }
-  if (repliedTo !== null) await tell([repliedTo], "reply");
-  await tell(post.mentions, "mention");
-  if (repliedTo === null) await tell([threadAuthorId], "thread_reply");
+  if (repliedTo !== null) await tellFirst([repliedTo], "reply");
+  await tellFirst(post.mentions, "mention");
+  if (repliedTo === null) await tellFirst([threadAuthorId], "thread_reply");
   const watchers = await trx
     .selectFrom("thread_users")
     .select("user_id")
     .where("thread_id", "=", post.threadId)
     .where("notify_level", "=", "watching")
     .execute();
-  await tell(
+  await tellFirst(
     watchers.map((w) => w.user_id),
     "watching",
   );
@@ -406,7 +353,7 @@ export async function notifyThread(
     threadId: thread.id,
     postId: thread.postId,
   };
-  await notify(trx, thread.mentions, { ...notice, type: "mention" });
+  await tellOfFloor(trx, thread.mentions, { ...notice, type: "mention" });
   if (thread.authorAlias !== null) return;
   const followers = await trx
     .selectFrom("user_follows")
@@ -414,7 +361,7 @@ export async function notifyThread(
     .where("followee_id", "=", thread.authorId)
     .execute();
   const mentioned = new Set(thread.mentions);
-  await notify(
+  await tellOfFloor(
     trx,
     followers.map((f) => f.follower_id).filter((id) => !mentioned.has(id)),
     { ...notice, type: "following" },
@@ -432,7 +379,7 @@ export async function notifyOnPost(
   actorAlias: number | null,
   data: Record<string, string>,
 ) {
-  await notify(trx, [post.author_id], {
+  await tellOfFloor(trx, [post.author_id], {
     type,
     actorId,
     actorAlias,

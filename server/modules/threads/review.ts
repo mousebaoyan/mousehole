@@ -23,14 +23,13 @@ import {
 } from "./service.ts";
 import { isPublic } from "./visibility.ts";
 import { dayStart, TODAY } from "../../platform/beijing.ts";
+import type { Status } from "./types.ts";
 
 // Review: see design §8.4. In a board reviewed before publishing, what anyone but a
 // moderator posts waits as pending. Content becoming visible is counted, indexed and told of;
 // hidden again, it is taken back out of all of these.
 
-type Status = "visible" | "pending" | "hidden";
-
-export function statusFor(reviewMode: string, viewer: Viewer): Status {
+export function statusFor(reviewMode: "after" | "before", viewer: Viewer): Status {
   return reviewMode === "before" && !STAFF.includes(viewer.role) ? "pending" : "visible";
 }
 
@@ -239,7 +238,7 @@ export async function setThreadStatus(
       .updateTable("threads")
       .set({ status })
       .where("id", "=", threadId)
-      .returning(sql<string>`old.status`.as("from"))
+      .returning(sql<Status>`old.status`.as("from"))
       .executeTakeFirstOrThrow();
     if (from === status) return;
     const action = statusAction(from, status);
@@ -288,7 +287,7 @@ export async function setPostStatus(
       .set({ status })
       .where("id", "=", postId)
       .where("deleted_at", "is", null)
-      .returning(sql<string>`old.status`.as("from"))
+      .returning(sql<Status>`old.status`.as("from"))
       .executeTakeFirst();
     if (!changed) throw postNotFound();
     if (changed.from === status) return;

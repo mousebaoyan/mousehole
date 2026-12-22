@@ -10,7 +10,7 @@ import { notifyLottery } from "../notifications/service.ts";
 import { userBriefs } from "../users/service.ts";
 import { lotteryDrawn } from "./events.ts";
 import { isPublic } from "./visibility.ts";
-import type { LotterySpec, Prize } from "./specs.ts";
+import type { LotterySpec, Prize, Status } from "./types.ts";
 
 // The lottery under a lottery thread's opening post; see design §8.13. Written with the thread and
 // fixed from then on; the forum draws it at its time, in an order anyone can check.
@@ -158,7 +158,7 @@ export async function getLottery(threadId: number, viewerId: number | null) {
 export type Lottery = Awaited<ReturnType<typeof getLottery>>;
 
 // The thread as the reader opened it, already checked for whether they may see it.
-type Opened = { id: number; author_id: number; status: string; locked: boolean };
+type Opened = { id: number; author_id: number; status: Status; locked: boolean };
 
 function lotteryNotFound() {
   return new AppError(404, "lottery_not_found", "这个帖子没有抽奖");

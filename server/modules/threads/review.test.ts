@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { as, createUser, login, countsKept } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
+import type { EventType } from "../events/service.ts";
 
 afterAll(countsKept);
 
@@ -87,7 +88,7 @@ async function counts(slug: string, thread: number) {
 }
 
 // Events of a type whose data contains `match`.
-function events(type: string, match: object) {
+function events(type: EventType, match: object) {
   return db
     .selectFrom("events")
     .select("data")

@@ -146,19 +146,19 @@ export async function testMailboxes(to: string) {
 
 export const MAIL_CHANNEL = "mousehole_mail";
 
-// `kind` is the notification type, or "weekly" for the weekly letters. The NOTIFY reaches
+// `kind` is the notification type, or "weekly" for the weekly letters.
+export type QueuedMail = {
+  kind: string;
+  address: string;
+  subject: string;
+  body: string;
+  html: string;
+  unsubscribe?: string;
+};
+
+// The NOTIFY reaches
 // sendQueued only once the transaction commits.
-export async function queueMail(
-  trx: Transaction<DB>,
-  mails: {
-    kind: string;
-    address: string;
-    subject: string;
-    body: string;
-    html: string;
-    unsubscribe?: string;
-  }[],
-) {
+export async function queueMail(trx: Transaction<DB>, mails: QueuedMail[]) {
   if (mails.length === 0) return;
   // Postgres returns the rows of an insert in the order given.
   const logged = await trx

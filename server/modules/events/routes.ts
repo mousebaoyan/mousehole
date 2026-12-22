@@ -100,7 +100,7 @@ export const eventsRoutes = createRouter()
             items: z.array(
               z.object({
                 id: z.number(),
-                type: z.string(),
+                type: z.enum(EVENT_TYPES),
                 data: z.record(z.string(), z.unknown()),
                 created_at: z.number(),
               }),

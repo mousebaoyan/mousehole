@@ -22,7 +22,7 @@
     "format": "prettier --write .",
     "check": "pnpm typecheck && pnpm lint && prettier --check . && pnpm db:migrate && pnpm db:codegen --verify && pnpm test",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.ts",
-    "db:codegen": "kysely-codegen",
+    "db:codegen": "node --env-file-if-exists=.env scripts/codegen.ts",
     "test": "vitest run",
     "bootstrap": "node --env-file-if-exists=.env scripts/bootstrap.ts",
     "mock-bot": "node --env-file-if-exists=.env scripts/mock-bot.ts",

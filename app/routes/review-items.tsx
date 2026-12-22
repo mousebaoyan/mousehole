@@ -1,6 +1,7 @@
 import { Check, Eye, EyeOff } from "~/components/icons";
 import { menuItem } from "~/components/disclosure";
 import { promptDialog } from "~/components/ui/dialog";
+import type { Status } from "../../server/modules/threads/types.ts";
 
 export type Review = { status: "visible" | "hidden"; reason: string };
 
@@ -11,7 +12,7 @@ export function ReviewItems({
   close,
   onReview,
 }: {
-  status: string;
+  status: Status;
   close: () => void;
   onReview: (review: Review) => void;
 }) {

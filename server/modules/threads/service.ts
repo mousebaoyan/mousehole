@@ -11,6 +11,7 @@ import { replyAnonymity } from "./anonymity.ts";
 import { getLottery } from "./lotteries.ts";
 import { getPoll } from "./polls.ts";
 import { isPublic } from "./visibility.ts";
+import type { Status } from "./types.ts";
 
 export const FLOOR_BATCH = 20;
 // Characters of a reply shown where it is listed away from its thread.
@@ -401,7 +402,7 @@ export async function revealAliases(actor: Actor, threadId: number) {
 // level, for reading them and for posting (design §8.1).
 export function assertMayPost(
   viewer: Viewer,
-  board: { post_role: string; read_level: number; post_level: number },
+  board: { post_role: "user" | "moderator"; read_level: number; post_level: number },
 ) {
   if (STAFF.includes(viewer.role)) return;
   if (board.post_role === "moderator") throw forbidden("这个版块只有版主能发帖");
@@ -430,6 +431,6 @@ export function assertMayChange(staff: boolean, viewer: Viewer, authorId: number
 }
 
 // Replying, accepting an answer and reviewing a reply wait until the thread itself is public.
-export function assertPublic(thread: { status: string }) {
+export function assertPublic(thread: { status: Status }) {
   if (thread.status !== "visible") throw forbidden("帖子待审核或已隐藏，暂不能进行此操作");
 }

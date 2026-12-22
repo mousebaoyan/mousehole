@@ -22,6 +22,7 @@ import {
 } from "./customization.ts";
 import { findUserId, userNotFound } from "./service.ts";
 import { isPublic } from "../threads/visibility.ts";
+import type { Tier } from "../../platform/site.ts";
 
 // One's own settings: see design §6.1 and §9.
 
@@ -70,14 +71,14 @@ export async function getSettings(userId: number) {
       "showcase",
       "weekly_email",
       sql<
-        { id: number; name: string; tier: string }[]
+        { id: number; name: string; tier: Tier }[]
       >`(SELECT coalesce(json_agg(b ORDER BY b.tier DESC, b.name), '[]')
         FROM (SELECT DISTINCT badges.id, badges.name, badges.tier FROM user_badges
           JOIN badges ON badges.id = user_badges.badge_id
           WHERE user_badges.user_id = users.id AND badges.tier IN ('gold', 'silver')) b)`.as(
         "title_badges",
       ),
-      sql<{ id: number; name: string; tier: string }[]>`(SELECT coalesce(json_agg(b
+      sql<{ id: number; name: string; tier: Tier }[]>`(SELECT coalesce(json_agg(b
           ORDER BY array_position('{gold,silver,bronze}'::text[], b.tier), b.name), '[]')
         FROM (SELECT DISTINCT badges.id, badges.name, badges.tier FROM user_badges
           JOIN badges ON badges.id = user_badges.badge_id

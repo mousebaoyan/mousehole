@@ -15,7 +15,7 @@ import {
   unix,
 } from "../../platform/http.ts";
 import { getSettings as getSiteSettings } from "../../platform/settings.ts";
-import { SITE_NAME, STAFF } from "../../platform/site.ts";
+import { SITE_NAME, STAFF, MEMBER_STATUSES, ROLES } from "../../platform/site.ts";
 import { countUserBadges } from "../badges/service.ts";
 import { coinBalance } from "../coins/service.ts";
 import { notifyPrefs } from "../notifications/service.ts";
@@ -30,23 +30,26 @@ import {
   UPLOAD_LEVEL,
 } from "./customization.ts";
 import { findUsers, listMembers, MEMBER_SORTS, searchUsers } from "./directory.ts";
-import { UserBriefSchema, UserRefSchema } from "./schemas.ts";
+import { UserBriefSchema, UserRefSchema, BadgeBriefSchema } from "./schemas.ts";
 import { findUserId, getProfile, getUser } from "./service.ts";
 import { getSettings, getShowcase, setQqBio } from "./settings.ts";
+
+const RestrictionSchema = z
+  .object({ type: z.enum(["mute", "ban"]), until: z.number().nullable() })
+  .nullable();
 
 const MeSchema = z
   .object({
     id: z.number(),
     display_name: z.string(),
     avatar_url: z.string().nullable(),
-    role: z.string(),
+    role: z.enum(ROLES),
     level: z.number(),
     qq: z.number().nullable().meta({ description: "站长账号没有 QQ 号，为 null" }),
-    member_status: z.string(),
-    restriction: z
-      .object({ type: z.enum(["mute", "ban"]), until: z.number().nullable() })
-      .nullable()
-      .meta({ description: "禁言（mute）或封禁（ban）和到期时间，没有为 null" }),
+    member_status: z.enum(MEMBER_STATUSES),
+    restriction: RestrictionSchema.meta({
+      description: "禁言（mute）或封禁（ban）和到期时间，没有为 null",
+    }),
     activated: z.boolean(),
     coins: z.number().meta({ description: "鼠币余额" }),
     counts: z
@@ -85,17 +88,15 @@ const UserSchema = UserBriefSchema.extend({
     description:
       "qq 只给成员和 bot，站点设置为公开时也给访客，站长账号为 null；member_status、activated 只给成员和 bot",
   }),
-  restriction: z
-    .object({ type: z.string(), until: z.number().nullable() })
-    .nullable()
-    .optional()
-    .meta({ description: "禁言（mute）或封禁（ban）和到期时间；只给本人和版主" }),
+  restriction: RestrictionSchema.optional().meta({
+    description: "禁言（mute）或封禁（ban）和到期时间；只给本人和版主",
+  }),
   followed: z.boolean().optional().meta({ description: "自己是否关注了 TA；只在登录时有" }),
   endorsed: z.boolean().optional().meta({ description: "自己是否认可了 TA；只在登录时有" }),
-  member_status: z.string().optional(),
+  member_status: z.enum(MEMBER_STATUSES).optional(),
   activated: z.boolean().optional(),
   relations_public: z.boolean().optional().meta({ description: "TA 是否公开赞和关系；只给成员" }),
-  badges: z.array(z.object({ id: z.number(), name: z.string(), tier: z.string() })).meta({
+  badges: z.array(BadgeBriefSchema).meta({
     description: "TA 选的展示徽章，按选的顺序；没选过的最多 3 枚，金的在前，同档的最近得到的在前",
   }),
   stats: z.object({
@@ -149,15 +150,13 @@ export const SettingsSchema = z
       .nullable()
       .meta({ description: "当头衔的徽章；null 是 QQ 的专属头衔" }),
     title_badges: z
-      .array(z.object({ id: z.number(), name: z.string(), tier: z.string() }))
+      .array(BadgeBriefSchema)
       .meta({ description: "能当头衔的徽章：自己得到的金徽章和银徽章" }),
     shown_badge_ids: z
       .array(z.number())
       .nullable()
       .meta({ description: "资料卡上展示的徽章，按顺序；null 是没选过，按默认规则" }),
-    badges: z
-      .array(z.object({ id: z.number(), name: z.string(), tier: z.string() }))
-      .meta({ description: "自己得到的全部徽章，选展示徽章用" }),
+    badges: z.array(BadgeBriefSchema).meta({ description: "自己得到的全部徽章，选展示徽章用" }),
     theme: z.string().nullable().meta({ description: "主题色；null 是默认的海青" }),
     background: z
       .string()
@@ -476,12 +475,12 @@ export const usersRoutes = createRouter()
       request: {
         query: z.object({
           q: z.string().trim().min(1).max(30).optional(),
-          status: z.enum(["member", "frozen"]).optional(),
+          status: z.enum(MEMBER_STATUSES).optional(),
           activated: z
             .enum(["true", "false"])
             .optional()
             .transform((v) => (v === undefined ? undefined : v === "true")),
-          role: z.enum(["user", "moderator", "admin", "owner", "bot"]).optional(),
+          role: z.enum(ROLES).optional(),
           level: z.coerce.number().int().min(0).max(5).optional(),
           restricted: z
             .enum(["true", "false"])
@@ -519,14 +518,12 @@ export const usersRoutes = createRouter()
                 display_name: z.string(),
                 avatar_url: z.string().nullable(),
                 qq: z.number().nullable(),
-                role: z.string(),
+                role: z.enum(ROLES),
                 role_locked: z.boolean(),
                 level: z.number(),
                 level_locked: z.boolean(),
-                member_status: z.string(),
-                restriction: z
-                  .object({ type: z.string(), until: z.number().nullable() })
-                  .nullable(),
+                member_status: z.enum(MEMBER_STATUSES),
+                restriction: RestrictionSchema,
                 notify_email: z.boolean(),
                 created_at: z.number(),
                 activated_at: z.number().nullable(),

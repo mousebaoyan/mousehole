@@ -9,14 +9,10 @@ import type { Route } from "./+types/email.ts";
 import { Check, Field, readForm, Result, Section } from "~/components/form-parts";
 import { Select } from "~/components/ui/select";
 import { SettingsForm } from "~/components/settings-form";
-import {
-  NOTIFICATION_LABELS,
-  NOTIFICATION_TYPES,
-  SITE_ONLY,
-} from "../../../server/modules/notifications/types.ts";
+import { NOTIFICATION_TYPES, NOTIFICATIONS } from "../../../server/modules/notifications/types.ts";
 
 // Types told on the site only have no emails to set.
-const EMAILED = NOTIFICATION_TYPES.filter((type) => !SITE_ONLY.has(type));
+const EMAILED = NOTIFICATION_TYPES.filter((type) => NOTIFICATIONS[type].email !== "never");
 
 export function meta() {
   return [{ title: pageTitle("邮件", "管理后台") }];
@@ -142,12 +138,12 @@ export default function Email({ loaderData, actionData }: Route.ComponentProps) 
           <ul className="divide-y text-sm">
             {EMAILED.map((type) => (
               <li key={type} className="flex items-center gap-3 py-1.5">
-                <span className="flex-1">{NOTIFICATION_LABELS[type]}</span>
+                <span className="flex-1">{NOTIFICATIONS[type].label}</span>
                 <Select
                   name={`email.${type}`}
                   defaultValue={loaderData.policies[type]}
                   options={POLICIES}
-                  aria-label={`${NOTIFICATION_LABELS[type]}的邮件`}
+                  aria-label={`${NOTIFICATIONS[type].label}的邮件`}
                   className="w-32"
                 />
               </li>

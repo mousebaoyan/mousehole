@@ -13,7 +13,7 @@ import {
 import { EVENT_FRAMES } from "../users/customization.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { findUserId } from "../users/service.ts";
-import { TIERS } from "./rules.ts";
+import { GROUPINGS } from "./rules.ts";
 import {
   createBadge,
   getBadge,
@@ -23,6 +23,7 @@ import {
   revokeBadge,
   updateBadge,
 } from "./service.ts";
+import { TIERS } from "../../platform/site.ts";
 
 // The event frame an event badge opens; null for none.
 const EventFrame = z.enum(EVENT_FRAMES).nullable();
@@ -32,8 +33,8 @@ const BadgeSchema = z
     id: z.number(),
     name: z.string(),
     description: z.string().meta({ description: "怎么得到；隐藏徽章对没得到的人是一句提示" }),
-    tier: z.string().meta({ description: "bronze 铜、silver 银、gold 金" }),
-    grouping: z.string().meta({
+    tier: z.enum(TIERS).meta({ description: "bronze 铜、silver 银、gold 金" }),
+    grouping: z.enum(GROUPINGS).meta({
       description:
         "start 入门、likes 人气、answers 回答、activity 勤快、persistence 坚持、social 交际、community 共建、coins 鼠币、fun 趣味、limited 绝版",
     }),
@@ -58,8 +59,8 @@ const UserBadgeSchema = z
     id: z.number(),
     name: z.string(),
     description: z.string(),
-    tier: z.string(),
-    grouping: z.string(),
+    tier: z.enum(TIERS),
+    grouping: z.enum(GROUPINGS),
     multiple: z.boolean(),
     count: z.number().meta({ description: "得到几次" }),
     granted_at: z.number().meta({ description: "最近一次得到的时间" }),

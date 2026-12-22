@@ -11,6 +11,7 @@ import {
   jsonResponse,
 } from "../../platform/http.ts";
 import { dueSummaries, saveSummary, setSummaryDisabled, summarySource } from "./service.ts";
+import { THREAD_KINDS } from "../threads/types.ts";
 
 const ThreadParam = z.object({ thread: IntParam });
 
@@ -57,7 +58,7 @@ export const summariesRoutes = createRouter()
           z.object({
             thread: z.object({
               id: z.number(),
-              kind: z.string(),
+              kind: z.enum(THREAD_KINDS),
               title: z.string(),
               board: z.string().meta({ description: "版块名" }),
               tags: z.array(z.string()),

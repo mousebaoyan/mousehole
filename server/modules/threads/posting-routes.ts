@@ -29,6 +29,7 @@ import {
   threadResponse,
 } from "./routes.ts";
 import { getPost, getThread } from "./service.ts";
+import { LOTTERY_ENTRIES, POLL_RESULTS, THREAD_KINDS } from "./types.ts";
 
 // Abuse limits on posting (design §13): generous for a person, and for a bot token across everyone
 // it posts for, so a runaway plugin stops there.
@@ -125,7 +126,7 @@ const CustomPoll = z
       .default(null)
       .meta({ description: "多选时最多选几项；null 不限" }),
     anonymous: z.boolean().default(false).meta({ description: "匿名投票" }),
-    results: z.enum(["voted", "always"]).default("voted").meta({
+    results: z.enum(POLL_RESULTS).default("voted").meta({
       description: "voted 投过票或结束后才看得到结果，always 随时公开",
     }),
     closes_at: PollCloses,
@@ -163,7 +164,7 @@ const LotteryInput = z
       .min(1)
       .max(10)
       .meta({ description: "奖项，按顺序开奖：参与的人排出先后后，先抽满第一个" }),
-    entry: z.enum(["button", "reply"]).default("button").meta({
+    entry: z.enum(LOTTERY_ENTRIES).default("button").meta({
       description: "button 点按钮参与，reply 开奖前回复过帖子就算参与",
     }),
     min_level: z.number().int().min(0).max(5).default(0).meta({ description: "参与要几级" }),
@@ -184,7 +185,7 @@ export const NewThread = z
     board: z.string(),
     title: Title,
     content: Content,
-    kind: z.enum(["discussion", "question", "poll", "lottery"]).optional(),
+    kind: z.enum(THREAD_KINDS).optional(),
     poll: PollInput.optional().meta({ description: "投票帖必带，其他类型不能带" }),
     lottery: LotteryInput.optional().meta({
       description: "抽奖帖必带，其他类型不能带",

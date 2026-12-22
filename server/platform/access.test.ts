@@ -57,14 +57,14 @@ describe("权限判定", () => {
   });
 
   test("冻结的账号只能读", () => {
-    const frozen = { ...member, member_status: "frozen" };
+    const frozen = { ...member, member_status: "frozen" as const };
     expect(code(frozen, null, "act")).toBe("member_frozen");
     expect(code(frozen, bot(), "act")).toBe("member_frozen");
     expect(code(frozen, bot(), "read")).toBe("ok");
   });
 
   test("bot 收录冻结的人在群里时说的话", () => {
-    const frozen = { ...member, member_status: "frozen" };
+    const frozen = { ...member, member_status: "frozen" as const };
     expect(code(frozen, bot(), "act", true)).toBe("ok");
     expect(code(frozen, null, "act", true)).toBe("member_frozen");
   });

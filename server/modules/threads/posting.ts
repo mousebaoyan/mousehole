@@ -32,7 +32,7 @@ import {
   levelRequired,
 } from "./service.ts";
 import { dayStart, TODAY } from "../../platform/beijing.ts";
-import type { LotterySpec, PollSpec } from "./specs.ts";
+import type { LotterySpec, PollSpec, ThreadKind } from "./types.ts";
 
 // Longest Markdown a post may have.
 export const MAX_BODY = 30_000;
@@ -160,7 +160,7 @@ export async function createThread(
     board: string;
     title: string;
     content: Content;
-    kind?: string;
+    kind?: ThreadKind;
     poll?: PollSpec;
     lottery?: LotterySpec;
     tags: string[];

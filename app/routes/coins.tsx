@@ -253,40 +253,27 @@ function lookName({ kind, key }: { kind: string; key: string }) {
   return preset ? `背景「${BACKGROUND_PRESETS[preset].name}」的动态版` : "动态版";
 }
 
-function what(e: Entry) {
-  switch (e.reason) {
-    case "check_in":
-      return "签到";
-    case "liked":
-      return `获赞（${e.amount} 人）`;
-    case "accepted":
-      return "回复被采纳";
-    case "bounty":
-      return e.thread ? (
-        <>
-          回答悬赏{" "}
-          <Link to={`/t/${e.thread.id}`} className="text-link hover:underline">
-            {e.thread.title}
-          </Link>
-        </>
-      ) : (
-        "回答悬赏"
-      );
-    case "question":
-      return e.thread ? (
-        <>
-          发问答帖{" "}
-          <Link to={`/t/${e.thread.id}`} className="text-link hover:underline">
-            {e.thread.title}
-          </Link>
-        </>
-      ) : (
-        "发问答帖"
-      );
-    default:
-      return e.look ? `兑换${lookName(e.look)}` : "兑换";
-  }
+// What a coin was earned by or spent on, naming the thread it was for.
+function forThread(what: string, { thread }: Entry) {
+  if (!thread) return what;
+  return (
+    <>
+      {what}{" "}
+      <Link to={`/t/${thread.id}`} className="text-link hover:underline">
+        {thread.title}
+      </Link>
+    </>
+  );
 }
+
+const WHAT: Record<Entry["reason"], (e: Entry) => ReactNode> = {
+  check_in: () => "签到",
+  liked: (e) => `获赞（${e.amount} 人）`,
+  accepted: () => "回复被采纳",
+  bounty: (e) => forThread("回答悬赏", e),
+  question: (e) => forThread("发问答帖", e),
+  look: (e) => (e.look ? `兑换${lookName(e.look)}` : "兑换"),
+};
 
 function Ledger({ items, next, year }: { items: Entry[]; next: string | null; year: number }) {
   return (
@@ -302,7 +289,7 @@ function Ledger({ items, next, year }: { items: Entry[]; next: string | null; ye
               <span className="w-20 shrink-0 text-meta text-muted-foreground tabular-nums">
                 {dayOf(e.day, year)}
               </span>
-              <span className="min-w-0 flex-1 truncate">{what(e)}</span>
+              <span className="min-w-0 flex-1 truncate">{WHAT[e.reason](e)}</span>
               <span
                 className={cn(
                   "shrink-0 font-semibold tabular-nums",

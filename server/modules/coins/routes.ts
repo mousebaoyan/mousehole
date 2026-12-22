@@ -11,13 +11,13 @@ import {
 } from "../../platform/http.ts";
 import { UserBriefSchema } from "../users/schemas.ts";
 import { userBriefs } from "../users/service.ts";
-import { PERIODS } from "./rules.ts";
+import { PERIODS, REASONS } from "./rules.ts";
 import { coinBalance, leaderboard, listLedger } from "./service.ts";
 
 const EntrySchema = z
   .object({
     amount: z.number().meta({ description: "挣为正、花为负" }),
-    reason: z.string().meta({
+    reason: z.enum(REASONS).meta({
       description:
         "check_in 签到、liked 获赞、accepted 回复被采纳、bounty 回答悬赏、question 发问答帖、look 兑换动态版",
     }),

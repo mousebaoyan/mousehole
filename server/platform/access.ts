@@ -1,12 +1,12 @@
 import { AppError } from "./errors.ts";
-import { BOT_NAME, STAFF } from "./site.ts";
+import { BOT_NAME, STAFF, type MemberStatus, type Role } from "./site.ts";
 import { localTime } from "./beijing.ts";
 
 // A mute or ban in force; see design §6.4. One whose time is up no longer counts.
 export type Restriction = { type: "mute" | "ban"; until: Date | null } | null;
 
-export function restrictionOf(type: string | null, until: Date | null): Restriction {
-  if ((type !== "mute" && type !== "ban") || (until !== null && until <= new Date())) return null;
+export function restrictionOf(type: "mute" | "ban" | null, until: Date | null): Restriction {
+  if (type === null || (until !== null && until <= new Date())) return null;
   return { type, until };
 }
 
@@ -14,10 +14,10 @@ export function restrictionOf(type: string | null, until: Date | null): Restrict
 // bot's own account.
 export type Viewer = {
   id: number;
-  role: string;
+  role: Role;
   // The forum level, L0–L5 (design §6.6).
   level: number;
-  member_status: string;
+  member_status: MemberStatus;
   restriction: Restriction;
 };
 
@@ -29,7 +29,7 @@ export type Token =
       id: number;
       scopes: string[];
       actingAs: boolean;
-      operator: { id: number; role: string } | null;
+      operator: { id: number; role: Role } | null;
       // False when the member turned off proxying and someone else asked the bot.
       proxyAllowed: boolean;
     }
@@ -64,7 +64,7 @@ export type Scope = (typeof SCOPES)[number];
 
 const MEMBER_SCOPES = new Set<Scope>(["profile", "read", "act"]);
 const WRITES = new Set<Scope>(["act", "moderate", "admin"]);
-const ROLES: Partial<Record<Scope, string[]>> = { moderate: STAFF, admin: ["admin", "owner"] };
+const ROLES: Partial<Record<Scope, Role[]>> = { moderate: STAFF, admin: ["admin", "owner"] };
 
 function hasScope(scopes: string[], need: Scope) {
   return scopes.includes(need) || (need === "profile" && scopes.includes("read"));

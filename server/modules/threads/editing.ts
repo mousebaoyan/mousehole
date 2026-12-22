@@ -25,6 +25,7 @@ import {
   postNotFound,
   threadNotFound,
 } from "./service.ts";
+import type { Status } from "./types.ts";
 
 // The old text goes into the post's edit history. A floor archived from a group is organized
 // anew from its messages, which come along in full.
@@ -169,7 +170,7 @@ export async function editThread(
 // post by `editorId`, kept in its history with the old title; counts follow the tags and board.
 export async function saveThreadChange(
   trx: Transaction<DB>,
-  thread: { id: number; status: string },
+  thread: { id: number; status: Status },
   editorId: number,
   change: {
     tagIds: number[] | null;
@@ -244,7 +245,7 @@ export async function deleteThread(actor: Actor, viewer: Viewer, reader: Reader,
       .set({ deleted_at: sql<Date>`now()` })
       .where("id", "=", threadId)
       .where("deleted_at", "is", null)
-      .returning(sql<string>`old.status`.as("status"))
+      .returning(sql<Status>`old.status`.as("status"))
       .executeTakeFirst();
     if (!deleted) throw threadNotFound();
     if (deleted.status === "visible") await withdrawThread(trx, threadId, viewer.id, null);
@@ -276,7 +277,7 @@ export async function deletePost(actor: Actor, viewer: Viewer, reader: Reader, p
       .where("deleted_at", "is", null)
       .returning([
         sql<boolean>`old.accepted_at IS NOT NULL`.as("accepted"),
-        sql<string>`old.status`.as("status"),
+        sql<Status>`old.status`.as("status"),
       ])
       .executeTakeFirst();
     if (!deleted) throw postNotFound();

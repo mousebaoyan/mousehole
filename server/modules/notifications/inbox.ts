@@ -5,7 +5,7 @@ import { AppError } from "../../platform/errors.ts";
 import { excerpt } from "../../platform/markdown.ts";
 import { userBriefs, writer } from "../users/service.ts";
 import { tellUnread } from "./live.ts";
-import type { NotificationType } from "./types.ts";
+import { NOTIFICATION_TYPES, NOTIFICATIONS } from "./types.ts";
 
 const PAGE = 30;
 // Characters of the floor a notification is about.
@@ -107,15 +107,7 @@ export async function markRead(userId: number, ids: number[] | "all") {
   await tellUnread(db, [userId]);
 }
 
-// About a floor someone else wrote, so reading that floor in the thread has seen it too. Likes,
-// boosts and the like are about the reader's own floors, which count as read from the start.
-const SEEN_BY_READING: NotificationType[] = [
-  "reply",
-  "thread_reply",
-  "mention",
-  "watching",
-  "following",
-];
+const SEEN_BY_READING = NOTIFICATION_TYPES.filter((type) => NOTIFICATIONS[type].seenByReading);
 
 // Floors just read in a thread (an int4multirange) mark what told of them read.
 export async function markReadByFloors(

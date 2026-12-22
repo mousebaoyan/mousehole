@@ -5,11 +5,9 @@ import { db } from "../../platform/db.ts";
 import { markReadByFloors } from "../notifications/inbox.ts";
 import { countReading, countReadsReceived } from "../users/activity.ts";
 import { assertVisible } from "./service.ts";
+import type { NotifyLevel } from "./types.ts";
 
 // ---- The reader's own: bookmarks and how closely they follow a thread
-
-export const NOTIFY_LEVELS = ["watching", "normal", "muted"] as const;
-export type NotifyLevel = (typeof NOTIFY_LEVELS)[number];
 
 // Bookmarking again keeps the first time, which the bookmark list is ordered by.
 export async function setBookmark(

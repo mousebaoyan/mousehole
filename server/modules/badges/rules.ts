@@ -2,14 +2,13 @@ import { sql, type RawBuilder } from "kysely";
 import { BOUNTY_DAYS } from "../coins/rules.ts";
 import { dayOf, hourOf } from "../../platform/beijing.ts";
 import { isAnswer, isCredited, isPublic } from "../threads/visibility.ts";
+import type { Tier } from "../../platform/site.ts";
 
 // The automatic badges and who has earned them; see design §8.8. Each query gives the people
 // who qualify, with the floor for badges earned once per floor. Content counts when it is public,
 // not anonymous, and in a public thread, wherever it came from: what the bot brought over from
 // the groups too. Thresholds suit two groups of about 2000 people and can be tuned here.
 
-export const TIERS = ["bronze", "silver", "gold"] as const;
-export type Tier = (typeof TIERS)[number];
 export const GROUPINGS = [
   "start",
   "likes",

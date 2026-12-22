@@ -23,6 +23,12 @@ import {
   updateTag,
 } from "./service.ts";
 
+const Visibility = z.enum(["public", "members"]);
+const PostRole = z.enum(["user", "moderator"]);
+const DefaultKind = z.enum(["discussion", "question"]);
+const ReviewMode = z.enum(["after", "before"]);
+const TagKind = z.enum(["topic", "school", "major"]);
+
 const BoardSchema = z
   .object({
     id: z.number(),
@@ -30,14 +36,14 @@ const BoardSchema = z
     name: z.string(),
     description: z.string(),
     color: z.string(),
-    visibility: z.string().meta({ description: "public：公开；members：仅成员" }),
+    visibility: Visibility.meta({ description: "public：公开；members：仅成员" }),
     read_level: z.number().meta({
       description: "仅成员的版块还要几级才能看，0 不限；版主和管理员不受限",
     }),
-    post_role: z.string().meta({ description: "谁能发帖。user：成员；moderator：版主" }),
+    post_role: PostRole.meta({ description: "谁能发帖。user：成员；moderator：版主" }),
     post_level: z.number().meta({ description: "成员要几级才能发帖，0 不限" }),
-    default_kind: z.string().meta({ description: "发帖时默认的类型：discussion 或 question" }),
-    review_mode: z.string().meta({
+    default_kind: DefaultKind.meta({ description: "发帖时默认的类型：discussion 或 question" }),
+    review_mode: ReviewMode.meta({
       description: "after：先发后审；before：先审后发，版主以外的人发的内容通过审核才公开",
     }),
     thread_count: z.number(),
@@ -48,7 +54,7 @@ const TagSchema = z
   .object({
     id: z.number(),
     name: z.string(),
-    kind: z.string().meta({ description: "topic：话题；school：院校；major：方向" }),
+    kind: TagKind.meta({ description: "topic：话题；school：院校；major：方向" }),
     thread_count: z.number(),
   })
   .openapi("Tag");
@@ -60,22 +66,22 @@ const BoardFields = z.object({
     .string()
     .regex(/^#[0-9a-f]{6}$/i, "颜色要写成 #rrggbb")
     .transform((c) => c.toLowerCase()),
-  visibility: z.enum(["public", "members"]),
+  visibility: Visibility,
   read_level: z
     .number()
     .int()
     .min(0)
     .max(5)
     .meta({ description: "大于 0 时版块自动变为仅成员；改成公开时归零" }),
-  post_role: z.enum(["user", "moderator"]),
+  post_role: PostRole,
   post_level: z.number().int().min(0).max(5),
-  default_kind: z.enum(["discussion", "question"]),
-  review_mode: z.enum(["after", "before"]),
+  default_kind: DefaultKind,
+  review_mode: ReviewMode,
 });
 
 const TagFields = z.object({
   name: z.string().trim().min(1).max(20),
-  kind: z.enum(["topic", "school", "major"]),
+  kind: TagKind,
 });
 
 const SlugParam = z.object({ slug: z.string() });

@@ -8,7 +8,8 @@ import {
   jsonBody,
   requireWeb,
 } from "../../platform/http.ts";
-import { NOTIFY_LEVELS, recordReading, setBookmark, setNotifyLevel } from "./reading.ts";
+import { recordReading, setBookmark, setNotifyLevel } from "./reading.ts";
+import { NOTIFY_LEVELS } from "./types.ts";
 
 export const readingRoutes = createRouter()
   .openapi(

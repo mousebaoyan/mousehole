@@ -28,6 +28,7 @@ import { BackgroundField, buyLook, FrameField } from "./settings-looks.tsx";
 import { LookPreview, type TryOn } from "./settings-preview.tsx";
 import type { loader as settingsLoader } from "./settings.tsx";
 import type { loader as userLoader } from "./user.tsx";
+import type { Tier } from "../../server/platform/site.ts";
 
 // The settings page's 个性化 section (design §8.16).
 
@@ -52,7 +53,7 @@ function useFormValue<T>(initial: T) {
   return { value, change, input };
 }
 
-type Badge = { id: number; name: string; tier: string };
+type Badge = { id: number; name: string; tier: Tier };
 
 // The badges on their card: the best ones unless they pick, in the order picked; picking none
 // shows none. Sent as "auto" or the IDs.

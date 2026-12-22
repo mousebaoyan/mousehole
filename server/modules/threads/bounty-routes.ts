@@ -8,6 +8,7 @@ import {
 } from "../../platform/http.ts";
 import { BOUNTY_ANSWER, BOUNTY_REPLY } from "../coins/rules.ts";
 import { listBounties } from "./bounties.ts";
+import { THREAD_KINDS } from "./types.ts";
 
 export const bountyRoutes = createRouter().openapi(
   createRoute({
@@ -26,7 +27,7 @@ export const bountyRoutes = createRouter().openapi(
         z.object({
           items: z.array(
             z.object({
-              thread: z.object({ id: z.number(), title: z.string(), kind: z.string() }),
+              thread: z.object({ id: z.number(), title: z.string(), kind: z.enum(THREAD_KINDS) }),
               board: z.object({ slug: z.string(), name: z.string() }),
               url: z.string(),
               until: z.number().meta({ description: "悬赏的截止时间" }),

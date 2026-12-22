@@ -8,6 +8,7 @@ import { avatarUrl } from "./avatars.ts";
 import { frameMoves, FRAMES, type Look, SHOWN_BADGES } from "./customization.ts";
 import { TODAY } from "../../platform/beijing.ts";
 import { isAnswer, isCredited } from "../threads/visibility.ts";
+import type { MemberStatus, Role, Tier } from "../../platform/site.ts";
 
 // For the bootstrap command: the owner sets the site up before any group is synced (design
 // §10). There is one, with no QQ number.
@@ -107,8 +108,8 @@ export async function ensureMembers(
 
 export type Standing = {
   id: number;
-  member_status: string;
-  role: string;
+  member_status: MemberStatus;
+  role: Role;
   display_name: string;
 };
 
@@ -247,7 +248,7 @@ export async function getUser(ref: UserRef, viewerId: number | null) {
         WHERE followee_id = users.id AND follower_id = ${viewerId})`.as("followed"),
       sql<boolean>`EXISTS (SELECT 1 FROM endorsements
         WHERE endorsements.user_id = users.id AND endorser_id = ${viewerId})`.as("endorsed"),
-      sql<{ id: number; name: string; tier: string }[]>`CASE
+      sql<{ id: number; name: string; tier: Tier }[]>`CASE
         WHEN users.shown_badge_ids IS NULL THEN (SELECT coalesce(json_agg(b), '[]')
           FROM (SELECT badges.id, badges.name, badges.tier FROM user_badges
             JOIN badges ON badges.id = user_badges.badge_id
@@ -343,12 +344,12 @@ export async function saveLevel(
 
 // Written by members: a role set by hand is locked, so syncing leaves it; none unlocks it, and
 // the groups decide again. Returns the role before and whether it was locked.
-export async function saveRole(trx: Transaction<DB>, userId: number, role: string | null) {
+export async function saveRole(trx: Transaction<DB>, userId: number, role: Role | null) {
   return trx
     .updateTable("users")
     .set(role === null ? { role_locked: false } : { role, role_locked: true })
     .where("id", "=", userId)
-    .returning([sql<string>`old.role`.as("from"), sql<boolean>`old.role_locked`.as("locked")])
+    .returning([sql<Role>`old.role`.as("from"), sql<boolean>`old.role_locked`.as("locked")])
     .executeTakeFirstOrThrow();
 }
 

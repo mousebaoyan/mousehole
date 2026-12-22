@@ -24,23 +24,33 @@ export const NOTIFICATION_TYPES = [
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
-// As settings and emails name them.
-export const NOTIFICATION_LABELS: Record<NotificationType, string> = {
-  reply: "回复我",
-  thread_reply: "回复我的帖子",
-  mention: "@我",
-  like: "收到赞",
-  boost: "收到短评",
-  watching: "关注的帖子有新回复",
-  following: "关注的人发新帖",
-  solved: "回答被采纳",
-  moderation: "内容被审核或隐藏",
-  suggestion: "修改建议",
-  level: "升级",
-  lottery: "抽奖开奖或取消",
-  badge: "获得徽章",
-  sponsor: "赞助",
+type Rule = {
+  // As settings and emails name it.
+  label: string;
+  // Whether it goes by email, unless the owner or the person says otherwise; never is final
+  // (design §6.6). On the site every type shows unless the person turned it off.
+  email: "on" | "off" | "never";
+  // While unread, these become one per floor or per thread, counting up, with the latest person in
+  // front: "A 等 3 人".
+  merged?: "floor" | "thread";
+  // About a floor someone else wrote, so reading that floor in the thread has seen it too. The rest
+  // are about the reader's own floors, which count as read from the start, or about none.
+  seenByReading?: true;
 };
 
-// Told on the site only, never by email (design §6.6).
-export const SITE_ONLY = new Set<NotificationType>(["suggestion"]);
+export const NOTIFICATIONS: Record<NotificationType, Rule> = {
+  reply: { label: "回复我", email: "on", seenByReading: true },
+  thread_reply: { label: "回复我的帖子", email: "off", merged: "thread", seenByReading: true },
+  mention: { label: "@我", email: "on", seenByReading: true },
+  like: { label: "收到赞", email: "off", merged: "floor" },
+  boost: { label: "收到短评", email: "off", merged: "floor" },
+  watching: { label: "关注的帖子有新回复", email: "off", merged: "thread", seenByReading: true },
+  following: { label: "关注的人发新帖", email: "off", seenByReading: true },
+  solved: { label: "回答被采纳", email: "on" },
+  moderation: { label: "内容被审核或隐藏", email: "on" },
+  suggestion: { label: "修改建议", email: "never" },
+  level: { label: "升级", email: "on" },
+  lottery: { label: "抽奖开奖或取消", email: "on" },
+  badge: { label: "获得徽章", email: "off" },
+  sponsor: { label: "赞助", email: "on" },
+};

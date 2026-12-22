@@ -9,7 +9,8 @@ import {
   unix,
 } from "../../platform/http.ts";
 import { MAX_BODY } from "../threads/posting.ts";
-import { deleteDraft, getDraft, listDrafts, saveDraft } from "./service.ts";
+import { deleteDraft, DRAFT_KINDS, getDraft, listDrafts, saveDraft } from "./service.ts";
+import { LOTTERY_ENTRIES, POLL_RESULTS } from "../threads/types.ts";
 
 // `new` for the new thread, or the ID of the thread a reply is for.
 const KeyParam = z.object({
@@ -25,7 +26,7 @@ const DraftPollSchema = z
     multiple: z.boolean(),
     max_choices: z.number().int().nullable(),
     anonymous: z.boolean(),
-    results: z.enum(["voted", "always"]),
+    results: z.enum(POLL_RESULTS),
     days: z.number().int().min(1).max(30).nullable().meta({ description: "选的是几天后截止" }),
     closes_at: z.number().int().nullable().meta({ description: "自定义的截止时间" }),
   })
@@ -39,7 +40,7 @@ const DraftLotterySchema = z
     prizes: z
       .array(z.object({ name: z.string().max(50), winners: z.number().int().min(1).max(100) }))
       .max(10),
-    entry: z.enum(["button", "reply"]),
+    entry: z.enum(LOTTERY_ENTRIES),
     min_level: z.number().int().min(0).max(5),
     days: z.number().int().min(1).max(30).nullable().meta({ description: "选的是几天后开奖" }),
     draws_at: z.number().int().nullable().meta({ description: "自定义的开奖时间" }),
@@ -65,7 +66,7 @@ const DraftSchema = z
     thread_id: z.number().nullable().meta({ description: "回复哪个帖子；null 是发帖" }),
     title: z.string(),
     board: z.string().nullable(),
-    kind: z.string().nullable(),
+    kind: z.enum(DRAFT_KINDS).nullable(),
     poll: DraftPollSchema.nullable(),
     lottery: DraftLotterySchema.nullable(),
     positioning: DraftPositioningSchema.nullable(),
@@ -151,10 +152,7 @@ export const draftsRoutes = createRouter()
             body: z.string().max(MAX_BODY),
             title: z.string().max(80).optional(),
             board: z.string().nullable().optional(),
-            kind: z
-              .enum(["discussion", "question", "poll", "positioning", "lottery"])
-              .nullable()
-              .optional(),
+            kind: z.enum(DRAFT_KINDS).nullable().optional(),
             poll: DraftPollSchema.nullable().optional(),
             lottery: DraftLotterySchema.nullable().optional(),
             positioning: DraftPositioningSchema.nullable().optional(),

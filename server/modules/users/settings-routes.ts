@@ -33,6 +33,7 @@ import {
 import { settingsJson, SettingsSchema } from "./routes.ts";
 import { getUser } from "./service.ts";
 import { MAX_BIO, updateSettings } from "./settings.ts";
+import { STATUSES } from "../threads/types.ts";
 
 const ExportSchema = z.object({
   exported_at: z.number(),
@@ -50,7 +51,7 @@ const ExportSchema = z.object({
       board: z.string(),
       floor: z.number().meta({ description: "1 是主楼，也就是自己发的帖子" }),
       body: z.string().meta({ description: "Markdown 原文" }),
-      status: z.string(),
+      status: z.enum(STATUSES),
       created_at: z.number(),
       edited_at: z.number().nullable(),
     }),

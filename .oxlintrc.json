@@ -124,6 +124,7 @@
                   "!**/server/modules/levels/rules.ts",
                   "!**/server/modules/sponsors/rules.ts",
                   "!**/server/modules/threads/merge-rules.ts",
+                  "!**/server/modules/threads/types.ts",
                   "!**/server/modules/users/customization.ts",
                   "!**/server/modules/notifications/types.ts",
                   "!**/server/modules/auth/routes.ts",

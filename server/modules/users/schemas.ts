@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import type { UserRef } from "../../platform/access.ts";
 import { FRAMES } from "./customization.ts";
+import { ROLES, TIERS } from "../../platform/site.ts";
 
 // A user in a path or header: a forum user ID, or qq: and a QQ number.
 export const UserRefSchema = z
@@ -17,13 +18,13 @@ export const UserBriefSchema = z
     id: z.number(),
     display_name: z.string(),
     avatar_url: z.string().nullable().meta({ description: "QQ 头像的副本；还没拉到时为 null" }),
-    role: z.string(),
+    role: z.enum(ROLES),
     level: z.number().meta({ description: "论坛等级 0–5" }),
     title: z.string().meta({
       description: "头衔：选了徽章当头衔时是徽章名，否则是 QQ 的专属头衔；没有为空字符串",
     }),
     title_tier: z
-      .string()
+      .enum(TIERS)
       .nullable()
       .meta({ description: "当头衔的徽章的档，gold 或 silver；QQ 的专属头衔为 null" }),
     user_status: z
@@ -38,6 +39,12 @@ export const UserBriefSchema = z
       }),
   })
   .openapi("UserBrief");
+
+export const BadgeBriefSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  tier: z.enum(TIERS),
+});
 
 // Someone who wrote anonymously, as all but themselves and admins see them (design §8.12).
 export const AnonymousSchema = z

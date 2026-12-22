@@ -67,7 +67,7 @@ export interface Badges {
   created_at: Generated<Timestamp>;
   description: string;
   frame: string | null;
-  grouping: string;
+  grouping: "start" | "likes" | "answers" | "activity" | "persistence" | "social" | "community" | "coins" | "fun" | "limited";
   hidden: Generated<boolean>;
   id: Generated<number>;
   ladder: string | null;
@@ -76,25 +76,25 @@ export interface Badges {
   need: number | null;
   position: Generated<number>;
   slug: string | null;
-  tier: string;
+  tier: "bronze" | "silver" | "gold";
 }
 
 export interface Boards {
   color: Generated<string>;
   created_at: Generated<Timestamp>;
-  default_kind: Generated<string>;
+  default_kind: Generated<"discussion" | "question">;
   description: Generated<string>;
   id: Generated<number>;
   name: string;
   position: Generated<number>;
   post_count: Generated<number>;
   post_level: Generated<number>;
-  post_role: Generated<string>;
+  post_role: Generated<"user" | "moderator">;
   read_level: Generated<number>;
-  review_mode: Generated<string>;
+  review_mode: Generated<"after" | "before">;
   slug: string;
   thread_count: Generated<number>;
-  visibility: Generated<string>;
+  visibility: Generated<"public" | "members">;
 }
 
 export interface Boosts {
@@ -104,7 +104,7 @@ export interface Boosts {
   id: Generated<number>;
   post_id: number;
   user_id: number;
-  via: Generated<string>;
+  via: Generated<"web" | "bot" | "qq" | "agent">;
 }
 
 export interface CoinBalances {
@@ -119,7 +119,7 @@ export interface CoinLedger {
   id: Generated<number>;
   look_key: string | null;
   look_kind: string | null;
-  reason: string;
+  reason: "check_in" | "liked" | "accepted" | "bounty" | "question" | "look";
   thread_id: number | null;
   user_id: number;
 }
@@ -144,7 +144,7 @@ export interface Drafts {
   author_anonymous: Generated<boolean>;
   board_id: number | null;
   body: Generated<string>;
-  kind: string | null;
+  kind: "discussion" | "question" | "poll" | "lottery" | "positioning" | null;
   lottery: Json | null;
   poll: Json | null;
   positioning: Json | null;
@@ -174,7 +174,7 @@ export interface Events {
   created_at: Generated<Timestamp>;
   data: Json;
   id: Generated<number>;
-  type: string;
+  type: "thread.created" | "post.created" | "post.updated" | "post.deleted" | "thread.solved" | "thread.merged" | "content.pending" | "member.activated" | "report.created" | "lottery.drawn" | "badge.granted";
 }
 
 export interface GroupMembers {
@@ -183,9 +183,9 @@ export interface GroupMembers {
   joined_at: Timestamp | null;
   last_sent_at: Timestamp | null;
   left_at: Timestamp | null;
-  left_reason: string | null;
+  left_reason: "leave" | "kick" | "unknown" | null;
   observed_at: Timestamp;
-  role: Generated<string>;
+  role: Generated<"owner" | "admin" | "member">;
   title: Generated<string>;
   user_id: number;
 }
@@ -211,7 +211,7 @@ export interface LoginTickets {
   expires_at: Timestamp;
   id: Generated<number>;
   ip: string | null;
-  kind: string;
+  kind: "code" | "link";
   secret_hash: Buffer;
   user_agent: Generated<string>;
   user_id: number | null;
@@ -221,7 +221,7 @@ export interface Lotteries {
   cancelled_at: Timestamp | null;
   drawn_at: Timestamp | null;
   draws_at: Timestamp;
-  entry: string;
+  entry: "button" | "reply";
   min_level: Generated<number>;
   prizes: Json;
   seed: string;
@@ -270,7 +270,7 @@ export interface Notifications {
   post_id: number | null;
   read_at: Timestamp | null;
   thread_id: number | null;
-  type: string;
+  type: "reply" | "thread_reply" | "mention" | "like" | "boost" | "watching" | "following" | "solved" | "moderation" | "suggestion" | "level" | "lottery" | "badge" | "sponsor";
   user_id: number;
 }
 
@@ -310,8 +310,8 @@ export interface Polls {
   closes_at: Timestamp | null;
   max_choices: number | null;
   multiple: Generated<boolean>;
-  preset: string | null;
-  results: Generated<string>;
+  preset: "positioning" | null;
+  results: Generated<"voted" | "always">;
   rows: string[] | null;
   thread_id: number;
   voter_count: Generated<number>;
@@ -352,9 +352,9 @@ export interface Posts {
   render_version: Generated<number>;
   reply_count: Generated<number>;
   reply_to_id: number | null;
-  status: Generated<string>;
+  status: Generated<"visible" | "pending" | "hidden">;
   thread_id: number;
-  via: Generated<string>;
+  via: Generated<"web" | "bot" | "qq" | "agent">;
 }
 
 export interface PostSearch {
@@ -383,7 +383,7 @@ export interface QqGroups {
 
 export interface QqMessageLinks {
   chat_id: number;
-  chat_type: string;
+  chat_type: "group" | "private";
   created_at: Generated<Timestamp>;
   message_id: number;
   position: number;
@@ -396,7 +396,7 @@ export interface Reactions {
   emoji: string;
   post_id: number;
   user_id: number;
-  via: Generated<string>;
+  via: Generated<"web" | "bot" | "qq" | "agent">;
 }
 
 export interface Reports {
@@ -409,7 +409,7 @@ export interface Reports {
   post_id: number;
   reason: string;
   reporter_id: number;
-  status: Generated<string>;
+  status: Generated<"open" | "resolved" | "dismissed">;
 }
 
 export interface SearchTerms {
@@ -441,19 +441,19 @@ export interface Sponsorships {
   created_at: Generated<Timestamp>;
   id: Generated<number>;
   message: string | null;
-  method: string;
+  method: "wechat" | "alipay";
   paid_at: Generated<Timestamp>;
   reason: string | null;
   reviewed_at: Timestamp | null;
   reviewer_id: number | null;
   show_amount: boolean;
-  status: Generated<string>;
+  status: Generated<"pending" | "confirmed" | "rejected">;
   user_id: number;
 }
 
 export interface Tags {
   id: Generated<number>;
-  kind: Generated<string>;
+  kind: Generated<"topic" | "school" | "major">;
   name: string;
   thread_count: Generated<number>;
 }
@@ -482,14 +482,14 @@ export interface Threads {
   featured: Generated<boolean>;
   floor_count: Generated<number>;
   id: Generated<number>;
-  kind: Generated<string>;
+  kind: Generated<"discussion" | "question" | "poll" | "lottery">;
   last_post_at: Generated<Timestamp>;
   last_poster_id: number | null;
   like_count: Generated<number>;
   locked: Generated<boolean>;
   pinned: Generated<number>;
   reply_count: Generated<number>;
-  status: Generated<string>;
+  status: Generated<"visible" | "pending" | "hidden">;
   title: string;
   view_count: Generated<number>;
 }
@@ -501,7 +501,7 @@ export interface ThreadSuggestions {
   handler_id: number | null;
   id: Generated<number>;
   reason: string | null;
-  status: Generated<string>;
+  status: Generated<"open" | "accepted" | "rejected">;
   tag_ids: number[] | null;
   thread_id: number;
   title: string | null;
@@ -526,7 +526,7 @@ export interface ThreadTags {
 export interface ThreadUsers {
   bookmarked_at: Timestamp | null;
   last_read_at: Timestamp | null;
-  notify_level: Generated<string>;
+  notify_level: Generated<"watching" | "normal" | "muted">;
   read_floors: Generated<string>;
   thread_id: number;
   user_id: number;
@@ -570,7 +570,7 @@ export interface UserFollows {
 export interface UserLooks {
   created_at: Generated<Timestamp>;
   key: string;
-  kind: string;
+  kind: "background" | "frame" | "avatar";
   user_id: number;
 }
 
@@ -601,7 +601,7 @@ export interface Users {
   level_locked: Generated<boolean>;
   level_since: Timestamp | null;
   like_received: Generated<number>;
-  member_status: Generated<string>;
+  member_status: Generated<"member" | "frozen">;
   notify_email: Generated<boolean>;
   notify_prefs: Generated<Json>;
   older_reads: Generated<number>;
@@ -616,8 +616,8 @@ export interface Users {
   relations_public: Generated<boolean>;
   restricted_through: Timestamp | null;
   restricted_until: Timestamp | null;
-  restriction: string | null;
-  role: Generated<string>;
+  restriction: "mute" | "ban" | null;
+  role: Generated<"user" | "moderator" | "admin" | "owner" | "bot">;
   role_locked: Generated<boolean>;
   showcase: string | null;
   shown_badge_ids: number[] | null;

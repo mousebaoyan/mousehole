@@ -27,10 +27,19 @@ export function readTime(seconds: number) {
 }
 
 // Badge tiers (design §8.8), as in "银徽章".
-export const TIER_NAMES: Record<string, string> = { gold: "金", silver: "银", bronze: "铜" };
+export const TIERS = ["bronze", "silver", "gold"] as const;
+export type Tier = (typeof TIERS)[number];
+export const TIER_NAMES: Record<Tier, string> = { gold: "金", silver: "银", bronze: "铜" };
 
-// Moderators and up (design §6.4). The owner runs the system and may do whatever admins do.
-export const STAFF = ["moderator", "admin", "owner"];
+// What someone is on the forum (design §6.4). Moderators and up are staff; the owner runs the system
+// and may do whatever admins do.
+export const ROLES = ["user", "moderator", "admin", "owner", "bot"] as const;
+export type Role = (typeof ROLES)[number];
+export const STAFF: Role[] = ["moderator", "admin", "owner"];
+
+// In the groups, or no longer: frozen accounts only read (design §6.2).
+export const MEMBER_STATUSES = ["member", "frozen"] as const;
+export type MemberStatus = (typeof MEMBER_STATUSES)[number];
 
 // Visits are counted by the Umami on the forum's server (design §12), on the real site only, so
 // local, CI and staging pages never call it.

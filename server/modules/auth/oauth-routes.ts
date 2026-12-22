@@ -26,6 +26,7 @@ import {
   renewAppSecret,
   updateApp,
 } from "./oauth.ts";
+import { ROLES } from "../../platform/site.ts";
 
 const RedirectUri = z.url().refine((uri) => {
   const { protocol, hostname } = new URL(uri);
@@ -93,7 +94,7 @@ export const oauthRoutes = createRouter()
               local: z.boolean().meta({ description: "回调是不是本机的程序" }),
               scopes: z.array(z.string()).meta({ description: "应用要的范围" }),
               level: z.number().meta({ description: "自己的等级，发内容要 L3" }),
-              role: z.string().meta({ description: "自己的角色，版主和管理员发内容不看等级" }),
+              role: z.enum(ROLES).meta({ description: "自己的角色，版主和管理员发内容不看等级" }),
             }),
           ]),
         ),

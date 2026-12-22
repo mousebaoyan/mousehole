@@ -7,7 +7,7 @@ import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { userBriefs } from "../users/service.ts";
 import { isPublic } from "./visibility.ts";
-import type { PollSpec } from "./specs.ts";
+import type { PollSpec, Status } from "./types.ts";
 
 // The poll under a poll thread's opening post; see design §8.11. Written with the thread, and
 // fixed from then on but for votes and closing.
@@ -108,7 +108,7 @@ function invalid(message: string) {
 }
 
 // The thread as the reader opened it, already checked for whether they may see it.
-type Opened = { id: number; author_id: number; status: string; locked: boolean };
+type Opened = { id: number; author_id: number; status: Status; locked: boolean };
 
 function pollNotFound() {
   return new AppError(404, "poll_not_found", "这个帖子没有投票");
