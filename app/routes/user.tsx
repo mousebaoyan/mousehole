@@ -112,7 +112,7 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
   };
 }
 
-// Following and 认可, from this page or the profile card anywhere; see useRelations.
+// What an admin does to them: clearing a part of their page, muting, banning, or lifting it.
 export async function action({ params, request, context }: Route.ActionArgs) {
   const api = context.get(apiContext).users[":user"];
   const form = await request.formData();
@@ -129,29 +129,20 @@ export async function action({ params, request, context }: Route.ActionArgs) {
     if (res.ok) return { ok: true as const, saved: true };
     return failure(res);
   }
-  if (intent === "restrict" || intent === "lift") {
-    const days = Number(form.get("days"));
-    const reason = form.get("reason");
-    const res =
-      intent === "lift"
-        ? await api.restriction.$delete({ param, json: {} })
-        : await api.restriction.$put({
-            param,
-            json: {
-              type: form.get("type") === "ban" ? "ban" : "mute",
-              until: days > 0 ? unixNow() + days * 86_400 : null,
-              reason: typeof reason === "string" ? reason : "",
-            },
-          });
-    if (res.ok) return { ok: true as const, saved: true };
-    return failure(res);
-  }
-  const follow = intent === "follow";
-  const on = form.get(follow ? "followed" : "endorsed") === "true";
-  const res = follow
-    ? await (on ? api.follow.$put({ param }) : api.follow.$delete({ param }))
-    : await (on ? api.endorsement.$put({ param }) : api.endorsement.$delete({ param }));
-  if (res.ok) return { ok: true as const, saved: on };
+  const days = Number(form.get("days"));
+  const reason = form.get("reason");
+  const res =
+    intent === "lift"
+      ? await api.restriction.$delete({ param, json: {} })
+      : await api.restriction.$put({
+          param,
+          json: {
+            type: form.get("type") === "ban" ? "ban" : "mute",
+            until: days > 0 ? unixNow() + days * 86_400 : null,
+            reason: typeof reason === "string" ? reason : "",
+          },
+        });
+  if (res.ok) return { ok: true as const, saved: true };
   return failure(res);
 }
 

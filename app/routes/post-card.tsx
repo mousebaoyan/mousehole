@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { useFetcher, useNavigate } from "react-router";
+import type { InferResponseType } from "hono/client";
+import { useRef, useState, type ReactNode, type Ref } from "react";
+import { useNavigate } from "react-router";
 import { cn } from "~/cn";
 import {
   ArrowDown,
@@ -29,15 +30,18 @@ import { StatusEmoji } from "~/components/user-status";
 import { UserBadges } from "~/components/user-badges";
 import { isMine, useShown } from "~/components/writer";
 import { Button, buttonVariants } from "~/components/ui/button";
-import type { PostItem, UserBrief } from "~/api-types";
+import type { Api, PostItem } from "~/api-types";
+import { browserApi } from "~/browser-api";
 import { useMe } from "~/forum";
-import { useSavedValue } from "~/saved-value";
+import { toast } from "~/components/ui/toast";
+import { answered, useLoaded, useSavedValue, useSending } from "~/requests";
 import { Dialog } from "~/components/ui/dialog";
 import { stamp } from "~/time";
 import { BoostButton, BoostChip, useBoosts, type Self } from "./boosts.tsx";
 import { LikeButton, ReactionSummary, useReaction } from "./reactions.tsx";
 import { ReportDialog, type ReportTarget } from "./report-dialog.tsx";
 import { ReviewItems, type Review } from "./review-items.tsx";
+import { LoadingNote } from "~/components/loading-note";
 
 // `parent` is the floor this one replies to when it is on the page; otherwise it is fetched when
 // the reader opens it. The floors that reply to this one are fetched the same way.
@@ -83,25 +87,33 @@ export function PostCard({
   const [parentOpen, setParentOpen] = useState(false);
   const [repliesOpen, setRepliesOpen] = useState(false);
   const [unfolded, setUnfolded] = useState(landed);
-  const parentFetcher = useFetcher<PostItem>();
-  const repliesFetcher = useFetcher<PostItem[]>();
+  const api = browserApi.posts[":id"];
+  const param = { id: String(post.id) };
+  const fetchedParent = useLoaded(async () => {
+    const id = String(post.reply_to?.id);
+    return (await answered(api.$get({ param: { id }, query: {} }))).json();
+  });
+  const replies = useLoaded(
+    async () => (await (await answered(api.replies.$get({ param, query: {} }))).json()).items,
+  );
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
   const reportBoost = (id: number, body: string) => () =>
     setReporting({ boostId: id, label: `短评「${body}」` });
   const history = useRef<HTMLDialogElement>(null);
-  const historyFetcher = useFetcher<Revision[]>();
-  // The Markdown to edit, fetched when 编辑 is chosen; `editing` marks a choice still waiting.
-  const source = useFetcher<PostItem>();
-  const editing = useRef(false);
-  useEffect(() => {
-    if (!editing.current || source.state !== "idle" || source.data?.body === undefined) return;
-    editing.current = false;
-    onEdit(source.data.body);
-  }, [source.state, source.data, onEdit]);
+  const revisions = useLoaded(
+    async () => (await (await answered(api.revisions.$get({ param }))).json()).items,
+  );
+  // Fetches the Markdown to edit.
+  const editing = useSending(toast);
+  const edit = () =>
+    void editing.send(async () => {
+      const res = await answered(api.$get({ param, query: { body: "markdown" } }));
+      onEdit((await res.json()).body ?? "");
+    });
   const me = useMe();
   const navigate = useNavigate();
-  const reaction = useReaction(post, threadId);
-  const boosts = useBoosts(post, threadId, self);
+  const reaction = useReaction(post);
+  const boosts = useBoosts(post, self);
   const own = isMine(post.author, me, self.alias);
   const { accepted } = post;
   // The asker accepting their own reply only marks the question solved, so that is tucked in the
@@ -120,7 +132,7 @@ export function PostCard({
   const unseen = post.status !== "visible";
   const framed = unseen && post.floor > 1;
   const faded = unseen && "opacity-60 transition-opacity group-hover/unseen:opacity-100";
-  const target = parent ?? parentFetcher.data;
+  const target = parent ?? fetchedParent.data;
 
   // Its author keeps their content from guests (design §8.10).
   if (post.deleted || post.members_only) {
@@ -239,9 +251,7 @@ export function PostCard({
               aria-expanded={parentOpen}
               title={`回复 #${replyTo.floor}，点击查看`}
               onClick={() => {
-                if (!target && parentFetcher.state === "idle") {
-                  void parentFetcher.load(`/t/${threadId}/p/${replyTo.id}`);
-                }
+                if (!target) fetchedParent.load();
                 setParentOpen(!parentOpen);
               }}
               className={cn(
@@ -261,7 +271,7 @@ export function PostCard({
               </span>
             </button>
           )}
-          {post.via === "qq" && <Archived post={post} threadId={threadId} />}
+          {post.via === "qq" && <Archived post={post} />}
           {post.via === "agent" && (
             <span
               title="通过本人的 Agent 发布"
@@ -278,9 +288,7 @@ export function PostCard({
                 aria-label="编辑记录"
                 title={`编辑于 ${stamp(post.edited_at, now)}，查看编辑记录`}
                 onClick={() => {
-                  if (historyFetcher.state === "idle") {
-                    void historyFetcher.load(`/t/${threadId}/p/${post.id}/revisions`);
-                  }
+                  revisions.load();
                   history.current?.showModal();
                 }}
                 className="-m-1 rounded p-1 hover:bg-accent hover:text-foreground"
@@ -318,7 +326,9 @@ export function PostCard({
             {target ? (
               <PostPreview post={target} jump="up" onJump={onJump} />
             ) : (
-              <p className="py-3 text-meta animate-pulse text-muted-foreground">加载中…</p>
+              <p className="py-3 text-meta">
+                <LoadingNote problem={fetchedParent.problem} />
+              </p>
             )}
           </div>
         )}
@@ -327,19 +337,14 @@ export function PostCard({
 
         {/* Relative: the boost input floats from this row when there are no boosts yet. */}
         <div className="relative mt-4 flex flex-wrap items-center gap-x-1 gap-y-2">
-          <ReactionSummary
-            sorted={reaction.sorted}
-            source={`/t/${threadId}/p/${post.id}/reactions`}
-          />
+          <ReactionSummary sorted={reaction.sorted} postId={post.id} />
           {post.reply_count > 0 && (
             <Button
               variant="ghost"
               size="sm"
               aria-expanded={repliesOpen}
               onClick={() => {
-                if (!repliesFetcher.data && repliesFetcher.state === "idle") {
-                  void repliesFetcher.load(`/t/${threadId}/p/${post.id}/replies`);
-                }
+                if (!replies.data) replies.load();
                 setRepliesOpen(!repliesOpen);
               }}
               className={cn("text-muted-foreground", repliesOpen && "bg-accent text-foreground")}
@@ -383,8 +388,7 @@ export function PostCard({
                       className={menuItem}
                       onClick={() => {
                         close();
-                        editing.current = true;
-                        void source.load(`/t/${threadId}/p/${post.id}?body=markdown`);
+                        edit();
                       }}
                     >
                       <Pencil /> 编辑
@@ -474,47 +478,47 @@ export function PostCard({
         {repliesOpen && (
           // A rule down the avatars ties the replies to this floor.
           <ol className="relative mt-3 animate-in fade-in slide-in-from-top-2 duration-300 before:absolute before:top-4 before:bottom-8 before:left-[1.125rem] before:w-0.5 before:rounded-full before:bg-border">
-            {repliesFetcher.data ? (
-              repliesFetcher.data.map((r) => (
+            {replies.data ? (
+              replies.data.map((r) => (
                 <li key={r.id}>
                   <PostPreview post={r} jump="down" onJump={onJump} />
                 </li>
               ))
             ) : (
-              <li className="py-3 pl-12 text-meta animate-pulse text-muted-foreground">加载中…</li>
+              <li className="py-3 pl-12 text-meta">
+                <LoadingNote problem={replies.problem} />
+              </li>
             )}
           </ol>
         )}
       </div>
 
-      {reporting && (
-        <ReportDialog threadId={threadId} target={reporting} onClose={() => setReporting(null)} />
-      )}
+      {reporting && <ReportDialog target={reporting} onClose={() => setReporting(null)} />}
       {post.edited_at !== null && post.can.includes("history") && (
-        <HistoryDialog ref={history} floor={post.floor} revisions={historyFetcher.data} now={now} />
+        <HistoryDialog
+          ref={history}
+          floor={post.floor}
+          revisions={revisions.data}
+          problem={revisions.problem}
+          now={now}
+        />
       )}
     </li>
   );
 }
 
-type Revision = {
-  rev: number;
-  title: string | null;
-  body: string;
-  editor: UserBrief;
-  created_at: number;
-};
-
 // A floor collected from the group chats says so, and members can flag it as wrongly collected
 // with the flag in that label, pressing again to take that back (design §6.5). Phones show no
 // tooltip, so a saved flag says what it did.
-function Archived({ post, threadId }: { post: PostItem; threadId: number }) {
+function Archived({ post }: { post: PostItem }) {
   const me = useMe();
   const { value: flagged, save } = useSavedValue(
     post.my_archive_flag ?? false,
-    `/t/${threadId}`,
-    "flagged",
-    (raw) => raw === "true",
+    (on) => {
+      const param = { id: String(post.id) };
+      const flag = browserApi.posts[":id"]["archive-flag"];
+      return answered(on ? flag.$put({ param }) : flag.$delete({ param }));
+    },
     (saved) => (saved ? "已反馈收录有误，再点一下可以撤回" : "已撤回反馈"),
   );
   return (
@@ -532,9 +536,7 @@ function Archived({ post, threadId }: { post: PostItem; threadId: number }) {
           aria-label="收录有误"
           aria-pressed={flagged}
           title={flagged ? "已反馈收录有误，再点一下撤回" : "串台、截断或答非所问时，反馈收录有误"}
-          onClick={() =>
-            save({ intent: "archive-flag", post_id: post.id, flagged: String(!flagged) })
-          }
+          onClick={() => save(!flagged)}
           className={cn(
             "relative ml-0.5 border-l border-foreground/15 pl-1.5 after:absolute after:-inset-x-1.5 after:-inset-y-2 hover:text-foreground",
             flagged && "text-warning hover:text-warning",
@@ -552,11 +554,13 @@ function HistoryDialog({
   ref,
   floor,
   revisions,
+  problem,
   now,
 }: {
   ref: Ref<HTMLDialogElement>;
   floor: number;
-  revisions: Revision[] | undefined;
+  revisions: InferResponseType<Api["posts"][":id"]["revisions"]["$get"], 200>["items"] | undefined;
+  problem: string | null;
   now: number;
 }) {
   return (
@@ -574,7 +578,9 @@ function HistoryDialog({
       </div>
       <ol className="divide-y overflow-y-auto">
         {revisions === undefined && (
-          <li className="px-5 py-4 text-meta animate-pulse text-muted-foreground">加载中…</li>
+          <li className="px-5 py-4 text-meta">
+            <LoadingNote problem={problem} />
+          </li>
         )}
         {revisions?.map((r) => (
           <li key={r.rev} className="px-5 py-4">

@@ -15,7 +15,7 @@ const api = testClient(app).api.v1;
 // The app as main.ts serves it, with stand-ins for React Router's pages, their data and the
 // built files.
 const server = new Hono<AppEnv>()
-  .use(countVisits(new Set(["routes/thread-floors"])))
+  .use(countVisits(new Set(["routes/similar"])))
   .route("/", app)
   .get("/missing", (c) => c.html("<p>页面不存在</p>", 404))
   .get("/assets/:file", (c) =>
@@ -130,11 +130,7 @@ describe("访问", () => {
   test("爬虫、页面上的 fetcher、页面重新取数据和出错的页面不算浏览", async () => {
     await open(`/t/${thread}`, "10.0.0.3", "Mozilla/5.0 (compatible; Googlebot/2.1)");
     await open(`/t/${thread}`, "10.0.0.3", "ChatGPT-User/1.0");
-    await open(
-      `/t/${thread}/floors.data?after=5&_routes=routes/thread-floors`,
-      "10.0.0.3",
-      DESKTOP,
-    );
+    await open("/similar.data?text=1&_routes=routes/similar", "10.0.0.3", DESKTOP);
     await open(`/t/${thread}.data?_routes=routes/thread`, "10.0.0.3", DESKTOP, {
       referer: `${env.PUBLIC_URL}/t/${thread}`,
     });

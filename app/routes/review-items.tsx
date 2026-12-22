@@ -3,7 +3,7 @@ import { menuItem } from "~/components/disclosure";
 import { promptDialog } from "~/components/ui/dialog";
 import type { Status } from "../../server/modules/threads/types.ts";
 
-export type Review = { status: "visible" | "hidden"; reason: string };
+export type Review = { status: "visible" | "hidden"; reason?: string };
 
 // What a moderator can do to a thread or floor in each state, as menu items; see design §8.4.
 // Hiding asks for a reason, which the author is told.
@@ -26,7 +26,7 @@ export function ReviewItems({
             status === "pending" ? "不通过" : "隐藏",
           )
         : "";
-    if (reason !== null) onReview({ status: to, reason: reason.trim() });
+    if (reason !== null) onReview({ status: to, reason: reason.trim() || undefined });
   }
   if (status === "pending") {
     return (

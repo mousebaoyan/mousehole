@@ -1,3 +1,5 @@
+import type { InferRequestType } from "hono/client";
+import type { Api } from "~/api-types";
 import { unixNow } from "~/time";
 
 // `my_anonymity` as in the thread's details: how one's replies there go out (design §8.12).
@@ -151,6 +153,54 @@ export function lotteryReady(lottery: LotteryDraft) {
 // Unix seconds: some days from now, or the time picked.
 export function deadlineOf(days: number | null, at: number | null) {
   return days === null ? at : unixNow() + days * 86_400;
+}
+
+type NewThread = InferRequestType<Api["threads"]["$post"]>["json"];
+
+// What each kind adds to a new thread. A 保研定位 thread is a poll the forum sets up (design §8.14).
+const KIND_FIELDS: Record<Kind, (content: Content) => Partial<NewThread>> = {
+  discussion: () => ({ kind: "discussion" }),
+  question: () => ({ kind: "question" }),
+  poll: ({ poll }) => ({
+    kind: "poll",
+    poll: {
+      options: filledOptions(poll),
+      multiple: poll.multiple,
+      max_choices: poll.multiple ? poll.max_choices : null,
+      anonymous: poll.anonymous,
+      results: poll.results,
+      closes_at: deadlineOf(poll.days, poll.closes_at),
+    },
+  }),
+  positioning: ({ positioning, title, text }) => ({
+    kind: "poll",
+    poll: { preset: "positioning", rows: filledSchools(positioning) },
+    title: title.trim() ? title : positioningTitle(positioning),
+    content: { markdown: positioningBody(positioning, text) },
+  }),
+  lottery: ({ lottery }) => ({
+    kind: "lottery",
+    lottery: {
+      prizes: filledPrizes(lottery),
+      entry: lottery.entry,
+      min_level: lottery.min_level,
+      // No time picked yet is refused as one already past.
+      draws_at: deadlineOf(lottery.days, lottery.draws_at) ?? 0,
+    },
+  }),
+};
+
+// A new thread as the API takes it.
+export function newThread(content: Content): NewThread {
+  return {
+    board: content.board,
+    title: content.title,
+    content: { markdown: content.text },
+    tags: content.tags,
+    anonymous: content.anonymous,
+    anonymous_replies: content.anonymousReplies,
+    ...KIND_FIELDS[content.kind](content),
+  };
 }
 
 export const KINDS = [

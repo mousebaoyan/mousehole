@@ -1,20 +1,16 @@
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
-import { Link, useFetcher } from "react-router";
+import { Link } from "react-router";
 import { cn } from "~/cn";
 import {
   type ComposerTarget,
   type Content,
-  deadlineOf,
   filledOptions,
-  filledPrizes,
-  filledSchools,
   type LotteryDraft,
   lotteryReady,
+  newThread,
   type PollDraft,
-  positioningBody,
   type PositioningDraft,
   positioningReady,
-  positioningTitle,
   type SaveState,
   type Writing,
 } from "~/components/composer-content";
@@ -40,6 +36,8 @@ import {
 import { MarkdownEditor, PHONE } from "~/components/markdown-editor";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
+import { browserApi } from "~/browser-api";
+import { answered, useSending } from "~/requests";
 
 const HEIGHT_KEY = "composer-height";
 const MIN_HEIGHT = 240;
@@ -86,9 +84,6 @@ function useFreeViewport() {
   return free;
 }
 
-// What the page actions answer: the new thread's ID, or the floor posted or changed.
-type Sent = { ok: true; id?: number; floor?: number } | { ok: false; message: string };
-
 // Docked at the bottom like Discourse's: the page stays readable above it, a spacer of the
 // same height keeps the end of the page reachable, and the dragged height is remembered. On a
 // phone a new thread, with its many fields, takes the whole screen. Swipes on the composer
@@ -119,9 +114,8 @@ export function ComposerPanel({
   );
   const free = useFreeViewport();
   const drag = useRef<{ y: number; height: number } | null>(null);
-  const sending = useFetcher<Sent>();
+  const { busy, problem, send: post } = useSending();
   const { target, content, collapsed } = writing;
-  const busy = sending.state !== "idle";
   const { label, Icon, field } = SEND[target.mode];
   // Whether a reply's author may choose to be anonymous, and whether it goes out so: said on the
   // send button, where it can't be missed (design §8.12).
@@ -145,71 +139,36 @@ export function ComposerPanel({
   const setLottery = (next: LotteryDraft) => onChange({ ...content, lottery: next });
   const setPositioning = (next: PositioningDraft) => onChange({ ...content, positioning: next });
 
-  useEffect(() => {
-    if (sending.state !== "idle" || !sending.data?.ok) return;
-    const { id, floor } = sending.data;
-    onPosted(target.mode === "thread" ? `/t/${id}` : `/t/${target.thread.id}?floor=${floor}`);
-  }, [sending.state, sending.data, target, onPosted]);
+  // Posts what is written; the path of what it became.
+  async function posted() {
+    if (target.mode === "thread") {
+      const res = await answered(browserApi.threads.$post({ json: newThread(content) }));
+      return `/t/${(await res.json()).id}`;
+    }
+    const body = { markdown: content.text };
+    if (target.mode === "edit") {
+      const { id, floor } = target.post;
+      await answered(
+        browserApi.posts[":id"].$patch({ param: { id: String(id) }, json: { content: body } }),
+      );
+      return `/t/${target.thread.id}?floor=${floor}`;
+    }
+    const { id } = target.thread;
+    const res = await answered(
+      browserApi.threads[":id"].posts.$post({
+        param: { id: String(id) },
+        json: {
+          content: body,
+          reply_to_id: target.replyTo?.id,
+          anonymous: choosing ? content.anonymous : undefined,
+        },
+      }),
+    );
+    return `/t/${id}?floor=${(await res.json()).floor}`;
+  }
 
   function send() {
-    if (!ready || busy) return;
-    const options = { method: "post", defaultShouldRevalidate: false } as const;
-    if (target.mode === "thread") {
-      const form = new FormData();
-      form.set(
-        "title",
-        withPositioning && !content.title.trim()
-          ? positioningTitle(content.positioning)
-          : content.title,
-      );
-      form.set("board", content.board);
-      form.set("kind", content.kind);
-      form.set(
-        "markdown",
-        withPositioning ? positioningBody(content.positioning, content.text) : content.text,
-      );
-      for (const tag of content.tags) form.append("tags", tag);
-      form.set("anonymous", String(content.anonymous));
-      form.set("anonymous_replies", String(content.anonymousReplies));
-      if (content.kind === "poll") {
-        const { poll } = content;
-        for (const option of filledOptions(poll)) form.append("options", option);
-        form.set("multiple", String(poll.multiple));
-        form.set("max_choices", poll.multiple ? String(poll.max_choices ?? "") : "");
-        form.set("poll_anonymous", String(poll.anonymous));
-        form.set("results", poll.results);
-        form.set("closes_at", String(deadlineOf(poll.days, poll.closes_at) ?? ""));
-      }
-      if (withPositioning) {
-        for (const school of filledSchools(content.positioning)) form.append("schools", school);
-      }
-      if (content.kind === "lottery") {
-        const { lottery } = content;
-        for (const prize of filledPrizes(lottery)) {
-          form.append("prize_names", prize.name);
-          form.append("prize_winners", String(prize.winners));
-        }
-        form.set("entry", lottery.entry);
-        form.set("min_level", String(lottery.min_level));
-        form.set("draws_at", String(deadlineOf(lottery.days, lottery.draws_at) ?? ""));
-      }
-      void sending.submit(form, { ...options, action: "/new" });
-    } else if (target.mode === "edit") {
-      const { id, floor } = target.post;
-      void sending.submit(
-        { intent: "edit-post", post_id: id, floor, markdown: content.text },
-        { ...options, action: `/t/${target.thread.id}` },
-      );
-    } else {
-      void sending.submit(
-        {
-          markdown: content.text,
-          ...(target.replyTo && { reply_to_id: target.replyTo.id }),
-          ...(choosing && { anonymous: content.anonymous }),
-        },
-        { ...options, action: `/t/${target.thread.id}/reply` },
-      );
-    }
+    if (ready && !busy) void post(async () => onPosted(await posted()));
   }
 
   function resize(next: number) {
@@ -336,9 +295,9 @@ export function ComposerPanel({
                   <label htmlFor={anonymousId}>匿名</label>
                 </span>
               )}
-              {sending.data && !sending.data.ok ? (
+              {problem ? (
                 <p role="alert" className="min-w-0 truncate text-meta text-destructive">
-                  {sending.data.message}
+                  {problem}
                 </p>
               ) : (
                 saveState && (

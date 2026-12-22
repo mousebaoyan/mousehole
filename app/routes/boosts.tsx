@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useFetcher, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { cn } from "~/cn";
 import { Check, Flag, Rocket, Trash2, X } from "~/components/icons";
 import type { PostItem, Writer } from "~/api-types";
@@ -9,7 +9,8 @@ import { Button } from "~/components/ui/button";
 import { UserAvatar } from "~/components/user-avatar";
 import { isMine, useShown } from "~/components/writer";
 import { useMe } from "~/forum";
-import { useSavedValue } from "~/saved-value";
+import { browserApi } from "~/browser-api";
+import { answered, useLoaded, useSavedValue, useSending } from "~/requests";
 import { confirmDialog } from "~/components/ui/dialog";
 import { toast } from "~/components/ui/toast";
 
@@ -17,8 +18,6 @@ const BOOST_MAX = 16;
 
 // Counts what people see as characters, so an emoji is one.
 const graphemes = new Intl.Segmenter("zh", { granularity: "grapheme" });
-
-type Boost = PostItem["boosts"][number];
 
 // The reader's own boost has no id here when it was just left; it is changed through the
 // rocket, never by id.
@@ -33,16 +32,20 @@ export type Self = { alias: number | null; anonymous: boolean };
 
 // The floor's boosts as loaded, or all of them once asked for, with the reader's own as it
 // stands: in its place when changed, last when new.
-export function useBoosts(post: PostItem, threadId: number, self: Self) {
+export function useBoosts(post: PostItem, self: Self) {
   const me = useMe();
-  const all = useFetcher<{ items: Boost[] }>();
-  const { value: mine, save } = useSavedValue(
-    post.my_boost,
-    `/t/${threadId}`,
-    "body",
-    (body) => body || null,
-  );
-  const loaded: Shown[] = all.data?.items ?? post.boosts;
+  const param = { id: String(post.id) };
+  const all = useLoaded(async () => {
+    const res = await answered(browserApi.posts[":id"].boosts.$get({ param }));
+    return (await res.json()).items;
+  }, toast);
+  const { value: mine, save } = useSavedValue(post.my_boost, (body) => {
+    const { boost } = browserApi.posts[":id"];
+    return body === null
+      ? answered(boost.$delete({ param }))
+      : answered(boost.$put({ param, json: { body } }));
+  });
+  const loaded: Shown[] = all.data ?? post.boosts;
   let shown = loaded;
   if (me) {
     const own = loaded.findIndex((b) => isMine(b.user, me, self.alias));
@@ -68,11 +71,9 @@ export function useBoosts(post: PostItem, threadId: number, self: Self) {
     shown,
     hidden: count - shown.length,
     mine,
-    save: (body: string | null) => save({ intent: "boost", post_id: post.id, body: body ?? "" }),
-    loadingAll: all.state !== "idle",
-    loadAll: () => {
-      void all.load(`/t/${threadId}/p/${post.id}/boosts`);
-    },
+    save,
+    loadingAll: all.loading,
+    loadAll: all.load,
   };
 }
 
@@ -92,12 +93,10 @@ export function BoostChip({
   // Missing for one's own boosts and for guests.
   onReport?: () => void;
 }) {
-  const removing = useFetcher<{ ok: true } | { ok: false; message: string }>();
-  useEffect(() => {
-    if (removing.state === "idle" && removing.data?.ok === false) toast(removing.data.message);
-  }, [removing.state, removing.data]);
+  const [removed, setRemoved] = useState(false);
+  const removing = useSending(toast);
   const user = useShown()(boost.user);
-  if (removing.state !== "idle" || removing.data?.ok) return null;
+  if (removing.busy || removed) return null;
 
   const content = (
     <>
@@ -142,10 +141,11 @@ export function BoostChip({
                 onClick={async () => {
                   close();
                   if (!(await confirmDialog("删除这条短评？", "删除"))) return;
-                  void removing.submit(
-                    { intent: "remove-boost", boost_id: id },
-                    { method: "post", action: `/t/${threadId}`, defaultShouldRevalidate: false },
-                  );
+                  void removing.send(async () => {
+                    const param = { id: String(id) };
+                    await answered(browserApi.boosts[":id"].$delete({ param, json: {} }));
+                    setRemoved(true);
+                  });
                 }}
               >
                 <Trash2 /> 删除短评

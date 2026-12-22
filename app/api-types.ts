@@ -11,5 +11,7 @@ export type PostItem = InferResponseType<
   200
 >["items"][number];
 export type UserBrief = ThreadItem["posters"][number];
+// Someone found by name or QQ number.
+export type UserFound = InferResponseType<Api["users"]["$get"], 200>["items"][number];
 // A person, or someone anonymous by their number in the thread (design §8.12).
 export type Writer = PostItem["author"];

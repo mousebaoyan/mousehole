@@ -40,9 +40,9 @@ test/                   Vitest 的全局准备：测试用的数据库
 
 依赖只能单向：页面 → `/api/v1` → 接口（`routes.ts` 等接口文件）→ 服务（`service.ts` 等服务文件）→ 数据库。不能反过来，也不能跳层。
 
-- **页面**（React Router 的路由模块）：loader 和 action 在进程内调用 `/api/v1`，不直接调用服务，也不查数据库。这样网页能做的事，bot 一定也能做。调用方式是 `context.get(apiContext)` 拿到的 Hono `hc` 客户端：它带着访客自己的 Cookie 等请求头，经 `app.request()` 在进程内完成，类型来自接口定义。登录、退出这类会写 Cookie 的接口，action 要用 `cookiesFrom()` 把 Set-Cookie 转给浏览器。
+- **页面**（React Router 的路由模块）：loader 和 action 在进程内、浏览器里的点击和输入从外面，都调用 `/api/v1`，不直接调用服务，也不查数据库。这样网页能做的事，bot 一定也能做。loader 和 action 里的调用方式是 `context.get(apiContext)` 拿到的 Hono `hc` 客户端：它带着访客自己的 Cookie 等请求头，经 `app.request()` 在进程内完成，类型来自接口定义。登录、退出这类会写 Cookie 的接口，action 要用 `cookiesFrom()` 把 Set-Cookie 转给浏览器。
 - **MCP 的工具**（`server/agent/`）和页面一样：带着令牌的持有人在进程内调 `/api/v1`，不直接调用服务，权限、限额和操作日志都和接口一致。
-- 关页面时也要送达的请求（阅读记录）不走 action，由浏览器直接用 `fetch` 加 `keepalive: true` 调 `/api/v1`，页面卸载后请求照样发出。同源请求带着 Cookie 和 Origin，认证和 CSRF 检查照常。
+- 关页面时也要送达的请求（阅读记录）由浏览器直接用 `fetch` 加 `keepalive: true` 调 `/api/v1`，页面卸载后请求照样发出。同源请求带着 Cookie 和 Origin，认证和 CSRF 检查照常。
 - **接口**（Hono + `@hono/zod-openapi`）：校验参数、认证和鉴权，然后调用服务、返回结果，不写业务逻辑。
 - **服务**：业务逻辑都在这里。一个业务动作一个函数，事务也在这里开。服务不碰 HTTP：不读请求头，不返回响应对象，参数是普通的值，出错就抛业务错误。
 - **谁能做什么**：帖子和楼层的规则都在 `threads/rights.ts`，一条规则一个函数，返回不行的原因或 `null`。服务用它拒绝，接口用同一条算出 `can`（自己能做的操作），页面只按 `can` 显示，不自己按角色和等级算；版块同理，看 `can_read` 和 `can_post`。
@@ -92,7 +92,9 @@ test/                   Vitest 的全局准备：测试用的数据库
 
 ## 4. 前端
 
-- 数据走 loader 和 action，提交用 `<Form>` 或 `useFetcher`。上传图片是例外：编辑器用 `app/browser-api.ts` 直接 `POST /api/v1/uploads`，文件大，经过 action 要多读一遍、多传一次。不用 `useEffect` 拉数据或同步派生状态，不引入全局状态库和请求库（Redux、Zustand、TanStack Query 等）。GET 的 `<Form>` 写明 `action`：不写时用当前地址，服务端会把查询串重新编码，地址里有空格、冒号这类字符时和浏览器里的对不上，页面激活时报不一致；查询串本来就会被表单字段换掉。
+- 页面打开时要显示的数据走 loader；自成一页的表单（登录、设置、后台、合并帖子）走 action，提交用 `<Form>` 或 `useFetcher`。
+- 页面上点一下、输入时发生的事（回应、关注、投票、发帖、往后的楼层、资料卡、预览、上传图片）在事件处理里用 `app/browser-api.ts` 的 `browserApi` 直接调 `/api/v1`，不为它们另写转一手的路由。等待、失败和先显示后保存由 `app/requests.ts` 的 `useSending`、`useLoaded`、`useSavedValue` 统一处理，出错时显示接口给的 `message`。
+- 不用 `useEffect` 拉数据或同步派生状态（编辑器随输入取预览和提及的名单是例外），不引入全局状态库和请求库（Redux、Zustand、TanStack Query 等）。GET 的 `<Form>` 写明 `action`：不写时用当前地址，服务端会把查询串重新编码，地址里有空格、冒号这类字符时和浏览器里的对不上，页面激活时报不一致；查询串本来就会被表单字段换掉。
 - React Compiler 已开启，不手写 `useMemo`、`useCallback`、`memo`。
 - 组件先用 shadcn/ui（用它的 CLI 加进仓库再改）；样式写 Tailwind 工具类，除了主题变量不写单独的 CSS。
 - 界面控件统一用 `components/ui/` 里的组件：按钮、输入框、下拉框、复选框、单选、开关、对话框、确认框和轻提示。页面里不直接写原生的 `<select>`、复选框和单选框，也不用浏览器的 `confirm`、`alert`、`prompt`：它们的样子跟着系统走，和站点对不上。缺的组件先补进 `components/ui/`，再在页面里用。下拉框（`Select`）和菜单一样，弹出的是站点自己的面板，不是系统的选择列表；确认和填理由用 `confirmDialog`、`promptDialog`，失败提示用 `toast`，都可以在事件处理里直接调用，lint 的 `no-alert` 会拦下浏览器自带的那几个。

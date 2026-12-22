@@ -1,18 +1,17 @@
-import { useEffect, useState } from "react";
-import { useFetcher } from "react-router";
+import { useState } from "react";
+import { browserApi } from "~/browser-api";
 import { cn } from "~/cn";
 import { ChartBar, Check } from "~/components/icons";
 import type { ThreadDetail } from "~/api-types";
-import { PeoplePopover } from "~/components/people-popover";
+import { PeoplePopover, type Person } from "~/components/people-popover";
 import { Button } from "~/components/ui/button";
 import { Checkbox, Radio } from "~/components/ui/checkbox";
 import { confirmDialog } from "~/components/ui/dialog";
 import { toast } from "~/components/ui/toast";
+import { answered, useSending } from "~/requests";
 import { stamp } from "~/time";
 
 type Poll = NonNullable<ThreadDetail["poll"]>;
-
-type Sent = { ok: true; poll: Poll } | { ok: false; message: string };
 
 // Under a poll thread's opening post (design §8.11). The counts show once the reader has voted
 // or the poll is over, unless its author shows them all along; until then it is a form.
@@ -30,26 +29,27 @@ export function PollCard({
   canClose: boolean;
   now: number;
 }) {
-  const sending = useFetcher<Sent>();
-  const poll = sending.data?.ok ? sending.data.poll : loaded;
+  const [poll, setPoll] = useState(loaded);
   const mine = poll.my_votes ?? [];
   const [chosen, setChosen] = useState(mine);
-  // Changing a vote lasts until the server answers again.
-  const [changingAt, setChangingAt] = useState<{ answer: Sent | undefined } | null>(null);
-  const changing = changingAt !== null && changingAt.answer === sending.data;
-  useEffect(() => {
-    if (sending.state === "idle" && sending.data && !sending.data.ok) toast(sending.data.message);
-  }, [sending.state, sending.data]);
+  const [changing, setChanging] = useState(false);
+  const { busy, send } = useSending(toast);
 
   const picking = canVote && !poll.closed && (mine.length === 0 || changing);
-  const busy = sending.state !== "idle";
   const over = poll.max_choices !== null && chosen.length > poll.max_choices;
-  const submit = (intent: string, options: number[] = []) => {
-    const form = new FormData();
-    form.set("intent", intent);
-    for (const o of options) form.append("options", String(o));
-    void sending.submit(form, { method: "post", defaultShouldRevalidate: false });
-  };
+  const api = browserApi.threads[":id"].poll;
+  const param = { id: String(threadId) };
+  const vote = (options: number[]) =>
+    void send(async () => {
+      const res = await answered(api.vote.$put({ param, json: { options } }));
+      setPoll(await res.json());
+      setChanging(false);
+    });
+  const close = () =>
+    void send(async () => {
+      const res = await answered(api.close.$post({ param }));
+      setPoll(await res.json());
+    });
 
   return (
     <section aria-label="投票" className="mt-4 rounded-2xl border bg-secondary/30 p-4">
@@ -113,7 +113,16 @@ export function PollCard({
               option={o}
               total={poll.voter_count}
               mine={mine.includes(o.id)}
-              voters={poll.anonymous ? null : `/t/${threadId}/poll/${o.id}`}
+              voters={
+                poll.anonymous
+                  ? null
+                  : async () => {
+                      const option = { ...param, option: String(o.id) };
+                      const voters = api.options[":option"].voters.$get({ param: option });
+                      const { items } = await (await answered(voters)).json();
+                      return items.map((user) => ({ user, note: null }));
+                    }
+              }
             />
           ))}
         </ul>
@@ -124,14 +133,14 @@ export function PollCard({
           <Button
             size="sm"
             disabled={busy || chosen.length === 0 || over}
-            onClick={() => submit("vote", chosen)}
+            onClick={() => vote(chosen)}
           >
             {changing ? "改票" : "投票"}
           </Button>
         )}
         {changing && (
           <>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => submit("vote")}>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => vote([])}>
               撤票
             </Button>
             <Button
@@ -139,7 +148,7 @@ export function PollCard({
               variant="ghost"
               onClick={() => {
                 setChosen(mine);
-                setChangingAt(null);
+                setChanging(false);
               }}
             >
               取消
@@ -157,7 +166,7 @@ export function PollCard({
         </span>
         {!picking && poll.options[0]?.votes === null && <span>投票后可查看结果</span>}
         {canVote && !poll.closed && mine.length > 0 && !changing && (
-          <Button size="sm" variant="ghost" onClick={() => setChangingAt({ answer: sending.data })}>
+          <Button size="sm" variant="ghost" onClick={() => setChanging(true)}>
             改票
           </Button>
         )}
@@ -167,8 +176,7 @@ export function PollCard({
             variant="ghost"
             disabled={busy}
             onClick={async () => {
-              if (await confirmDialog("确定提前结束投票？结束后无法再投票。", "结束"))
-                submit("close-poll");
+              if (await confirmDialog("确定提前结束投票？结束后无法再投票。", "结束")) close();
             }}
           >
             结束投票
@@ -311,7 +319,7 @@ function Result({
   option: Poll["options"][number];
   total: number;
   mine: boolean;
-  voters: string | null;
+  voters: (() => Promise<Person[]>) | null;
 }) {
   const percent =
     option.votes === null || total === 0 ? 0 : Math.round((option.votes / total) * 100);
@@ -329,7 +337,7 @@ function Result({
             {percent}% ·{" "}
             {voters && option.votes > 0 ? (
               <PeoplePopover
-                source={voters}
+                load={voters}
                 label={`${option.votes} 票`}
                 title={`${option.votes} 票，查看名单`}
               />

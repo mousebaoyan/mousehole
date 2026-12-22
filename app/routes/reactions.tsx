@@ -1,11 +1,13 @@
 import { useRef, useState } from "react";
-import { Link, useFetcher } from "react-router";
+import { Link } from "react-router";
 import { cn } from "~/cn";
 import { Heart } from "~/components/icons";
-import type { UserBrief } from "~/api-types";
+import type { PostItem } from "~/api-types";
 import { useDismiss } from "~/components/disclosure";
 import { UserAvatar } from "~/components/user-avatar";
-import { useSavedValue } from "~/saved-value";
+import { browserApi } from "~/browser-api";
+import { answered, useLoaded, useSavedValue } from "~/requests";
+import { LoadingNote } from "~/components/loading-note";
 
 export const REACTIONS = [
   { key: "heart", emoji: "❤️", label: "赞" },
@@ -37,50 +39,46 @@ function tabClass(active: boolean) {
 
 // The reader's reaction shows at once, and the counts the floor was loaded with follow it; a
 // failed save puts it back.
-export function useReaction(
-  post: { id: number; reactions: Reactions; my_reaction: string | null },
-  threadId: number,
-) {
-  const { value: mine, save } = useSavedValue(
-    post.my_reaction,
-    `/t/${threadId}`,
-    "emoji",
-    (emoji) => emoji || null,
-  );
+export function useReaction(post: PostItem) {
+  const before = REACTIONS.find((r) => r.key === post.my_reaction)?.key ?? null;
+  const { value: mine, save } = useSavedValue<ReactionKey | null>(before, (emoji) => {
+    const param = { id: String(post.id) };
+    const { reaction } = browserApi.posts[":id"];
+    return emoji === null
+      ? answered(reaction.$delete({ param }))
+      : answered(reaction.$put({ param, json: { emoji } }));
+  });
   const counts: Reactions = { ...post.reactions };
-  if (post.my_reaction !== null) counts[post.my_reaction] = (counts[post.my_reaction] ?? 1) - 1;
+  if (before !== null) counts[before] = (counts[before] ?? 1) - 1;
   if (mine !== null) counts[mine] = (counts[mine] ?? 0) + 1;
   const sorted = Object.entries(counts)
     .filter(([, n]) => n > 0)
     .sort(([, a], [, b]) => b - a);
-  return {
-    sorted,
-    mine,
-    choose: (emoji: ReactionKey | null) =>
-      save({ intent: "react", post_id: post.id, emoji: emoji ?? "" }),
-  };
+  return { sorted, mine, choose: save };
 }
-
-type Reactor = { user: UserBrief; emoji: string };
 
 // The most used three, stacked, and the total; opens the list of who reacted with what, fetched
 // when opened.
 export function ReactionSummary({
   sorted,
-  source,
+  postId,
 }: {
   sorted: [string, number][];
-  source: string;
+  postId: number;
 }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const list = useFetcher<{ items: Reactor[] }>();
+  const list = useLoaded(async () => {
+    const param = { id: String(postId) };
+    const res = await answered(browserApi.posts[":id"].reactions.$get({ param, query: {} }));
+    return (await res.json()).items;
+  });
   useDismiss(open, () => setOpen(false), root);
   if (sorted.length === 0) return null;
 
   const total = sorted.reduce((sum, [, n]) => sum + n, 0);
-  const reactors = (list.data?.items ?? []).filter((r) => tab === null || r.emoji === tab);
+  const reactors = (list.data ?? []).filter((r) => tab === null || r.emoji === tab);
 
   return (
     <div ref={root} className="relative">
@@ -89,7 +87,7 @@ export function ReactionSummary({
         aria-expanded={open}
         aria-label={`${total} 个表情回应，查看名单`}
         onClick={() => {
-          if (!open && list.state === "idle") void list.load(source);
+          if (!open) list.load();
           setOpen(!open);
         }}
         className="flex h-7 items-center gap-1.5 rounded-lg px-1.5 text-meta text-muted-foreground tabular-nums hover:bg-accent"
@@ -120,7 +118,9 @@ export function ReactionSummary({
           </div>
           <ul className="max-h-72 overflow-y-auto overscroll-contain py-1">
             {!list.data && (
-              <li className="px-3 py-2 animate-pulse text-muted-foreground">加载中…</li>
+              <li className="px-3 py-2">
+                <LoadingNote problem={list.problem} />
+              </li>
             )}
             {reactors.map((r) => (
               <li key={r.user.id}>

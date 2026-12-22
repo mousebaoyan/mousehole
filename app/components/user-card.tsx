@@ -1,13 +1,5 @@
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
-import { Link, useFetcher, useNavigate } from "react-router";
+import { lazy, Suspense, use, useRef, useState, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router";
 import { cn } from "~/cn";
 import { Award, UserCheck, UserPlus } from "~/components/icons";
 import { useDismiss } from "~/components/disclosure";
@@ -18,8 +10,8 @@ import { UserBadges } from "~/components/user-badges";
 import { StatusLine } from "~/components/user-status";
 import { useMe } from "~/forum";
 import type { Writer } from "~/api-types";
-import type { loader } from "~/routes/user-card";
-import { useSavedValue } from "~/saved-value";
+import { browserApi } from "~/browser-api";
+import { answered, useSavedValue } from "~/requests";
 
 // Loaded when a card with a background first opens: most pages never open one.
 const Backdrop = lazy(() => import("./backdrop.tsx").then((m) => ({ default: m.Backdrop })));
@@ -31,15 +23,19 @@ type Relatable = {
   stats: { followers: number; following: number; endorsements: number };
 };
 
-// Following someone and 认可 (design §8.7), saved through the user page's action; the counts
-// follow the reader's own changes at once.
+// Following someone and 认可 (design §8.7); the counts follow the reader's own changes at once.
 export function useRelations(user: Relatable) {
   const me = useMe();
   const navigate = useNavigate();
-  const action = `/u/${user.id}`;
   const was = { followed: user.followed ?? false, endorsed: user.endorsed ?? false };
-  const followed = useSavedValue(was.followed, action, "followed", (raw) => raw === "true");
-  const endorsed = useSavedValue(was.endorsed, action, "endorsed", (raw) => raw === "true");
+  const param = { user: String(user.id) };
+  const { follow, endorsement } = browserApi.users[":user"];
+  const followed = useSavedValue(was.followed, (on) =>
+    answered(on ? follow.$put({ param }) : follow.$delete({ param })),
+  );
+  const endorsed = useSavedValue(was.endorsed, (on) =>
+    answered(on ? endorsement.$put({ param }) : endorsement.$delete({ param })),
+  );
   return {
     self: me?.id === user.id,
     followed: followed.value,
@@ -48,11 +44,11 @@ export function useRelations(user: Relatable) {
     following: user.stats.following,
     endorsements: user.stats.endorsements + Number(endorsed.value) - Number(was.endorsed),
     follow: () => {
-      if (me) followed.save({ intent: "follow", followed: String(!followed.value) });
+      if (me) followed.save(!followed.value);
       else void navigate("/login");
     },
     endorse: () => {
-      if (me) endorsed.save({ intent: "endorse", endorsed: String(!endorsed.value) });
+      if (me) endorsed.save(!endorsed.value);
       else void navigate("/login");
     },
   };
@@ -119,24 +115,25 @@ function PersonCard({
   className?: string;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  // Loaded anew each time it opens, as following them from it changes what it says.
+  const [card, setCard] = useState<Card | null>(null);
   const root = useRef<HTMLSpanElement>(null);
-  useDismiss(open, () => setOpen(false), root);
+  useDismiss(card !== null, () => setCard(null), root);
 
   return (
     <span ref={root} className="relative min-w-0">
       <button
         type="button"
-        aria-expanded={open}
+        aria-expanded={card !== null}
         aria-label={`${user.display_name} 的资料卡`}
-        onClick={() => setOpen(!open)}
+        onClick={() => setCard(card ? null : loadCard(user.id))}
         className={cn("cursor-pointer", className)}
       >
         {children}
       </button>
-      {open && (
+      {card && (
         <CardPanel
-          id={user.id}
+          card={card}
           className={cn("absolute top-full mt-2", align === "start" ? "left-0" : "right-0")}
         />
       )}
@@ -144,43 +141,42 @@ function PersonCard({
   );
 }
 
-// The card itself, placed by the caller, loaded as it first opens. Keyed by the person, so it
-// opens with what was loaded before, wherever they are clicked on the page.
-export function CardPanel({
-  id,
-  className,
-  style,
-}: {
-  id: number;
-  className?: string;
-  style?: CSSProperties;
-}) {
-  const { data, load } = useFetcher<typeof loader>({ key: `user-card:${id}` });
-  useEffect(() => {
-    if (data === undefined) void load(`/u/${id}/card`);
-  }, [data, id, load]);
+// What a card shows, or why it couldn't be loaded: asked for as the card is opened.
+export async function loadCard(id: number) {
+  const res = await browserApi.users[":user"].$get({ param: { user: String(id) } });
+  if (res.ok) return { profile: await res.json() };
+  return { problem: (await res.json()).error.message };
+}
+
+export type Card = ReturnType<typeof loadCard>;
+
+// The card itself, placed by the caller.
+export function CardPanel({ card, className }: { card: Card; className?: string }) {
   return (
     <div
       className={cn(
         "z-50 w-72 rounded-2xl border bg-popover p-4 text-left text-sm text-popover-foreground shadow-lg animate-in fade-in zoom-in-95",
         className,
       )}
-      style={style}
     >
-      {data ? (
-        <CardBody profile={data} />
-      ) : (
-        <p className="py-6 text-center text-meta animate-pulse text-muted-foreground">加载中…</p>
-      )}
+      <Suspense
+        fallback={
+          <p className="py-6 text-center text-meta animate-pulse text-muted-foreground">加载中…</p>
+        }
+      >
+        <CardBody card={card} />
+      </Suspense>
     </div>
   );
 }
 
-// What the card loaded, the API's user.
-type Profile = NonNullable<ReturnType<typeof useFetcher<typeof loader>>["data"]>;
+type Profile = NonNullable<Awaited<Card>["profile"]>;
 export type FullProfile = Extract<Profile, { members_only: false }>;
 
-function CardBody({ profile }: { profile: Profile }) {
+function CardBody({ card }: { card: Card }) {
+  const { profile, problem } = use(card);
+  if (!profile)
+    return <p className="py-6 text-center text-meta text-muted-foreground">{problem}</p>;
   if (!profile.members_only) return <FullCard profile={profile} />;
   return (
     <>

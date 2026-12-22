@@ -977,7 +977,7 @@ QQ 群的 2000 人规模、服务器、域名和 bot 用的模型都要花钱，
 
 另外：
 
-- **爬虫**：`/robots.txt` 屏蔽 AI 训练爬虫（GPTBot、ClaudeBot、Bytespider 等）和高频采集的爬虫（AhrefsBot、SemrushBot 等）；其他爬虫只收录公开内容，不进后台、个人页面和页面内部取数据的地址。超出限速的请求在 OpenResty 就被拒掉。
+- **爬虫**：`/robots.txt` 屏蔽 AI 训练爬虫（GPTBot、ClaudeBot、Bytespider 等）和高频采集的爬虫（AhrefsBot、SemrushBot 等）；其他爬虫只收录公开内容，不进后台和个人页面。超出限速的请求在 OpenResty 就被拒掉。
 - **防盗链**：上传的图片只允许本站页面引用，别的网站的页面引用时返回 403。没有 Referer 的直接访问照常放行，在 QQ 里点开图片链接就是这种情况。头像很小，不限制。
 - **排查**：访问日志记录每个响应的字节数，方便找出占带宽的请求。
 - **退路**：带宽实在不够时，把图片和静态资源放到 Cloudflare R2 这类不收出口流量费的对象存储，经 Cloudflare 分发。代价是大陆访问会慢一些。
