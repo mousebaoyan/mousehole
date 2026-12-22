@@ -68,6 +68,12 @@ describe("搜索", () => {
     expect(await titles("聊")).toEqual(["随便聊聊"]);
   });
 
+  test("一个字母或数字和别的词一样搜正文", async () => {
+    await thread("统计作业用什么写", "推荐用 R，第 7 章有例子");
+    expect(await titles("r")).toEqual(["统计作业用什么写"]);
+    expect(await titles("7")).toEqual(["统计作业用什么写"]);
+  });
+
   test("删掉的回复搜不到；仅成员版块的只有成员搜得到；改过的内容按新的搜", async () => {
     const id = await thread("关于导师选择", "先看组里的论文");
     const removed = await reply(id, "套磁信模板");

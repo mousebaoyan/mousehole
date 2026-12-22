@@ -7,6 +7,7 @@ import { recordAudit } from "../audit/service.ts";
 import { readable } from "../boards/service.ts";
 import { shownToGuests, userBriefs, writer } from "../users/service.ts";
 import { replyAnonymity } from "./anonymity.ts";
+import { threadNotFound } from "./lock.ts";
 import { getLottery } from "./lotteries.ts";
 import { getPoll } from "./polls.ts";
 import { isPublic } from "./visibility.ts";
@@ -14,10 +15,6 @@ import { isPublic } from "./visibility.ts";
 export const FLOOR_BATCH = 20;
 // Characters of a reply shown where it is listed away from its thread.
 export const EXCERPT = 140;
-
-export function threadNotFound() {
-  return new AppError(404, "thread_not_found", "帖子不存在");
-}
 
 export function postNotFound() {
   return new AppError(404, "post_not_found", "回复不存在");
@@ -299,15 +296,9 @@ export async function assertVisible(threadId: number, reader: Reader, floor = 1)
   return thread;
 }
 
-// Someone's number in a thread: the one they have, or the next. The thread's row is locked so
-// that two people can't take the same number.
+// Someone's number in a thread: the one they have, or the next. The thread is locked by then
+// (lock.ts), so two people can't take the same number.
 export async function aliasIn(trx: Transaction<DB>, threadId: number, userId: number) {
-  await trx
-    .selectFrom("threads")
-    .select("id")
-    .where("id", "=", threadId)
-    .forNoKeyUpdate()
-    .execute();
   await trx
     .insertInto("thread_aliases")
     .values((eb) => ({

@@ -220,7 +220,7 @@ describe("群消息收录到论坛", () => {
     expect(await reply("钟快了", future)).toBeLessThanOrEqual(Math.ceil(Date.now() / 1000));
   });
 
-  test("created_at 只有 bot 收录时能带", async () => {
+  test("source 和 created_at 只有 bot 收录时能带", async () => {
     const onebot = [{ type: "text", data: { text: "没有来源" } }];
     const json = { board: "qq", title: "想改发帖时间", content: { onebot }, created_at: 1 };
     expect((await api.threads.$post({ json }, asMember)).status).toBe(400);
@@ -228,6 +228,9 @@ describe("群消息收录到论坛", () => {
     const web = as(await login(member.id));
     const res = await api.threads.$post({ json: { ...json, source: source() } }, web);
     expect(res.status).toBe(403);
+    // Without the time it would still pass for something said in a group, which costs no coin.
+    const asked = { board: "qq", title: "冒充收录的提问", content: { onebot }, source: source() };
+    expect((await api.threads.$post({ json: asked }, web)).status).toBe(403);
   });
   test("收录群里早先的话不受个人发帖的频率限制", async () => {
     const { qq } = await createUser();

@@ -109,8 +109,11 @@ export function authorizeOwner(c: Asking) {
 }
 
 // For putting words and pictures up, which muted members can't: posts, edits, reactions,
-// boosts, uploads. `archived` as for checkPermission.
+// boosts, uploads. `archived` as for checkPermission: only the bot says something came from a group.
 export function authorizePosting(c: Asking, archived = false) {
+  if (archived && c.var.token?.kind !== "bot") {
+    throw new AppError(403, "forbidden", "只有 bot 收录群聊时能带 source");
+  }
   const viewer = checkPermission(c.var.viewer, c.var.token, "act", archived);
   assertNotMuted(viewer);
   assertAgentMayPost(viewer, c.var.token);

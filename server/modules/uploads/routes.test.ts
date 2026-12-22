@@ -121,4 +121,50 @@ describe("上传图片", () => {
     expect(existsSync(file(unused.url))).toBe(false);
     expect(existsSync(file(used.url))).toBe(true);
   });
+
+  test("只在草稿或编辑记录里的图片留着", async () => {
+    const drafted = await upload(await picture(20, 10, "#10b981").png().toBuffer());
+    const replaced = await upload(await picture(20, 10, "#6366f1").png().toBuffer());
+    const res = await api.threads.$post(
+      {
+        json: {
+          board: "pics",
+          title: "换掉图片的帖子",
+          content: { markdown: `![图](${replaced.url})` },
+        },
+      },
+      member,
+    );
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    const opening = await db
+      .selectFrom("posts")
+      .select("id")
+      .where("thread_id", "=", (await res.json()).id)
+      .executeTakeFirstOrThrow();
+    const edited = await api.posts[":id"].$patch(
+      { param: { id: String(opening.id) }, json: { content: { markdown: "不要图了" } } },
+      member,
+    );
+    expect(edited.status).toBe(200);
+    await api.me.drafts[":key"].$put(
+      { param: { key: "new" }, json: { body: `![图](${drafted.url})` } },
+      member,
+    );
+
+    await db
+      .updateTable("uploads")
+      .set({ created_at: new Date(Date.now() - 2 * 86_400_000) })
+      .where("id", "in", [drafted.id, replaced.id])
+      .execute();
+    await clearUnusedUploads();
+    expect(existsSync(file(drafted.url))).toBe(true);
+    expect(existsSync(file(replaced.url))).toBe(true);
+  });
+
+  test("几个人同时传同一张图，都成功", async () => {
+    const png = await picture(1200, 600, "#f59e0b").png().toBuffer();
+    const all = await Promise.all([upload(png), upload(png), upload(png)]);
+    expect(new Set(all.map((u) => u.id)).size).toBe(1);
+    expect(existsSync(file(all[0].url))).toBe(true);
+  });
 });

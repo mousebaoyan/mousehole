@@ -6,6 +6,7 @@ import { plainText } from "../../platform/markdown.ts";
 import {
   anyQuery,
   documentTokens,
+  isLoneHan,
   phraseQuery,
   snippet,
   terms,
@@ -108,9 +109,8 @@ export type SearchFilter = {
 // older ones gradually behind, or by one of the threads' own orders. A single Han character is
 // too short to index, so it is looked for in titles instead.
 export async function search(reach: number, q: string, filter: SearchFilter, offset: number) {
-  const words = terms(q);
-  if (words.length === 0) return { hits: [], next_cursor: null };
-  const single = words.length === 1 && words[0].length === 1 && words[0][0].length === 1;
+  if (terms(q).length === 0) return { hits: [], next_cursor: null };
+  const single = isLoneHan(q);
   const query = sql`to_tsquery('simple', ${phraseQuery(q, filter.titleOnly)})`;
   let matches = visiblePosts(reach).select([
     "posts.thread_id",

@@ -7,6 +7,7 @@ import { notifyOnPost } from "../notifications/service.ts";
 import { postedAt, type Source } from "../qq/service.ts";
 import { writesAnonymously } from "../threads/anonymity.ts";
 import { countBoosts, countReaction } from "../threads/counters.ts";
+import { lockThread } from "../threads/lock.ts";
 import { aliasIn, getPost } from "../threads/service.ts";
 import { countActive } from "../users/activity.ts";
 import { shownToGuests, userBriefs, writer } from "../users/service.ts";
@@ -40,18 +41,18 @@ export async function react(
   emoji: Reaction | null,
   archived?: Archived,
 ) {
-  const at = postedAt(actor, archived?.created_at);
+  const at = postedAt(archived?.created_at);
   const post = await getPost(postId, { reach, id: viewer.id, staff: false });
   if (post.deleted_at !== null) throw new AppError(404, "post_not_found", "回复不存在");
   if (post.author_id === viewer.id) throw new AppError(403, "forbidden", "不能给自己点赞");
 
   await db.transaction().execute(async (trx) => {
+    await lockThread(trx, post.thread_id);
     const before = await trx
       .selectFrom("reactions")
       .select("emoji")
       .where("post_id", "=", postId)
       .where("user_id", "=", viewer.id)
-      .forUpdate()
       .executeTakeFirst();
     const previous = before?.emoji ?? null;
     if (previous === emoji) return;
@@ -83,12 +84,13 @@ const PAGE = 50;
 
 // Who reacted, newest first, optionally with one emoji only; the cursor is how many were shown.
 export async function listReactions(
-  reach: number,
+  reader: Reader,
   postId: number,
   emoji: Reaction | undefined,
   offset: number,
 ) {
-  await getPost(postId, { reach, id: null, staff: false });
+  const post = await getPost(postId, reader);
+  if (post.members_only) return { items: [], next: null };
   let query = db
     .selectFrom("reactions")
     .select(["user_id", "emoji", "created_at"])
@@ -128,18 +130,13 @@ export async function setBoost(
   body: string,
   archived?: Archived,
 ) {
-  const at = postedAt(actor, archived?.created_at);
+  const at = postedAt(archived?.created_at);
   const post = await getPost(postId, { reach, id: viewer.id, staff: false });
   if (post.deleted_at !== null) throw new AppError(404, "post_not_found", "回复不存在");
-  // As the person writes in this thread: anonymous or not (design §8.12).
-  const thread = await db
-    .selectFrom("threads")
-    .select(["author_id", "author_anonymous", "anonymous_replies"])
-    .where("id", "=", post.thread_id)
-    .executeTakeFirstOrThrow();
-  const anonymous = writesAnonymously(thread, viewer.id);
   const via = archived ? "qq" : actor.via;
   const row = await db.transaction().execute(async (trx) => {
+    // As the person writes in this thread: anonymous or not (design §8.12).
+    const anonymous = writesAnonymously(await lockThread(trx, post.thread_id), viewer.id);
     const { replaced, ...saved } = await trx
       .insertInto("boosts")
       .values({ post_id: postId, user_id: viewer.id, body, anonymous, created_at: at, via })
@@ -254,9 +251,10 @@ export async function exportOwnBoosts(userId: number) {
     .execute();
 }
 
-export async function listBoosts(reach: number, postId: number) {
-  await getPost(postId, { reach, id: null, staff: false });
-  const rows = await selectBoosts(reach)
+export async function listBoosts(reader: Reader, postId: number) {
+  const post = await getPost(postId, reader);
+  if (post.members_only) return [];
+  const rows = await selectBoosts(reader.reach)
     .where("boosts.post_id", "=", postId)
     .orderBy("boosts.created_at")
     .orderBy("boosts.id")

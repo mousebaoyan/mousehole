@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
@@ -35,10 +35,16 @@ export function uploadName(src: string) {
   return NAME.exec(src)?.[1] ?? null;
 }
 
-// Written beside and then renamed, so a file is either missing or complete.
+// Written beside and then renamed, so a file is either missing or complete; under a name of its
+// own, as two people may upload the same picture at once.
 async function save(path: string, data: Buffer) {
-  await writeFile(`${path}.tmp`, data);
-  await rename(`${path}.tmp`, path);
+  const part = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(part, data);
+    await rename(part, path);
+  } finally {
+    await rm(part, { force: true });
+  }
 }
 
 // The same picture uploaded again is the same file: it is found by the hash of what was sent.
@@ -157,7 +163,6 @@ export async function linkUploads(trx: Transaction<DB>, postId: number, srcs: st
     ON CONFLICT DO NOTHING`.execute(trx);
 }
 
-// Uploads no post has used within a day of being uploaded go, files and all.
 // Both sizes of every stored image, for the admin overview.
 export async function uploadBytes() {
   const { bytes } = await db
@@ -167,6 +172,14 @@ export async function uploadBytes() {
   return bytes;
 }
 
+// Whether some text kept in `table` shows an upload.
+function shownIn(table: "drafts" | "post_revisions") {
+  return sql<boolean>`EXISTS (SELECT 1 FROM ${sql.table(table)}
+    WHERE strpos(body, encode(uploads.sha256, 'hex')) > 0)`;
+}
+
+// Uploads that nothing has used within a day of being uploaded go, files and all: no floor, nor a
+// draft still being written or the edit history, which only a floor's own images are linked for.
 export async function clearUnusedUploads() {
   const gone = await db
     .deleteFrom("uploads")
@@ -178,6 +191,7 @@ export async function clearUnusedUploads() {
         ),
       ),
     )
+    .where(sql<boolean>`NOT ${shownIn("drafts")} AND NOT ${shownIn("post_revisions")}`)
     .returning(sql<string>`encode(sha256, 'hex')`.as("hex"))
     .execute();
   for (const { hex } of gone) {

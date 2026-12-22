@@ -118,6 +118,10 @@ async function floors(thread: number, who: Who) {
   return (await res.json()).items.map((p) => [p.floor, p.status]);
 }
 
+function at(day: number) {
+  return new Date(Date.UTC(2026, 10, day));
+}
+
 describe("先审后发", () => {
   test("成员发的帖子等待审核：只有作者和版主能看到，不计数，插件收到 content.pending", async () => {
     const board = await newBoard("before");
@@ -257,6 +261,54 @@ describe("隐藏和恢复", () => {
 
     await Promise.all([remove("threads", thread.id), remove("threads", thread.id)]);
     expect(await counts(board, thread.id)).toEqual({ threads: 0, posts: 0, replies: 1 });
+  });
+
+  test("最后一层被删除、隐藏时，最后活动退回前一层的时间和人；恢复后回来", async () => {
+    const slug = await newBoard("after");
+    const { id } = await newThread(slug);
+    const [first, second, third] = [
+      await reply(id),
+      await reply(id, other),
+      await reply(id, author.who),
+    ];
+    for (const [i, post] of [first, second, third].entries()) {
+      await db
+        .updateTable("posts")
+        .set({ created_at: at(i + 1) })
+        .where("id", "=", post.id)
+        .execute();
+    }
+    await db
+      .updateTable("posts")
+      .set({ created_at: at(0) })
+      .where("thread_id", "=", id)
+      .where("floor", "=", 1)
+      .execute();
+    await db
+      .updateTable("threads")
+      .set({ last_post_at: at(3) })
+      .where("id", "=", id)
+      .execute();
+    const last = () =>
+      db
+        .selectFrom("threads")
+        .select(["last_post_at", "last_poster_id"])
+        .where("id", "=", id)
+        .executeTakeFirstOrThrow();
+    const byAuthor = author.id;
+    const { last_poster_id } = await last();
+    expect(last_poster_id).toBe(byAuthor);
+
+    // Not the newest: nothing moves.
+    await remove("posts", first.id);
+    expect(await last()).toEqual({ last_post_at: at(3), last_poster_id: byAuthor });
+    await remove("posts", third.id);
+    expect((await last()).last_post_at).toEqual(at(2));
+    expect((await last()).last_poster_id).not.toBe(byAuthor);
+    await setPost(second.id, "hidden");
+    expect(await last()).toEqual({ last_post_at: at(0), last_poster_id: byAuthor });
+    await setPost(second.id, "visible");
+    expect((await last()).last_post_at).toEqual(at(2));
   });
 
   test("主楼随帖子改状态；帖子隐藏时不能回复，也不能单独改回复的状态", async () => {

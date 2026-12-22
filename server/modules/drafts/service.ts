@@ -4,6 +4,8 @@ import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { type LotterySpec, type PollSpec, THREAD_KINDS } from "../threads/types.ts";
 import { replyAnonymity } from "../threads/anonymity.ts";
+import { isPublic } from "../threads/visibility.ts";
+import { anonymousBrief } from "../users/service.ts";
 
 // What people are still writing, saved by the composer as they type; see design §8.2. A null
 // thread is the one new thread each person may have in progress.
@@ -88,8 +90,17 @@ export async function getDraft(userId: number, threadId: number | null) {
   const row = await db
     .selectFrom("drafts")
     .leftJoin("boards", "boards.id", "drafts.board_id")
-    .leftJoin("posts as target", "target.id", "drafts.reply_to_id")
+    // One deleted or hidden since can't be answered.
+    .leftJoin("posts as target", (join) =>
+      join.onRef("target.id", "=", "drafts.reply_to_id").on(isPublic("target")),
+    )
     .leftJoin("users as target_author", "target_author.id", "target.author_id")
+    .leftJoin("thread_aliases as target_alias", (join) =>
+      join
+        .onRef("target_alias.thread_id", "=", "target.thread_id")
+        .onRef("target_alias.user_id", "=", "target.author_id")
+        .on("target.anonymous", "=", true),
+    )
     .select([
       "drafts.thread_id",
       "drafts.title",
@@ -106,33 +117,29 @@ export async function getDraft(userId: number, threadId: number | null) {
       "target.id as target_id",
       "target.floor as target_floor",
       "target_author.display_name as target_name",
+      "target_alias.number as target_alias",
     ])
     .where("drafts.user_id", "=", userId)
     .where(ofThread(threadId))
     .executeTakeFirst();
   if (!row) throw draftNotFound();
-  const { target_id, target_floor, target_name, ...draft } = row;
+  const { target_id, target_floor, target_name, target_alias, ...draft } = row;
   return {
     ...draft,
     reply_to:
       target_id === null || target_floor === null || target_name === null
         ? null
-        : { id: target_id, floor: target_floor, name: target_name },
+        : {
+            id: target_id,
+            floor: target_floor,
+            name: target_alias === null ? target_name : anonymousBrief(target_alias).display_name,
+          },
   };
 }
 
-// Saved whole each time. A reply's thread has to exist; a floor it answers that isn't in the
-// thread, or a board that is gone, is simply not kept.
+// Saved whole each time. A floor it answers that isn't in the thread, or a board that is gone, is
+// simply not kept.
 export async function saveDraft(userId: number, threadId: number | null, content: DraftContent) {
-  if (threadId !== null) {
-    const thread = await db
-      .selectFrom("threads")
-      .select("id")
-      .where("id", "=", threadId)
-      .where("deleted_at", "is", null)
-      .executeTakeFirst();
-    if (!thread) throw new AppError(404, "thread_not_found", "帖子不存在");
-  }
   // Everything but the key, the same for a first save and a later one.
   const draft = {
     title: content.title ?? "",

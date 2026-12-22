@@ -5,10 +5,12 @@ import {
   Int,
   jsonBody,
   jsonResponse,
+  readerOf,
   unix,
 } from "../../platform/http.ts";
 import { createRoute, may } from "../../platform/route.ts";
 import { MAX_BODY } from "../threads/posting.ts";
+import { assertVisible } from "../threads/service.ts";
 import { deleteDraft, DRAFT_KINDS, getDraft, listDrafts, saveDraft } from "./service.ts";
 import { LOTTERY_ENTRIES, POLL_RESULTS } from "../threads/types.ts";
 
@@ -175,7 +177,9 @@ export const draftsRoutes = createRouter()
       },
     }),
     async (c) => {
-      await saveDraft(c.var.viewer.id, c.req.valid("param").key, c.req.valid("json"));
+      const { key } = c.req.valid("param");
+      if (key !== null) await assertVisible(key, readerOf(c));
+      await saveDraft(c.var.viewer.id, key, c.req.valid("json"));
       return c.body(null, 204);
     },
   )

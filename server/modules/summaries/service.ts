@@ -6,6 +6,7 @@ import { AppError } from "../../platform/errors.ts";
 import { excerpt } from "../../platform/markdown.ts";
 import { getSettings } from "../../platform/settings.ts";
 import { recordAudit } from "../audit/service.ts";
+import { lockThreadIfThere } from "../threads/lock.ts";
 import { isPublic } from "../threads/visibility.ts";
 
 // AI summaries of busy threads, written by the bot plugin's LLM (design §8.18).
@@ -116,16 +117,24 @@ export async function saveSummary(
   if (!(await getSettings()).site.summaries) {
     throw new AppError(403, "forbidden", "AI 总结没有打开");
   }
-  const thread = await summarizable()
-    .select("floor_count")
-    .where("id", "=", threadId)
-    .executeTakeFirst();
-  if (!thread) throw notFound();
   const floors = [...new Set(summary.points.flatMap((p) => p.floors))].toSorted((a, b) => a - b);
-  if (floors.some((f) => f < 1 || f > thread.floor_count)) {
-    throw new AppError(400, "invalid_request", "引用的楼层不在这个帖子里");
-  }
   await db.transaction().execute(async (trx) => {
+    const thread = await lockThreadIfThere(trx, threadId);
+    if (thread?.status !== "visible" || thread.kind === "lottery") throw notFound();
+    if (floors.some((f) => f < 1 || f > thread.floor_count)) {
+      throw new AppError(400, "invalid_request", "引用的楼层不在这个帖子里");
+    }
+    // Written from floors deleted or hidden while the LLM was at it, which it would bring back.
+    const { cited } = await trx
+      .selectFrom("posts")
+      .select(sql<number>`count(*)::integer`.as("cited"))
+      .where("thread_id", "=", threadId)
+      .where("floor", "in", floors)
+      .where(isPublic("posts"))
+      .executeTakeFirstOrThrow();
+    if (cited < floors.length || thread.reply_count < summary.replies) {
+      throw new AppError(409, "summary_outdated", "生成期间有楼层被删除或隐藏，请重新生成");
+    }
     const saved = await trx
       .insertInto("thread_summaries")
       .values({

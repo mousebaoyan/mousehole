@@ -18,6 +18,7 @@ import { countActive } from "../users/activity.ts";
 import { membersByQq } from "../users/service.ts";
 import { replyAnonymity } from "./anonymity.ts";
 import { contentPending } from "./events.ts";
+import { lockThread } from "./lock.ts";
 import { createLottery } from "./lotteries.ts";
 import { createPoll } from "./polls.ts";
 import { addReadFloors, readFloors } from "./reading.ts";
@@ -162,7 +163,7 @@ export async function createThread(
   },
 ) {
   const reader: Reader = { reach, id: viewer.id, staff: false };
-  const at = postedAt(actor, input.created_at);
+  const at = postedAt(input.created_at);
   const board = await getBoard(input.board, reach);
   const anonymous = input.anonymous ?? false;
   assertAllowed(postingRefusal(viewer, board));
@@ -265,7 +266,7 @@ export async function createPost(
   },
 ) {
   const reader: Reader = { reach, id: viewer.id, staff: false };
-  const at = postedAt(actor, input.created_at);
+  const at = postedAt(input.created_at);
   const thread = await assertVisible(threadId, reader);
   assertAllowed(threadRules.reply({ viewer, staff: false }, thread));
   const anonymity = replyAnonymity(thread, viewer.id);
@@ -288,6 +289,7 @@ export async function createPost(
 
   const status = statusFor(thread.review_mode, viewer);
   const id = await db.transaction().execute(async (trx) => {
+    assertAllowed(threadRules.reply({ viewer, staff: false }, await lockThread(trx, threadId)));
     if (actor.via === "web") await discardDraft(trx, viewer.id, threadId);
     await countActive(trx, actor, at);
     if (replyTo !== undefined) {
@@ -302,7 +304,6 @@ export async function createPost(
         throw new AppError(400, "invalid_request", "所回复的楼层不在此帖子中，或已被删除");
       }
     }
-    // Locks the thread row, so concurrent replies take floor numbers one after another.
     const numbered = await trx
       .updateTable("threads")
       .set((eb) => ({ floor_count: eb("floor_count", "+", 1) }))

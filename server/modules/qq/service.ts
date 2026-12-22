@@ -2,7 +2,6 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { db } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
-import type { Actor } from "../../platform/access.ts";
 import { AppError } from "../../platform/errors.ts";
 import { isPublic } from "../threads/visibility.ts";
 
@@ -12,11 +11,8 @@ export type Source = { chat_type: "group" | "private"; chat_id: number; message_
 
 // Content archived from a group is dated when it was said there, which the bot gives; never
 // later than now (design §6.5).
-export function postedAt(actor: Actor, createdAt: number | undefined) {
+export function postedAt(createdAt: number | undefined) {
   if (createdAt === undefined) return sql<Date>`now()`;
-  if (actor.via !== "bot") {
-    throw new AppError(403, "forbidden", "只有 bot 收录群聊时能带 created_at");
-  }
   return sql<Date>`least(to_timestamp(${createdAt}), now())`;
 }
 

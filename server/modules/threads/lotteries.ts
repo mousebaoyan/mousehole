@@ -9,15 +9,10 @@ import { recordAudit } from "../audit/service.ts";
 import { notifyLottery } from "../notifications/service.ts";
 import { userBriefs } from "../users/service.ts";
 import { lotteryDrawn } from "./events.ts";
+import { lockThread, lockThreadIfThere } from "./lock.ts";
 import { isPublic } from "./visibility.ts";
 import type { LotterySpec, Prize } from "./types.ts";
-import {
-  assertAllowed,
-  lotteryNotFound,
-  threadRules,
-  type ThreadState,
-  type Who,
-} from "./rights.ts";
+import { assertAllowed, lotteryNotFound, threadRules, type Who } from "./rights.ts";
 
 // The lottery under a lottery thread's opening post; see design §8.13. Written with the thread and
 // fixed from then on; the forum draws it at its time, in an order anyone can check.
@@ -164,14 +159,10 @@ export async function getLottery(threadId: number, viewerId: number | null) {
 
 export type Lottery = Awaited<ReturnType<typeof getLottery>>;
 
-// The thread as the reader opened it, already checked for whether they may see it.
-type Opened = ThreadState & { id: number };
-
-// Its row, locked for the change being made, while it is still open.
-async function lockOpen(trx: Transaction<DB>, threadId: number) {
+// While it can still be entered, left or cancelled.
+async function openLottery(trx: Transaction<DB>, threadId: number) {
   const lottery = await selectLottery(trx)
     .where("lotteries.thread_id", "=", threadId)
-    .forUpdate("lotteries")
     .executeTakeFirst();
   if (!lottery) throw lotteryNotFound();
   if (lottery.cancelled_at !== null) throw new AppError(403, "lottery_closed", "抽奖已取消");
@@ -182,11 +173,12 @@ async function lockOpen(trx: Transaction<DB>, threadId: number) {
 }
 
 // Entering by button; again changes nothing.
-export async function enter(actor: Actor, who: Who, thread: Opened) {
-  assertAllowed(threadRules.enter_lottery(who, thread));
+export async function enter(actor: Actor, who: Who, threadId: number) {
   const { viewer } = who;
   await db.transaction().execute(async (trx) => {
-    const lottery = await lockOpen(trx, thread.id);
+    const thread = await lockThread(trx, threadId);
+    assertAllowed(threadRules.enter_lottery(who, thread));
+    const lottery = await openLottery(trx, thread.id);
     if (lottery.entry === "reply") throw forbidden("此抽奖通过回复帖子参与");
     if (!reaches(viewer, lottery.min_level)) {
       throw new AppError(403, "level_required", `L${lottery.min_level} 起才能参与这个抽奖`);
@@ -206,9 +198,10 @@ export async function enter(actor: Actor, who: Who, thread: Opened) {
   });
 }
 
-export async function leave(actor: Actor, viewer: Viewer, thread: Opened) {
+export async function leave(actor: Actor, viewer: Viewer, threadId: number) {
   await db.transaction().execute(async (trx) => {
-    const lottery = await lockOpen(trx, thread.id);
+    const thread = await lockThread(trx, threadId);
+    const lottery = await openLottery(trx, thread.id);
     if (lottery.entry === "reply") throw forbidden("此抽奖通过回复帖子参与，删除回复即退出");
     const removed = await trx
       .deleteFrom("lottery_entries")
@@ -226,10 +219,11 @@ export async function leave(actor: Actor, viewer: Viewer, thread: Opened) {
 }
 
 // Before the draw, by the author or a moderator; those who entered are told on the site.
-export async function cancelLottery(actor: Actor, who: Who, thread: Opened) {
-  assertAllowed(threadRules.cancel_lottery(who, thread));
+export async function cancelLottery(actor: Actor, who: Who, threadId: number) {
   await db.transaction().execute(async (trx) => {
-    const lottery = await lockOpen(trx, thread.id);
+    const thread = await lockThread(trx, threadId);
+    assertAllowed(threadRules.cancel_lottery(who, thread));
+    const lottery = await openLottery(trx, thread.id);
     await trx
       .updateTable("lotteries")
       .set({ cancelled_at: sql<Date>`now()` })
@@ -291,11 +285,11 @@ export async function drawDue() {
 // everyone: the entrants how it went, the author that it is drawn, the plugin who won.
 async function draw(threadId: number) {
   await db.transaction().execute(async (trx) => {
+    if ((await lockThreadIfThere(trx, threadId))?.status !== "visible") return;
     const lottery = await selectLottery(trx)
       .where("lotteries.thread_id", "=", threadId)
       .where("lotteries.drawn_at", "is", null)
       .where("lotteries.cancelled_at", "is", null)
-      .forUpdate("lotteries")
       .executeTakeFirst();
     if (!lottery) return;
     if (lottery.entry === "reply") {

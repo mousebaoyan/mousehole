@@ -18,10 +18,11 @@ import { linkUploads, showImages } from "../uploads/service.ts";
 import { userBriefs } from "../users/service.ts";
 import { countAnswers } from "./counters.ts";
 import { postUpdated } from "./events.ts";
+import { type LockedThread, lockThread } from "./lock.ts";
 import { assertWithinL0, AUDIT_EXCERPT, type Content, resolveContent } from "./posting.ts";
 import { withdrawPost, withdrawThread } from "./review.ts";
 import { assertAllowed, postRules, threadRules } from "./rights.ts";
-import { getPost, getThread, postNotFound, threadNotFound } from "./service.ts";
+import { getPost, getThread, postNotFound } from "./service.ts";
 import type { Status } from "./types.ts";
 
 // The old text goes into the post's edit history. A floor archived from a group is organized
@@ -35,16 +36,18 @@ export async function editPost(
 ) {
   const post = await getPost(postId, reader);
   if (post.deleted_at !== null) throw postNotFound();
-  assertAllowed(postRules.edit({ viewer, staff: reader.staff }, post));
+  const who = { viewer, staff: reader.staff };
+  assertAllowed(postRules.edit(who, post));
   const { source } = change;
   if (source) await assertNotLinked(source, postId);
   const { markdown } = await resolveContent(viewer, change.content, source, post.thread_id);
   if (markdown === post.body && !source) return post;
-  const shown = post.status === "visible" && post.thread.status === "visible";
   const { html, images, links } = await renderMarkdown(markdown, showImages);
   await assertWithinL0(viewer, source, links, null);
 
   await db.transaction().execute(async (trx) => {
+    const thread = await lockThread(trx, post.thread_id);
+    assertAllowed(postRules.edit(who, { ...post, thread }));
     if (source) await linkSource(trx, source, post.thread_id, postId);
     if (markdown === post.body) return;
     const edited = await trx
@@ -57,8 +60,10 @@ export async function editPost(
         edited_at: sql<Date>`now()`,
       }))
       .where("id", "=", postId)
-      .returning(["edit_count", sql<string>`old.body`.as("old_body")])
-      .executeTakeFirstOrThrow();
+      .where("deleted_at", "is", null)
+      .returning(["edit_count", "status", sql<string>`old.body`.as("old_body")])
+      .executeTakeFirst();
+    if (!edited) throw postNotFound();
     await trx
       .insertInto("post_revisions")
       .values({
@@ -70,7 +75,9 @@ export async function editPost(
       .execute();
     await linkUploads(trx, postId, images);
     await indexPost(trx, postId);
-    if (shown) await postUpdated(trx, postId, viewer.id);
+    if (edited.status === "visible" && thread.status === "visible") {
+      await postUpdated(trx, postId, viewer.id);
+    }
     await recordAudit(trx, actor, {
       action: "post.edit",
       target_type: "post",
@@ -121,17 +128,19 @@ export async function editThread(
 ) {
   const { title, tags, board: slug, locked, pinned, featured } = change;
   const thread = await getThread(threadId, reader);
-  const who = { viewer, staff: reader.staff };
-  if (title !== undefined || tags !== undefined) assertAllowed(threadRules.edit(who, thread));
-  if (slug !== undefined) assertAllowed(threadRules.move(who, thread));
-  if (locked !== undefined) assertAllowed(threadRules.lock(who, thread));
-  if (pinned !== undefined || featured !== undefined) assertAllowed(threadRules.feature(who));
   const board = slug === undefined ? null : await getBoard(slug, reader.reach);
   if (board && !reader.staff) assertAllowed(postingRefusal(viewer, board));
   const tagIds = tags === undefined ? null : await findTags(tags);
 
   await db.transaction().execute(async (trx) => {
-    await saveThreadChange(trx, thread, viewer.id, {
+    const now = await lockThread(trx, threadId);
+    const who = { viewer, staff: reader.staff };
+    const changing = { ...thread, ...now };
+    if (title !== undefined || tags !== undefined) assertAllowed(threadRules.edit(who, changing));
+    if (slug !== undefined) assertAllowed(threadRules.move(who, changing));
+    if (locked !== undefined) assertAllowed(threadRules.lock(who, changing));
+    if (pinned !== undefined || featured !== undefined) assertAllowed(threadRules.feature(who));
+    await saveThreadChange(trx, now, viewer.id, {
       title,
       tagIds,
       board_id: board?.id,
@@ -153,7 +162,7 @@ export async function editThread(
 // post by `editorId`, kept in its history with the old title; counts follow the tags and board.
 export async function saveThreadChange(
   trx: Transaction<DB>,
-  thread: { id: number; status: Status },
+  thread: LockedThread,
   editorId: number,
   change: {
     tagIds: number[] | null;
@@ -166,15 +175,9 @@ export async function saveThreadChange(
 ) {
   const { tagIds, title, board_id, pinned, featured, locked } = change;
   const columns = { title, board_id, pinned, featured, locked };
-  const old = await trx
-    .selectFrom("threads")
-    .select(["title", "board_id", "reply_count"])
-    .where("id", "=", thread.id)
-    .forNoKeyUpdate()
-    .executeTakeFirstOrThrow();
 
   let retitled: number | null = null;
-  if (title !== undefined && title !== old.title) {
+  if (title !== undefined && title !== thread.title) {
     const opening = await trx
       .updateTable("posts")
       .set((eb) => ({ edit_count: eb("edit_count", "+", 1), edited_at: sql<Date>`now()` }))
@@ -187,7 +190,7 @@ export async function saveThreadChange(
       .values({
         post_id: opening.id,
         rev: opening.edit_count,
-        title: old.title,
+        title: thread.title,
         body: opening.body,
         editor_id: editorId,
       })
@@ -203,9 +206,9 @@ export async function saveThreadChange(
     }
   }
 
-  if (board_id !== undefined && board_id !== old.board_id && thread.status === "visible") {
-    await countBoard(trx, old.board_id, { threads: -1, posts: -old.reply_count });
-    await countBoard(trx, board_id, { threads: 1, posts: old.reply_count });
+  if (board_id !== undefined && board_id !== thread.board_id && thread.status === "visible") {
+    await countBoard(trx, thread.board_id, { threads: -1, posts: -thread.reply_count });
+    await countBoard(trx, board_id, { threads: 1, posts: thread.reply_count });
   }
 
   if (Object.values(columns).some((v) => v !== undefined)) {
@@ -216,19 +219,16 @@ export async function saveThreadChange(
 
 // Authors can take back a thread nobody has replied to; moderators can remove any.
 export async function deleteThread(actor: Actor, viewer: Viewer, reader: Reader, threadId: number) {
-  const thread = await getThread(threadId, reader);
-  assertAllowed(threadRules.delete({ viewer, staff: reader.staff }, thread));
+  const opened = await getThread(threadId, reader);
   await db.transaction().execute(async (trx) => {
-    // As the row was, locked: someone else may have just deleted or hidden it.
-    const deleted = await trx
+    const thread = { ...opened, ...(await lockThread(trx, threadId)) };
+    assertAllowed(threadRules.delete({ viewer, staff: reader.staff }, thread));
+    await trx
       .updateTable("threads")
       .set({ deleted_at: sql<Date>`now()` })
       .where("id", "=", threadId)
-      .where("deleted_at", "is", null)
-      .returning(sql<Status>`old.status`.as("status"))
-      .executeTakeFirst();
-    if (!deleted) throw threadNotFound();
-    if (deleted.status === "visible") await withdrawThread(trx, threadId, viewer.id, null);
+      .execute();
+    if (thread.status === "visible") await withdrawThread(trx, threadId, viewer.id, null);
     await recordAudit(trx, actor, {
       action: "thread.delete",
       target_type: "thread",
@@ -242,10 +242,11 @@ export async function deleteThread(actor: Actor, viewer: Viewer, reader: Reader,
 export async function deletePost(actor: Actor, viewer: Viewer, reader: Reader, postId: number) {
   const post = await getPost(postId, reader);
   if (post.deleted_at !== null) throw postNotFound();
-  assertAllowed(postRules.delete({ viewer, staff: reader.staff }, post));
 
   await db.transaction().execute(async (trx) => {
-    // A deleted answer is no longer accepted. As the row was, locked, as in deleteThread.
+    const thread = await lockThread(trx, post.thread_id);
+    assertAllowed(postRules.delete({ viewer, staff: reader.staff }, { ...post, thread }));
+    // A deleted answer is no longer accepted.
     const deleted = await trx
       .updateTable("posts")
       .set({ deleted_at: sql<Date>`now()`, accepted_at: null, accepted_by: null })

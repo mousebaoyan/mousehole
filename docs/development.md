@@ -87,6 +87,7 @@ test/                   Vitest 的全局准备：测试用的数据库
 - 新查询要有索引支撑，拿不准就看 `EXPLAIN`。新索引和用到它的查询在同一个改动里，并补进 data-model.md 的热点查询表。
 - 并发交给数据库处理：唯一约束、`ON CONFLICT`、带条件的 `UPDATE`、行锁。不要先查再写。
 - 锁一行再改用 `forNoKeyUpdate()`；`forUpdate()` 只在接着要删这一行时用。写入引用它的行（外键）时会给它加共享锁，`forUpdate()` 和这种锁冲突，两个事务容易互相等。一个事务不改好几个人的 `users` 行再锁自己的：两个人同时对着来就是死锁。
+- 改帖子或里面的东西，凡是看帖子现在的状态的，事务里第一步是 `threads/lock.ts` 的 `lockThread`，权限和计数按它返回的那一行判断，不用事务前读到的。
 - 公开、被采纳和北京时间各只有一处写法：帖子和楼层是否公开、算不算作者的、算不算回答，用 `threads/visibility.ts` 的 `isPublic`、`isShown`、`isCredited`、`isAnswer`；日期用 `platform/beijing.ts`。查询里不自己写条件，`server/conventions.test.ts` 会检查。
 - 计数和事件跟业务数据在同一个事务里写。事务里不做网络请求（发邮件、拉头像、下载图片），等事务提交以后再做。
 

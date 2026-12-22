@@ -65,10 +65,11 @@
 
 - 帖子里的每一层都是 `posts` 的一行，主楼是 `floor = 1` 的那层，没有楼中楼。`reply_to_id` 记回复的是同一帖子里的哪一层，`reply_count` 冗余有几条回复它，和发帖在同一个事务里更新。
 - 列表里的参与者：楼主加最近 20 层里最近回复的 4 个人。列表查询时按 `posts_floor` 倒着取，每个帖子最多读 20 行，不另存。
-- 发楼层：在同一个事务里先 `UPDATE threads SET floor_count = floor_count + 1 ... RETURNING floor_count` 分配楼层号，再插入回复，并更新计数和最后回复。这条 UPDATE 会锁住帖子行，同一帖子的并发回复因此按顺序拿到楼层号。
+- 改帖子和里面的东西，凡是看帖子或楼层现在的状态的（楼层、投票、抽奖、表情回应、短评、写总结、修改建议）：事务一开始用 `threads/lock.ts` 的 `lockThread` 锁住帖子这一行，按锁住时的状态判断能不能改，再动楼层和别的表。同一个帖子的改动因此依次进行，不会按过时的状态写入，也不会互相等成死锁。
+- 发楼层：在同一个事务里 `UPDATE threads SET floor_count = floor_count + 1 ... RETURNING floor_count` 分配楼层号，再插入回复，并更新计数和最后回复。
 - 审核状态：`threads.status`、`posts.status` 取 `visible`（公开）、`pending`（待审核）、`hidden`（已隐藏），主楼跟着帖子。不公开的回复只占一小部分，另有部分索引 `posts_moderated`，后台的内容页和概览从这里读。楼层号在发的时候就分配，待审核和隐藏的楼层也占着号。
 - 计数只算公开的内容：内容公开时（直接发布，或者通过、恢复）加进帖子、版块、标签和作者的计数，隐藏时减掉，删除时只减公开的。帖子不公开期间，它里面回复的增减只动帖子和作者的回复数，版块的回复数在帖子公开、隐藏时整体加减。
-- 删除只设 `deleted_at`，楼层号保留，页面显示"该楼已删除"，指向某一楼的链接不会错位。删除回复时帖子的回复数、被回复那层的 `reply_count`、版块和作者的回复数都减一；删除帖子时版块、标签和作者的帖子数减一，版块的回复数减去这个帖子的回复数。
+- 删除只设 `deleted_at`，楼层号保留，页面显示"该楼已删除"，指向某一楼的链接不会错位。删除或隐藏的是最后一层时，帖子的 `last_post_at`、`last_poster_id` 退回前一层的。删除回复时帖子的回复数、被回复那层的 `reply_count`、版块和作者的回复数都减一；删除帖子时版块、标签和作者的帖子数减一，版块的回复数减去这个帖子的回复数。
 - 编辑：`UPDATE posts ... RETURNING edit_count, old.body` 一步拿到新的版本号和旧正文，再插入 `post_revisions`，并发编辑不会撞号。改标题也算主楼的一次编辑，旧标题存在 `post_revisions.title`。
 - 正文：`body` 是 Markdown 原文，`html` 是渲染好的，`render_version` 记 `html` 出自哪一版渲染器（`markdown.ts` 的 `RENDER_VERSION`）。渲染规则一变就把常量加一，启动时把版本更旧的楼层分批重新渲染、重建索引；更新时带上"版本仍然更旧"的条件，期间被编辑过的楼层不会被盖掉。
 - "最新发布"排序直接按 `id DESC` 走主键，不用单独建索引。热门从最近 7 天的帖子开始找，走部分索引 `threads_recent`。
@@ -77,7 +78,7 @@
 - 列表翻页的游标是最后一个帖子的 `last_post_at`（微秒，JavaScript 的 Date 只到毫秒）和 ID，"最新发布"是 ID，收藏列表是 `thread_users.bookmarked_at`（微秒）和 ID。
 - 热门：最近 7 天发布的帖子按 `(回复数 × 2 + 赞数 + 浏览数 / 20 + 1) / (发布至今的小时数 + 2)^1.5` 排序，取前 500 个，在内存里存 10 分钟；读列表时再按可见范围和筛选条件过滤。
 - 浏览数在内存里累计，每分钟批量写一次；同一个人（登录用户按 ID，访客按 IP）一分钟内只算一次，bot 的请求不算。
-- 匿名（[总体设计 §8.12](design.md#812-匿名)）：`threads.author_anonymous`、`threads.anonymous_replies` 是发帖时的两个开关，`posts.anonymous`、`boosts.anonymous` 在写入时按"楼主看前者、别人看后者"定下；只开楼主匿名时，别人的回复按每条自己选的，回复的草稿把这个选择记在 `drafts.author_anonymous`。`thread_aliases` 记每个人在一个帖子里的编号，第一次匿名写入时分配：锁住帖子那一行，取已有的最大编号加一，楼主匿名时是 1 号。读的时候 left join `thread_aliases`（只在 `anonymous` 为真时连上），有编号的显示成"匿名鼠 N"。通知的 `actor_alias` 是触发的人匿名时的编号。`author_id`、`user_id` 照常记真实的人。
+- 匿名（[总体设计 §8.12](design.md#812-匿名)）：`threads.author_anonymous`、`threads.anonymous_replies` 是发帖时的两个开关，`posts.anonymous`、`boosts.anonymous` 在写入时按"楼主看前者、别人看后者"定下；只开楼主匿名时，别人的回复按每条自己选的，回复的草稿把这个选择记在 `drafts.author_anonymous`。`thread_aliases` 记每个人在一个帖子里的编号，第一次匿名写入时分配：帖子这时已经锁住，取已有的最大编号加一，楼主匿名时是 1 号。读的时候 left join `thread_aliases`（只在 `anonymous` 为真时连上），有编号的显示成"匿名鼠 N"。通知的 `actor_alias` 是触发的人匿名时的编号。`author_id`、`user_id` 照常记真实的人。
 - 草稿（[总体设计 §8.2](design.md#82-正文)）存在 `drafts`，每人每个帖子一行，`thread_id` 为 `NULL` 的是发帖的那份，唯一约束用 `NULLS NOT DISTINCT`，所以发帖的也只有一份。整份覆盖保存；选的版块删掉后 `board_id` 置空，草稿的其余部分留着，只有帖子挡得住删除版块。发帖、回复时在同一个事务里删掉对应的草稿（bot 代发的不删）。`updated_at` 超过 180 天的每天清理，走 `drafts_updated`。写了一半的投票、抽奖和保研定位整个存在 `drafts.poll`、`drafts.lottery`、`drafts.positioning`（jsonb），`kind` 为编辑器里选的类型（保研定位是 `positioning`，发出去是投票帖），只在发帖时按接口校验。
 - 投票（[总体设计 §8.11](design.md#811-投票)）：`threads.kind = 'poll'` 的帖子在 `polls` 里有一行，和帖子在同一个事务里建，`poll_options` 按 `position` 排。`polls.closes_at` 是截止时间，`closed_at` 是提前结束的时间，二者有一个到了就算结束。分行投票（总体设计 §8.11）的各行存在 `polls.rows`（`text[]`，普通投票为 `NULL`），每行各有一组 `poll_options`，`row` 是第几行（普通投票都是 0），同一行内按 `position` 排；`polls.preset` 是生成它的预设，目前只有保研定位 `positioning`（总体设计 §8.14），普通投票为 `NULL`；保研定位每行最后一个选项"不清楚"（`position` 为 5）是弃权，不计入结果。每人每个选项一行 `poll_votes`，改票是删掉自己的再插入新的；`poll_options.vote_count` 和 `polls.voter_count` 冗余计数，投票时先锁住 `polls` 那一行，同一个投票的票按顺序计。取自己投了什么走 `poll_votes_voter`。
 - 修改建议（[总体设计 §6.6](design.md#66-等级)）：`thread_suggestions` 每条一行，`title`、`board_id`、`tag_ids`（`integer[]`）为 `NULL` 的是没建议改的。标签按 ID 记，改了名照样适用，删掉或合并掉的同意时略过；建议的版块删掉后 `board_id` 置空。`status` 取 `open`（待处理）、`accepted`、`rejected`，处理时写 `handler_id`、`handled_at`。部分唯一索引 `thread_suggestions_open` 保证同一个人对同一个帖子只有一条待处理的，帖子页按它取待处理的建议。同意时先锁住这一行，确认还是 `open`，再在同一个事务里改帖子。
@@ -164,7 +165,7 @@
 - 每张图存两个文件：`data/uploads/{哈希前两位}/{哈希}.webp` 是大图（长边不超过 2048px），同目录的 `{哈希}-960.webp` 是正文里显示的一档（宽度不超过 960px）；动图只存大图。地址里带内容哈希，可以永久缓存。
 - 动图（`uploads.animated`）保留每一帧，只存大图。`width`、`height` 是大图的尺寸，页面上的尺寸按 960 宽等比算出来，写进渲染好的 HTML。
 - 发帖和编辑时，正文里用到的图片记进 `post_uploads`（编辑时先删后加）。
-- 上传后 24 小时内没有被任何 `post_uploads` 引用的图片，每天清理，文件一起删掉。
+- 上传后 24 小时内没有被任何 `post_uploads` 引用、也不在草稿和编辑记录正文里的图片，每天清理，文件一起删掉。
 - 头像统一转成 96px，缓存在 `data/avatars/{用户ID}.webp`，不进数据库，只用 `users.avatar_version` 控制刷新：地址是 `/avatars/{用户ID}.webp?v={版本}`，可以永久缓存；版本为 0 表示还没拉到。自己上传的头像也存在这里，`users.avatar_custom` 为真，刷新任务跳过它。
 - 刷新任务每小时跑一次，只拉文件已经满 23 小时（或者还没有文件）的，一个接一个地拉，每个头像大约一天拉一次，新成员一小时内就有头像。拉到的图片和现有文件逐字节比较，变了才写入并给 `avatar_version` 加一，没变只更新文件时间；拉取失败的下一小时再试。
 

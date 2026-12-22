@@ -5,6 +5,7 @@
 
 const PIECES = /\p{Script=Han}+|[[\p{L}\p{N}]--\p{Script=Han}]+/gv;
 const HAN = /^\p{Script=Han}/u;
+const LONE_HAN = /^\p{Script=Han}$/u;
 
 function bigrams(run: string) {
   const chars = Array.from(run.matchAll(/./gu), ([c]) => c);
@@ -17,6 +18,12 @@ export function terms(text: string) {
   return [...text.toLowerCase().matchAll(PIECES)].map(([piece]) =>
     HAN.test(piece) ? bigrams(piece) : [piece],
   );
+}
+
+// Nothing but one Han character, which documents only have as part of a pair.
+export function isLoneHan(text: string) {
+  const found = terms(text).flat();
+  return found.length === 1 && LONE_HAN.test(found[0]);
 }
 
 // For to_tsvector('simple', …).

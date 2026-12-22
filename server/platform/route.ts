@@ -54,7 +54,9 @@ export const may = {
   post: signedIn("没被禁言的成员", "act", (c) => authorizePosting(c)),
   // Only the body says whether the bot is archiving, which it may for people who have left: the
   // handler asks authorizePosting again once it knows.
-  archive: signedIn("没被禁言的成员", "act", (c) => authorizePosting(c, true)),
+  archive: signedIn("没被禁言的成员", "act", (c) =>
+    authorizePosting(c, c.var.token?.kind === "bot"),
+  ),
   moderate: having("版主", "moderate"),
   admin: having("管理员", "admin"),
   owner: signedIn("站长", "web", authorizeOwner),

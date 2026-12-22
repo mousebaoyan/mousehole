@@ -38,7 +38,7 @@ export const lotteryRoutes = createRouter()
     async (c) => {
       const { viewer } = c.var;
       const thread = await getThread(c.req.valid("param").id, readerOf(c));
-      await enter(actorOf(c, viewer), whoIs(c, viewer), thread);
+      await enter(actorOf(c, viewer), whoIs(c, viewer), thread.id);
       return c.json(lotteryJson(await getLottery(thread.id, viewer.id)), 200);
     },
   )
@@ -58,7 +58,7 @@ export const lotteryRoutes = createRouter()
     async (c) => {
       const { viewer } = c.var;
       const thread = await getThread(c.req.valid("param").id, readerOf(c));
-      await leave(actorOf(c, viewer), viewer, thread);
+      await leave(actorOf(c, viewer), viewer, thread.id);
       return c.json(lotteryJson(await getLottery(thread.id, viewer.id)), 200);
     },
   )
@@ -78,7 +78,7 @@ export const lotteryRoutes = createRouter()
     async (c) => {
       const { viewer } = c.var;
       const thread = await getThread(c.req.valid("param").id, readerOf(c));
-      await cancelLottery(actorOf(c, viewer), whoIs(c, viewer), thread);
+      await cancelLottery(actorOf(c, viewer), whoIs(c, viewer), thread.id);
       return c.json(lotteryJson(await getLottery(thread.id, viewer.id)), 200);
     },
   )

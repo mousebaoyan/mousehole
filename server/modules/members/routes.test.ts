@@ -234,7 +234,7 @@ describe("成员同步", () => {
 
   test("没有关联的群返回 404", async () => {
     const res = await api.bot.groups[":group_id"].members.$patch(
-      { param: { group_id: "1" }, json: { observed_at: T, members: [] } },
+      { param: { group_id: "1" }, json: { observed_at: T, members: people(1) } },
       auth,
     );
     expect(res.status).toBe(404);

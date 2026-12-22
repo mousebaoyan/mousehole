@@ -108,6 +108,29 @@ describe("草稿", () => {
     expect(await draft(String(other))).toBe(404);
   });
 
+  test("回复匿名楼层的草稿只显示编号；那一层被隐藏后不再记着它", async () => {
+    const res = await api.threads.$post(
+      {
+        json: { board: "d", title: "匿名提问", content: { markdown: "正文" }, anonymous: true },
+      },
+      as(await login((await createUser()).id)),
+    );
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    const { id } = await res.json();
+    const opening = await db
+      .selectFrom("posts")
+      .select("id")
+      .where("thread_id", "=", id)
+      .executeTakeFirstOrThrow();
+    await save(String(id), { body: "写了一半", reply_to_id: opening.id });
+    expect(await draft(String(id))).toMatchObject({
+      reply_to: { id: opening.id, floor: 1, name: "匿名鼠 1" },
+    });
+
+    await db.updateTable("posts").set({ status: "hidden" }).where("id", "=", opening.id).execute();
+    expect(await draft(String(id))).toMatchObject({ body: "写了一半", reply_to: null });
+  });
+
   test("不存在的帖子不能存回复草稿；180 天没动过的草稿每天清掉", async () => {
     const missing = await api.me.drafts[":key"].$put(
       { param: { key: "999999" }, json: { body: "没有这个帖子" } },

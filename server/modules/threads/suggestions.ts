@@ -7,8 +7,9 @@ import { recordAudit } from "../audit/service.ts";
 import { findTags, getBoard, postingRefusal } from "../boards/service.ts";
 import { notifySuggestion } from "../notifications/service.ts";
 import { userBriefs } from "../users/service.ts";
+import { lockThread } from "./lock.ts";
 import { assertAllowed, threadRules } from "./rights.ts";
-import { getThread } from "./service.ts";
+import { assertVisible, getThread } from "./service.ts";
 import { saveThreadChange } from "./editing.ts";
 
 // L3 suggests a better title, board or tags for a thread by someone below them; its author or a
@@ -24,7 +25,6 @@ export async function suggestChange(
   input: { title?: string; board?: string; tags?: string[]; reason?: string },
 ) {
   const thread = await getThread(threadId, { reach, id: viewer.id, staff: false });
-  assertAllowed(threadRules.suggest({ viewer, staff: false }, thread));
   // Only what would change.
   const board =
     input.board === undefined || input.board === thread.board_slug
@@ -43,6 +43,8 @@ export async function suggestChange(
   }
 
   await db.transaction().execute(async (trx) => {
+    const now = await lockThread(trx, threadId);
+    assertAllowed(threadRules.suggest({ viewer, staff: false }, { ...thread, ...now }));
     const created = await trx
       .insertInto("thread_suggestions")
       .values({
@@ -182,15 +184,15 @@ export async function decideSuggestion(
     .where("id", "=", id)
     .executeTakeFirst();
   if (!found) throw new AppError(404, "suggestion_not_found", "修改建议不存在");
-  const thread = await getThread(found.thread_id, reader);
-  assertAllowed(threadRules.decide({ viewer, staff: reader.staff }, thread));
+  await assertVisible(found.thread_id, reader);
 
   await db.transaction().execute(async (trx) => {
+    const thread = await lockThread(trx, found.thread_id);
+    assertAllowed(threadRules.decide({ viewer, staff: reader.staff }, thread));
     const s = await trx
       .selectFrom("thread_suggestions")
       .selectAll()
       .where("id", "=", id)
-      .forUpdate()
       .executeTakeFirstOrThrow();
     if (s.status !== "open") {
       throw new AppError(409, "suggestion_handled", "这条修改建议已经处理过了");

@@ -151,7 +151,7 @@ async function fileReport(
   if (post.deleted_at !== null) throw new AppError(404, "post_not_found", "回复不存在");
   const holds = boost === null && reportHolds(viewer, post);
   await db.transaction().execute(async (trx) => {
-    const held = holds && (await holdReported(trx, post.id, viewer.id));
+    const held = holds && (await holdReported(trx, post, viewer.id));
     const created = await trx
       .insertInto("reports")
       .values({
