@@ -2,7 +2,8 @@ import { type RawBuilder, sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { db } from "../../platform/db.ts";
 import { deviceSummary } from "../auth/device.ts";
-import { TODAY, dayStart } from "../../platform/beijing.ts";
+import { dayOf, dayStart, TODAY } from "../../platform/beijing.ts";
+import { recordRun } from "../../platform/schedule.ts";
 
 // What the admin's stats (design §10.1) are made of, recorded as it happens. Days are Beijing
 // days; bots and the owner aren't people here.
@@ -133,13 +134,15 @@ export const GUEST = sql<boolean>`v.user_id IS NULL AND NOT EXISTS (
   SELECT 1 FROM visits m
   WHERE m.day = v.day AND m.ip = v.ip AND m.user_agent = v.user_agent AND m.user_id IS NOT NULL)`;
 
-// Hourly: the reading and visits of today and yesterday, as user_days and guests' visits are kept
-// only some weeks, and today's member counts.
+// Hourly: the reading and visits of today and yesterday, and of the days since it last ran, as
+// user_days and guests' visits are kept only some weeks; and today's member counts.
 export async function summarizeDays() {
+  const since = sql<Date>`least(${TODAY} - 1,
+    (SELECT ${dayOf(sql`ran_at`)} FROM job_runs WHERE name = 'daily_stats'))`;
   await sql`INSERT INTO daily_stats (day, read_seconds, posts_read)
     SELECT d.day, sum(d.read_seconds), sum(d.posts_read)
     FROM user_days d JOIN users ON users.id = d.user_id
-    WHERE d.day >= ${TODAY} - 1 AND ${PEOPLE}
+    WHERE d.day >= ${since} AND ${PEOPLE}
     GROUP BY d.day
     ON CONFLICT (day) DO UPDATE
     SET read_seconds = excluded.read_seconds, posts_read = excluded.posts_read`.execute(db);
@@ -148,7 +151,7 @@ export async function summarizeDays() {
       coalesce(sum(v.views) FILTER (WHERE ${GUEST}), 0),
       coalesce(sum(v.views) FILTER (WHERE v.user_id IS NOT NULL AND ${PEOPLE}), 0)
     FROM visits v LEFT JOIN users ON users.id = v.user_id
-    WHERE v.day >= ${TODAY} - 1
+    WHERE v.day >= ${since}
     GROUP BY v.day
     ON CONFLICT (day) DO UPDATE
     SET guests = excluded.guests, guest_views = excluded.guest_views,
@@ -158,6 +161,7 @@ export async function summarizeDays() {
     FROM users WHERE member_status = 'member' AND ${PEOPLE}
     ON CONFLICT (day) DO UPDATE
     SET members = excluded.members, activated = excluded.activated`.execute(db);
+  await recordRun(db, "daily_stats", sql<Date>`now()`);
 }
 
 // The day this many days before today.

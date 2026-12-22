@@ -162,7 +162,12 @@ export async function vote(actor: Actor, who: Who, threadId: number, optionIds: 
       await trx
         .insertInto("poll_votes")
         .values(
-          chosen.map((option_id) => ({ option_id, user_id: actor.userId, thread_id: thread.id })),
+          chosen.map((option_id) => ({
+            option_id,
+            user_id: actor.userId,
+            thread_id: thread.id,
+            via: actor.via,
+          })),
         )
         .execute();
       await trx

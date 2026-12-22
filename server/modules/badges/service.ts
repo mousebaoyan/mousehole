@@ -13,7 +13,7 @@ import { dropRevokedBadge } from "../users/settings.ts";
 import { shownToGuests, userBriefs } from "../users/service.ts";
 import type { EVENT_FRAMES } from "../users/customization.ts";
 import { GROUPINGS, haveOf, RULES } from "./rules.ts";
-import { isPublic } from "../threads/visibility.ts";
+import { isShown } from "../threads/visibility.ts";
 import type { Tier } from "../../platform/site.ts";
 
 type EventFrame = (typeof EVENT_FRAMES)[number];
@@ -285,7 +285,7 @@ export async function listUserBadges(userId: number, reach: number, viewerId: nu
         ORDER BY user_badges.granted_at DESC)`.as("n"),
     ])
     .where("user_badges.user_id", "=", userId)
-    .where(isPublic("threads"))
+    .where(isShown("posts", "threads"))
     .where(readable(reach))
     .execute();
   return earned.map((b) => ({

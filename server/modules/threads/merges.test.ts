@@ -341,6 +341,54 @@ describe("合并帖子", () => {
     expect(link.thread_id).toBe(kept.id);
   });
 
+  test("关注的两个帖子合并，没读的新回复通知合成一条，之后的回复接着合进去", async () => {
+    const reader = await person();
+    const kept = await thread(asker, 10);
+    const gone = await thread(other, 20);
+    for (const { id } of [kept, gone]) {
+      await api.threads[":id"].subscription.$put(
+        { param: { id: String(id) }, json: { level: "watching" } },
+        reader.who,
+      );
+    }
+    await reply(answerer, kept.id, 40);
+    const first = await reply(answerer, gone.id, 30);
+    await reply(asker, gone.id, 50);
+    await merge(gone.id, { into: kept.id });
+
+    const watching = async () =>
+      (
+        await db
+          .selectFrom("notifications")
+          .select(["thread_id", "post_id", "count", "actor_id"])
+          .where("user_id", "=", reader.id)
+          .where("type", "=", "watching")
+          .execute()
+      ).map((n) => [n.thread_id, n.post_id, n.count, n.actor_id]);
+    expect(await watching()).toEqual([[kept.id, first, 3, asker.id]]);
+    await reply(answerer, kept.id, 55);
+    expect(await watching()).toEqual([[kept.id, first, 4, answerer.id]]);
+  });
+
+  test("只有被合并的帖子有没读的通知，合并后的新回复也接着合进去", async () => {
+    const reader = await person();
+    const kept = await thread(asker, 10);
+    const gone = await thread(other, 20);
+    await api.threads[":id"].subscription.$put(
+      { param: { id: String(gone.id) }, json: { level: "watching" } },
+      reader.who,
+    );
+    await reply(answerer, gone.id, 30);
+    await merge(gone.id, { into: kept.id });
+    await reply(answerer, kept.id, 40);
+    const told = await db
+      .selectFrom("notifications")
+      .select("count")
+      .where("user_id", "=", reader.id)
+      .execute();
+    expect(told).toEqual([{ count: 2 }]);
+  });
+
   test("标题、版块、标签和类型按选的；改成讨论帖就取消采纳；改了标题记进编辑记录", async () => {
     const kept = await thread(asker, 10, { tags: ["合一", "合二"] });
     const answer = await reply(answerer, kept.id, 20);

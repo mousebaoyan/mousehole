@@ -33,7 +33,7 @@ import {
   Send,
   X,
 } from "~/components/icons";
-import { MarkdownEditor, PHONE } from "~/components/markdown-editor";
+import { hasUploads, MarkdownEditor, PHONE } from "~/components/markdown-editor";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { browserApi } from "~/browser-api";
@@ -92,20 +92,30 @@ function useFreeViewport() {
 export function ComposerPanel({
   writing,
   saveState,
+  held,
+  restoring,
+  onRestore,
   textarea,
   onChange,
   onReplace,
   onCollapse,
   onClose,
+  post,
   onPosted,
 }: {
   writing: Writing;
   saveState: SaveState;
+  // Not to be changed for now.
+  held: boolean;
+  // Its draft is being fetched, or why it couldn't be, until `onRestore` tries again.
+  restoring: { problem: string | null } | null;
+  onRestore: () => void;
   textarea: RefObject<HTMLTextAreaElement | null>;
   onChange: (content: Content) => void;
   onReplace: (part: string, by: string) => void;
   onCollapse: (collapsed: boolean) => void;
   onClose: () => void;
+  post: (request: () => Promise<string>) => Promise<string>;
   onPosted: (to: string) => void;
 }) {
   const [height, setHeight] = useState(() =>
@@ -116,7 +126,8 @@ export function ComposerPanel({
   );
   const free = useFreeViewport();
   const drag = useRef<{ y: number; height: number } | null>(null);
-  const { busy, problem, send: post } = useSending();
+  const { busy, problem, send: start } = useSending();
+  const locked = busy || held || restoring !== null;
   const { target, content, collapsed } = writing;
   const { label, Icon, field } = SEND[target.mode];
   // Whether a reply's author may choose to be anonymous, and whether it goes out so: said on the
@@ -130,13 +141,15 @@ export function ComposerPanel({
   const withLottery = target.mode === "thread" && content.kind === "lottery";
   const withPositioning = target.mode === "thread" && content.kind === "positioning";
   // A 保研定位 thread's body is mostly its table, so the rest may stay empty.
-  const ready = withPositioning
+  const uploading = hasUploads(content.text);
+  const complete = withPositioning
     ? content.board !== "" && positioningReady(content.positioning)
     : content.text.trim() !== "" &&
       (target.mode !== "thread" ||
         (content.board !== "" &&
           (content.kind !== "poll" || filledOptions(content.poll).length >= 2) &&
           (content.kind !== "lottery" || lotteryReady(content.lottery))));
+  const ready = complete && !uploading && !locked;
   const setPoll = (next: PollDraft) => onChange({ ...content, poll: next });
   const setLottery = (next: LotteryDraft) => onChange({ ...content, lottery: next });
   const setPositioning = (next: PositioningDraft) => onChange({ ...content, positioning: next });
@@ -170,7 +183,7 @@ export function ComposerPanel({
   }
 
   function send() {
-    if (ready && !busy) void post(posted, onPosted);
+    if (ready) void start(() => post(posted), onPosted);
   }
 
   function resize(next: number) {
@@ -257,7 +270,10 @@ export function ComposerPanel({
             {/* On a phone all below the header scrolls as one. Elsewhere the fields stay put and
                 the rest scrolls when a poll's options or lottery's prizes leave the editor too
                 little room. */}
-            <div className="flex min-h-0 flex-1 flex-col max-sm:overflow-y-auto max-sm:overscroll-contain">
+            <fieldset
+              disabled={locked}
+              className="flex min-h-0 min-w-0 flex-1 flex-col max-sm:overflow-y-auto max-sm:overscroll-contain"
+            >
               {target.mode === "thread" && (
                 <ThreadFields
                   content={content}
@@ -283,22 +299,39 @@ export function ComposerPanel({
                   className="min-h-40 flex-1 border-t max-sm:min-h-auto"
                 />
               </div>
-            </div>
+            </fieldset>
             <footer className="flex touch-none items-center gap-3 border-t px-4 py-2.5">
-              <Button onClick={send} disabled={busy || !ready}>
-                <Icon /> {busy ? "发送中…" : anonymousReply ? "匿名回复" : label}
+              <Button onClick={send} disabled={!ready}>
+                <Icon />{" "}
+                {busy ? "发送中…" : uploading ? "图片上传中…" : anonymousReply ? "匿名回复" : label}
               </Button>
               {choosing && (
                 <span className="flex shrink-0 items-center gap-2 text-sm">
                   <Checkbox
                     id={anonymousId}
                     checked={content.anonymous}
+                    disabled={locked}
                     onChange={(e) => onChange({ ...content, anonymous: e.target.checked })}
                   />
                   <label htmlFor={anonymousId}>匿名</label>
                 </span>
               )}
-              {problem ? (
+              {restoring ? (
+                <p className="flex min-w-0 items-center gap-2 text-meta text-muted-foreground">
+                  {restoring.problem === null ? (
+                    "正在载入草稿…"
+                  ) : (
+                    <>
+                      <span role="alert" className="min-w-0 truncate text-destructive">
+                        草稿载入失败：{restoring.problem}
+                      </span>
+                      <Button variant="outline" size="sm" onClick={onRestore}>
+                        重试
+                      </Button>
+                    </>
+                  )}
+                </p>
+              ) : problem ? (
                 <p role="alert" className="min-w-0 truncate text-meta text-destructive">
                   {problem}
                 </p>

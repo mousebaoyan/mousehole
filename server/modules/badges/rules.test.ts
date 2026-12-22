@@ -297,7 +297,7 @@ describe("更多徽章的规则", () => {
     for (const slug of ["hours_40", "visits_200", "replies_200"]) expect(got).not.toContain(slug);
   });
 
-  test("给别人的楼层留过表情：自己的、已删除的不算", async () => {
+  test("给别人的楼层留过表情：自己的、已删除的、隐藏了的帖子里的不算", async () => {
     const fan = await createUser();
     const writer = await createUser();
     const home = await thread(admin);
@@ -325,6 +325,12 @@ describe("更多徽章的规则", () => {
       .where("thread_id", "=", home)
       .where("floor", "=", 2)
       .execute();
+    const setStatus = (status: "visible" | "hidden") =>
+      db.updateTable("threads").set({ status }).where("id", "=", home).execute();
+    await setStatus("hidden");
+    await checkBadges();
+    expect(await slugsOf(fan.id)).not.toContain("given_100");
+    await setStatus("visible");
     await checkBadges();
     expect(await slugsOf(fan.id)).toContain("given_100");
   });

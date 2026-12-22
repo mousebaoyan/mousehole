@@ -156,6 +156,26 @@ test("每小时汇总今天的阅读和成员数", async () => {
   }).toEqual({ read_seconds: 120, posts_read: 3, members: 1, activated: 0 });
 });
 
+test("汇总停了几天，恢复后把停下那天起的都补上", async () => {
+  await summarizeDays();
+  const before = await day(3);
+  const { id } = await createUser();
+  await db
+    .insertInto("user_days")
+    .values({ user_id: id, day: dayAgo(3), read_seconds: 120, posts_read: 3 })
+    .execute();
+  await summarizeDays();
+  expect((await day(3)).posts_read).toBe(before.posts_read);
+
+  await db
+    .updateTable("job_runs")
+    .set({ ran_at: sql<Date>`now() - interval '3 days'` })
+    .where("name", "=", "daily_stats")
+    .execute();
+  await summarizeDays();
+  expect((await day(3)).posts_read - before.posts_read).toBe(3);
+});
+
 test("按天数三种方式各登录了几次，同一个人登录几次算几次；站长不算", async () => {
   const before = await stats();
   const { id } = await createUser();

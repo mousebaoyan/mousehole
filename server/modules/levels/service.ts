@@ -127,7 +127,7 @@ export async function promoteActive() {
     .execute();
   for (const row of rows) {
     const { totals, recent } = standing(row);
-    const level = earnedLevel(totals, recent);
+    const level = earnedLevel(row.level, totals, recent);
     if (level <= row.level) continue;
     const next = level < 4 ? level + 1 : null;
     await db.transaction().execute(async (trx) => {

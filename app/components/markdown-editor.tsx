@@ -129,6 +129,22 @@ const FORMATS = [
 
 const MAX_IMAGE = 20 * 1024 * 1024;
 
+// Where an image goes once it is uploaded.
+const UPLOADING = /!\[上传中：.*?…\]\(\)/g;
+
+function placeholderFor(file: File) {
+  return `![上传中：${file.name}…]()`;
+}
+
+export function hasUploads(text: string) {
+  return text.search(UPLOADING) !== -1;
+}
+
+// For a draft from a page closed in the middle of one, which will never be done.
+export function withoutUploads(text: string) {
+  return text.replaceAll(UPLOADING, "");
+}
+
 function imageFiles(list: FileList) {
   return [...list].filter((f) => f.type.startsWith("image/"));
 }
@@ -300,7 +316,7 @@ export function MarkdownEditor({
     setUploadError(tooLarge ? `${tooLarge.name} 超过 20MB` : null);
     const images = files
       .filter((file) => file.size <= MAX_IMAGE)
-      .map((file) => ({ file, placeholder: `![上传中：${file.name}…]()` }));
+      .map((file) => ({ file, placeholder: placeholderFor(file) }));
     if (images.length === 0) return;
     const caret = el.selectionEnd;
     const inserted =

@@ -1,7 +1,7 @@
 import { sql, type RawBuilder } from "kysely";
 import { BOUNTY_DAYS } from "../coins/rules.ts";
 import { dayOf, hourOf } from "../../platform/beijing.ts";
-import { isAnswer, isCredited, isPublic } from "../threads/visibility.ts";
+import { isAnswer, isCredited, isPublic, isShown } from "../threads/visibility.ts";
 import type { Tier } from "../../platform/site.ts";
 
 // The automatic badges and who has earned them; see design §8.8. Each query gives the people
@@ -143,8 +143,8 @@ const MEASURES: Record<Ladder, Measure> = {
   // Floors of others they have reacted to.
   likes_given: (user) => sql<Measured>`SELECT r.user_id, NULL::integer AS post_id,
       count(*)::integer AS n
-    FROM reactions r JOIN posts p ON p.id = r.post_id
-    WHERE p.author_id <> r.user_id AND ${isPublic("p")}
+    FROM reactions r JOIN posts p ON p.id = r.post_id JOIN threads t ON t.id = p.thread_id
+    WHERE p.author_id <> r.user_id AND ${isShown("p", "t")}
       ${onlyFor("r.user_id", user)}
     GROUP BY r.user_id`,
   streak: (user) => sql<Measured>`SELECT id AS user_id, NULL::integer AS post_id,
@@ -245,7 +245,8 @@ export const RULES: Rule[] = [
     tier: "bronze",
     grouping: "start",
     earned: people(sql`SELECT r.user_id FROM reactions r JOIN posts p ON p.id = r.post_id
-      WHERE p.author_id <> r.user_id`),
+      JOIN threads t ON t.id = p.thread_id
+      WHERE p.author_id <> r.user_id AND ${isShown("p", "t")}`),
   },
   {
     slug: "first_thread",

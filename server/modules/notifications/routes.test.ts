@@ -64,16 +64,21 @@ async function clear(...people: Person[]) {
 }
 
 describe("通知", () => {
-  test("帖子隐藏了，或移到看不了的版块，通知里不再带正文", async () => {
+  test("帖子隐藏了，或移到看不了的版块，通知里不再带标题和正文", async () => {
     const [writer, reader] = [await person(), await person()];
-    const t = await thread(reader.who);
-    await reply(writer.who, t.id, "只给看得到的人看");
+    const t = await thread(writer.who);
+    await api.threads[":id"].subscription.$put(
+      { param: { id: String(t.id) }, json: { level: "watching" } },
+      reader.who,
+    );
+    await reply(author.who, t.id, "只给看得到的人看");
     const shown = async () => {
       const res = await api.notifications.$get({ query: {} }, reader.who);
       if (!res.ok) throw new Error(`status ${res.status}`);
-      return (await res.json()).items.find((n) => n.thread?.id === t.id)?.excerpt;
+      const told = (await res.json()).items.find((n) => n.thread?.id === t.id);
+      return [told?.thread?.title, told?.excerpt];
     };
-    expect(await shown()).toBe("只给看得到的人看");
+    expect(await shown()).toEqual(["等通知的帖子", "只给看得到的人看"]);
 
     const { id: board_id } = await db
       .insertInto("boards")
@@ -88,11 +93,11 @@ describe("通知", () => {
     const change = (set: { board_id?: number; status?: "visible" | "hidden" }) =>
       db.updateTable("threads").set(set).where("id", "=", t.id).execute();
     await change({ board_id });
-    expect(await shown()).toBe("");
+    expect(await shown()).toEqual(["", ""]);
     await change({ board_id: before, status: "hidden" });
-    expect(await shown()).toBe("");
+    expect(await shown()).toEqual(["", ""]);
     await change({ status: "visible" });
-    expect(await shown()).toBe("只给看得到的人看");
+    expect(await shown()).toEqual(["等通知的帖子", "只给看得到的人看"]);
   });
 
   test("回复、@、关注的帖子有新楼层：每人只收到一条，自己做的不通知；新楼层按帖子合并", async () => {
@@ -136,6 +141,24 @@ describe("通知", () => {
     await api.posts[":id"].reaction.$put({ param, json: { emoji: "tada" } }, other.who);
     await api.posts[":id"].boost.$put({ param, json: { body: "学到了" } }, replier.who);
     expect(await inbox(author.who)).toEqual([`boost:${replier.id}x1`, `like:${other.id}x2`]);
+    await clear(author);
+  });
+
+  test("短评的通知说的是短评现在的内容，删掉了就不再带着", async () => {
+    const t = await thread(author.who);
+    const param = { id: String(t.opening) };
+    const said = async () => {
+      const res = await api.notifications.$get({ query: {} }, author.who);
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      return (await res.json()).items.map((n) => n.data);
+    };
+    const { boost } = api.posts[":id"];
+    await boost.$put({ param, json: { body: "先这么说" } }, replier.who);
+    expect(await said()).toEqual([{ body: "先这么说" }]);
+    await boost.$put({ param, json: { body: "改了说法" } }, replier.who);
+    expect(await said()).toEqual([{ body: "改了说法" }]);
+    await boost.$delete({ param }, replier.who);
+    expect(await said()).toEqual([{}]);
     await clear(author);
   });
 

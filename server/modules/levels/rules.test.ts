@@ -36,12 +36,18 @@ const busy: Recent = {
 
 describe("等级", () => {
   test("每一级都要满足下面各级的条件，够了可以一次升几级", () => {
-    expect(earnedLevel(none, busy)).toBe(0);
-    expect(earnedLevel({ ...none, threads_entered: 10, posts_read: 60 }, busy)).toBe(1);
+    expect(earnedLevel(0, none, busy)).toBe(0);
+    expect(earnedLevel(0, { ...none, threads_entered: 10, posts_read: 60 }, busy)).toBe(1);
     // Replies and likes enough for L2, but not having read enough for L1.
-    expect(earnedLevel({ ...none, threads_replied: 10, likes: 5 }, busy)).toBe(0);
-    expect(earnedLevel(l3, quiet)).toBe(3);
-    expect(earnedLevel(l3, busy)).toBe(4);
+    expect(earnedLevel(0, { ...none, threads_replied: 10, likes: 5 }, busy)).toBe(0);
+    expect(earnedLevel(0, l3, quiet)).toBe(3);
+    expect(earnedLevel(0, l3, busy)).toBe(4);
+  });
+
+  test("已经到了的等级不再查它的条件：合并帖子让读过的帖子变少，不挡住下一级", () => {
+    const merged = { ...none, threads_entered: 9, posts_read: 60, threads_replied: 10, likes: 5 };
+    expect(earnedLevel(1, merged, quiet)).toBe(2);
+    expect(earnedLevel(3, none, quiet)).toBe(3);
   });
 
   test("L4 看最近 50 天，其间被禁言或封禁过就不够", () => {

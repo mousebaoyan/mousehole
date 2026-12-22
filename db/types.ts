@@ -322,6 +322,7 @@ export interface PollVotes {
   option_id: number;
   thread_id: number;
   user_id: number;
+  via: Generated<"web" | "bot" | "agent">;
 }
 
 export interface PostRevisions {

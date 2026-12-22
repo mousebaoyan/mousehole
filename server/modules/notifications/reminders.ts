@@ -180,6 +180,9 @@ function aboutFloor(trx: Transaction<DB>, notice: Notice) {
       "threads.reply_count",
       "threads.view_count",
       "boards.name as board",
+      // What the boost told of says.
+      sql<string | null>`(SELECT body FROM boosts
+        WHERE boosts.post_id = posts.id AND boosts.user_id = users.id)`.as("boost"),
       sql<string[]>`ARRAY(SELECT tags.name FROM thread_tags
         JOIN tags ON tags.id = thread_tags.tag_id
         WHERE thread_tags.thread_id = threads.id ORDER BY tags.id)`.as("tags"),
@@ -269,7 +272,7 @@ export async function floorReminders(trx: Transaction<DB>, people: Person[], not
           : undefined;
       mail = {
         subject,
-        said: `${who}${verb}${notice.type === "boost" ? `：「${notice.data?.body}」` : ""}`,
+        said: `${who}${verb}${notice.type === "boost" ? `：「${about.boost}」` : ""}`,
         blocks: [
           quote,
           floorNumbers,

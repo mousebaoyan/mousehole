@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 import { browserApi } from "~/browser-api";
 import {
@@ -20,9 +21,12 @@ import {
   type Writing,
 } from "~/components/composer-content";
 import { ComposerPanel } from "~/components/composer-panel";
+import { type Draft, draftSaver } from "~/components/draft-saver";
 import { PenSquare } from "~/components/icons";
 import { Button } from "~/components/ui/button";
+import { withoutUploads } from "~/components/markdown-editor";
 import { chooseDialog, confirmDialog } from "~/components/ui/dialog";
+import { toast } from "~/components/ui/toast";
 import { useMe } from "~/forum";
 import { useHydrated } from "~/hydrated";
 import { useLeaveGuard } from "~/leave-guard";
@@ -88,7 +92,14 @@ function draftBody({ target, content }: Writing) {
   };
 }
 
-const SAVE_AFTER_MS = 2000;
+// What goes to the server of what is written; an emptied draft is deleted. Null for an edit.
+function draftOf(writing: Writing) {
+  const { target, content } = writing;
+  const key = draftKey(target);
+  if (key === null) return null;
+  const thread = target.mode === "reply" ? target.thread : null;
+  return { key, thread, body: isEmpty(content) ? null : draftBody(writing) };
+}
 
 const ComposerContext = createContext<{
   open: (target: ComposerTarget, collapsed?: boolean) => void;
@@ -124,9 +135,20 @@ function keyed(list: DraftList) {
   return new Map(list.map((d) => [d.thread === null ? "new" : String(d.thread.id), d.thread]));
 }
 
+// The drafts once this one is on the server, or gone from it.
+function relisted({ key, thread, body }: Draft) {
+  return (drafts: { listed: DraftList; keys: Map<string, ThreadRef | null> }) => {
+    const keys = new Map(drafts.keys);
+    if (body) keys.set(key, thread);
+    else keys.delete(key);
+    return { ...drafts, keys };
+  };
+}
+
 // Lives in the forum layout, so what is being written stays docked while the reader moves to
 // other pages, and is gone only when posted or closed. Drafts go to the server two seconds after
-// typing stops, and what is left unsaved goes out as the page closes (design §8.2).
+// typing stops, and what is left unsaved goes out as the page closes (design §8.2). Something else
+// only takes the place of what is written once that is saved.
 export function ComposerProvider({
   drafts: listed,
   children,
@@ -147,62 +169,20 @@ export function ComposerProvider({
   const [drafts, setDrafts] = useState(() => ({ listed, keys: keyed(listed) }));
   if (drafts.listed !== listed) setDrafts({ listed, keys: keyed(listed) });
   const textarea = useRef<HTMLTextAreaElement>(null);
-  // What is waiting to be saved, and what each draft was when last saved.
-  const pending = useRef<{ key: string; writing: Writing } | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const saved = useRef(new Map<string, string>());
-  // The key of a draft being fetched into the composer.
-  const [restoring, setRestoring] = useState<string | null>(null);
+  // The draft being fetched into the composer, and why it couldn't be.
+  const [restoring, setRestoring] = useState<{ key: string; problem: string | null } | null>(null);
+  // While it is posted, or saved to be closed, what is written stays as it is.
+  const [held, setHeld] = useState(false);
   const me = useMe();
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
-  function setKey(key: string, thread: ThreadRef | null, present: boolean) {
-    setDrafts((d) => {
-      const keys = new Map(d.keys);
-      if (present) keys.set(key, thread);
-      else keys.delete(key);
-      return { ...d, keys };
-    });
-  }
-
-  // Sends what is waiting, unless it is what was saved last; an emptied draft is deleted.
-  // `keepalive` lets the request go out while the page is closing.
-  function flush(keepalive = false) {
-    clearTimeout(timer.current);
-    const next = pending.current;
-    pending.current = null;
-    if (!next) return;
-    const { key, writing: w } = next;
-    const json = JSON.stringify(draftBody(w));
-    if (saved.current.get(key) === json) return;
-    const thread = w.target.mode === "reply" ? w.target.thread : null;
-    const param = { key };
-    const options = { init: { keepalive } };
-    if (isEmpty(w.content)) {
-      saved.current.delete(key);
-      setKey(key, thread, false);
-      void browserApi.me.drafts[":key"].$delete({ param }, options);
-      return;
-    }
-    setSaveState("saving");
-    void (async () => {
-      const res = await browserApi.me.drafts[":key"].$put({ param, json: draftBody(w) }, options);
-      if (res.ok) {
-        saved.current.set(key, json);
-        setKey(key, thread, true);
-      }
-      setSaveState(res.ok ? "saved" : "failed");
-    })();
-  }
+  const [saver] = useState(() => draftSaver(setSaveState, (draft) => setDrafts(relisted(draft))));
 
   function change(next: Writing) {
     setWriting(next);
-    const key = draftKey(next.target);
-    if (key === null) return;
-    pending.current = { key, writing: next };
-    clearTimeout(timer.current);
-    timer.current = setTimeout(flush, SAVE_AFTER_MS);
+    const draft = draftOf(next);
+    if (draft) saver.save(draft);
   }
 
   // For an image uploaded to the nth writing, which may have changed or been closed since.
@@ -214,12 +194,14 @@ export function ComposerProvider({
     change({ ...now.writing, content: { ...content, text } });
   }
 
-  useLeaveGuard(writing !== null && unsavedEdit(writing), outsideForum);
+  useLeaveGuard(writing !== null && (unsavedEdit(writing) || saveState === "failed"), outsideForum);
   useEffect(() => {
-    const leaving = () => flush(true);
-    addEventListener("pagehide", leaving);
-    return () => removeEventListener("pagehide", leaving);
-  });
+    addEventListener("pagehide", saver.leave);
+    return () => {
+      removeEventListener("pagehide", saver.leave);
+      void saver.flush();
+    };
+  }, [saver]);
 
   function focus() {
     requestAnimationFrame(() => textarea.current?.focus());
@@ -238,16 +220,19 @@ export function ComposerProvider({
       void navigate("/login");
       return;
     }
+    if (held) return;
     asked.current += 1;
     const now = latest.current.writing;
     if (now && writingKey(now.target) === writingKey(target)) {
-      // Replying to another floor of the thread changes whom the same draft answers.
-      change({ ...now, target, collapsed });
+      // Replying to another floor of the thread changes whom the same draft answers; one still
+      // being fetched is not replaced by the empty text here.
+      const next = { ...now, target, collapsed };
+      if (restoring) setWriting(next);
+      else change(next);
       if (!collapsed) focus();
       return;
     }
-    if (now && !(await mayDrop(now))) return;
-    flush();
+    if (now && !((await mayDrop(now)) && (await savedAll()))) return;
     const content =
       target.mode === "edit"
         ? { ...EMPTY, text: target.post.markdown }
@@ -261,23 +246,46 @@ export function ComposerProvider({
     if (!collapsed) focus();
   }
 
+  // Nothing else is opened, and nothing closed, over what couldn't be saved.
+  async function savedAll() {
+    setHeld(true);
+    const saved = await saver.flush();
+    setHeld(false);
+    if (!saved) toast("草稿保存失败，请稍后重试");
+    return saved;
+  }
+
   function show(opened: Writing) {
     setSaveState(null);
     setWriting(opened);
     setNth((n) => n + 1);
     const key = draftKey(opened.target);
-    if (key !== null && drafts.keys.has(key)) setRestoring(key);
+    setRestoring(key !== null && drafts.keys.has(key) ? { key, problem: null } : null);
   }
 
-  // Fills the composer just opened with its saved draft, unless typing has begun meanwhile.
+  // Fills the composer just opened with its saved draft; nothing is written in it before that.
   useEffect(() => {
-    if (restoring === null) return;
-    const key = restoring;
+    if (restoring === null || restoring.problem !== null) return undefined;
+    const { key } = restoring;
+    const closed = new AbortController();
     void (async () => {
-      const res = await browserApi.me.drafts[":key"].$get({ param: { key } });
-      setRestoring(null);
-      if (!res.ok) return;
-      const draft = await res.json();
+      const res = await browserApi.me.drafts[":key"].$get(
+        { param: { key } },
+        { init: { signal: closed.signal } },
+      );
+      const problem = res.ok || res.status === 404 ? null : (await res.json()).error.message;
+      const draft = res.ok ? await res.json() : null;
+      const now = latest.current.writing;
+      if (closed.signal.aborted || !now) return;
+      // At once, so that the text can take the focus.
+      flushSync(() => setRestoring(problem === null ? null : { key, problem }));
+      if (problem !== null) return;
+      if (!now.collapsed) textarea.current?.focus();
+      // Posted or deleted elsewhere.
+      if (draft === null) {
+        setDrafts(relisted({ key, thread: null, body: null }));
+        return;
+      }
       const content: Content = {
         text: draft.body,
         title: draft.title,
@@ -290,29 +298,30 @@ export function ComposerProvider({
         anonymous: draft.author_anonymous,
         anonymousReplies: draft.anonymous_replies,
       };
+      const { target, collapsed } = now;
+      const answering = (replyTo: typeof draft.reply_to): ComposerTarget =>
+        target.mode === "reply" ? { ...target, replyTo } : target;
       // As the server has it, so opening it again sends nothing.
-      const stored: ComposerTarget =
-        key === "new"
-          ? { mode: "thread", board: null }
-          : {
-              mode: "reply",
-              thread: { id: Number(key), title: "", my_anonymity: null },
-              replyTo: draft.reply_to,
-            };
-      saved.current.set(
+      saver.read(key, draftBody({ target: answering(draft.reply_to), content, collapsed }));
+      const filled = {
+        target: answering((target.mode === "reply" && target.replyTo) || draft.reply_to),
+        content: {
+          ...content,
+          text: withoutUploads(content.text),
+          board: content.board || now.content.board,
+        },
+        collapsed,
+      };
+      setWriting(filled);
+      // Whom it answers may have changed.
+      saver.save({
         key,
-        JSON.stringify(draftBody({ target: stored, content, collapsed: false })),
-      );
-      setWriting((w) => {
-        if (!w || draftKey(w.target) !== key || !isEmpty(w.content)) return w;
-        const target =
-          w.target.mode === "reply" && w.target.replyTo === null
-            ? { ...w.target, replyTo: draft.reply_to }
-            : w.target;
-        return { ...w, target, content: { ...content, board: content.board || w.content.board } };
+        thread: target.mode === "reply" ? target.thread : null,
+        body: draftBody(filled),
       });
     })();
-  }, [restoring, saved]);
+    return () => closed.abort();
+  }, [restoring, saver, latest, textarea]);
 
   // Arriving at a thread with a reply among the drafts, the composer waits at the bottom, folded;
   // in the browser only, so the page still hydrates as the server rendered it.
@@ -328,33 +337,42 @@ export function ComposerProvider({
   }
 
   async function close() {
-    if (!writing) return;
+    if (!writing || held) return;
     if (!(await mayDrop(writing))) return;
-    if (writing.target.mode !== "edit" && !isEmpty(writing.content)) {
+    const draft = draftOf(writing);
+    if (draft?.body) {
       const choice = await chooseDialog("内容尚未发布，要保存为草稿吗？", [
         { value: "", label: "继续编辑", variant: "ghost" },
         { value: "discard", label: "放弃", variant: "destructive" },
         { value: "save", label: "保存草稿", variant: "default" },
       ]);
       if (choice === null) return;
-      if (choice === "discard") change({ ...writing, content: EMPTY });
+      if (choice === "save" && !(await savedAll())) return;
+      if (choice === "discard") {
+        setHeld(true);
+        const gone = await saver.remove(draft.key);
+        setHeld(false);
+        if (!gone && drafts.keys.has(draft.key)) toast("草稿没有删掉，请稍后在草稿页放弃");
+      }
+    } else if (draft && !restoring) {
+      void saver.flush();
     }
-    flush();
+    setRestoring(null);
     setWriting(null);
   }
 
   // The server ends the draft along with posting it.
-  function posted(to: string) {
-    if (!writing) return;
-    clearTimeout(timer.current);
-    pending.current = null;
-    const key = draftKey(writing.target);
-    if (key !== null) {
-      saved.current.delete(key);
-      setKey(key, null, false);
+  async function post(target: ComposerTarget, request: () => Promise<string>) {
+    const key = draftKey(target);
+    if (key === null) return request();
+    setHeld(true);
+    try {
+      const to = await saver.post(key, request);
+      setDrafts(relisted({ key, thread: null, body: null }));
+      return to;
+    } finally {
+      setHeld(false);
     }
-    setWriting(null);
-    void navigate(to);
   }
 
   return (
@@ -366,6 +384,9 @@ export function ComposerProvider({
           key={nth}
           writing={writing}
           saveState={draftKey(writing.target) === null ? null : saveState}
+          held={held}
+          restoring={restoring}
+          onRestore={() => restoring && setRestoring({ ...restoring, problem: null })}
           textarea={textarea}
           onChange={(content) => change({ ...writing, content })}
           onReplace={(part, by) => replace(nth, part, by)}
@@ -374,7 +395,11 @@ export function ComposerProvider({
             if (!collapsed) focus();
           }}
           onClose={close}
-          onPosted={posted}
+          post={(request) => post(writing.target, request)}
+          onPosted={(to) => {
+            setWriting(null);
+            void navigate(to);
+          }}
         />
       )}
     </ComposerContext>

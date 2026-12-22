@@ -148,7 +148,7 @@ export async function setBoost(
     await countActive(trx, actor, at);
     if (replaced === null) {
       await countBoosts(trx, postId, 1);
-      if (!archived) await notifyOnPost(trx, "boost", post, viewer.id, alias, { body });
+      if (!archived) await notifyOnPost(trx, "boost", post, viewer.id, alias, {});
     }
     await recordAudit(trx, actor, {
       action: "boost.set",
