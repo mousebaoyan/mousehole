@@ -1,6 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import {
-  authorize,
   createRouter,
   errorResponse,
   IntParam,
@@ -8,14 +7,17 @@ import {
   pageOf,
   unix,
 } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { WriterSchema } from "../users/schemas.ts";
 import { listModerated } from "./review.ts";
 
 export const reviewRoutes = createRouter().openapi(
-  createRoute({
+  createRoute(may.moderate, {
     method: "get",
     path: "/admin/content",
-    summary: "待审核或已隐藏的内容，最新的在前，每页 30 条；帖子以主楼出现",
+    summary: "待审核或已隐藏的内容，最新的在前",
+    description:
+      "每页 30 条。`status`（`pending`，默认；`hidden`）、`cursor`（上一页最后一条的 ID）；帖子以主楼出现，每条带楼层号、帖子、版块、作者和摘要",
     request: {
       query: z.object({
         status: z.enum(["pending", "hidden"]).default("pending"),
@@ -42,7 +44,6 @@ export const reviewRoutes = createRouter().openapi(
     },
   }),
   async (c) => {
-    authorize(c, "moderate");
     const { status, cursor } = c.req.valid("query");
     const page = await listModerated(status, cursor);
     return c.json(

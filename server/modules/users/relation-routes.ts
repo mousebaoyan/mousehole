@@ -1,14 +1,8 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import { isMember } from "../../platform/access.ts";
 import { AppError } from "../../platform/errors.ts";
-import {
-  authorize,
-  createRouter,
-  errorResponse,
-  jsonResponse,
-  pageOf,
-  unix,
-} from "../../platform/http.ts";
+import { createRouter, errorResponse, jsonResponse, pageOf, unix } from "../../platform/http.ts";
+import { createRoute, may, only } from "../../platform/route.ts";
 import {
   assertRelationsShown,
   listPeople,
@@ -29,11 +23,12 @@ const changed = {
 
 export const relationRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(only("成员", may.read), {
       method: "get",
       path: "/users/{user}/relations",
-      summary:
-        "TA 关注的人（following）、TA 的粉丝（followers）、TA 认可的人（endorsing）、认可 TA 的人（endorsers），最新的在前，每页 50 个",
+      summary: "某人的关注、粉丝和认可名单",
+      description:
+        "`list` 为 `following`（TA 关注的人）、`followers`（粉丝）、`endorsing`（TA 认可的人）或 `endorsers`（认可 TA 的人），最新的在前，每页 50 个，`cursor` 是已经列出的人数；每项是 `{ user, created_at }`，关掉公开的人不在里面。可见范围同 `likes`",
       request: {
         params: UserParam,
         query: z.object({
@@ -51,7 +46,7 @@ export const relationRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "read");
+      const { viewer } = c.var;
       if (!isMember(viewer, c.var.token)) throw new AppError(403, "forbidden", "仅成员可查看");
       const userId = await findUserId(c.req.valid("param").user);
       await assertRelationsShown(viewer.id, userId);
@@ -67,54 +62,56 @@ export const relationRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.act, {
       method: "put",
       path: "/users/{user}/follow",
-      summary: "关注某人：TA 发新帖时通知我",
+      summary: "关注某人",
+      description: "TA 发新帖时通知我；不能关注自己（`400`）",
       request: { params: UserParam },
       responses: changed,
     }),
     async (c) => {
-      await setFollow(authorize(c, "act"), c.req.valid("param").user, true);
+      await setFollow(c.var.viewer, c.req.valid("param").user, true);
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.act, {
       method: "delete",
       path: "/users/{user}/follow",
-      summary: "取消关注",
+      summary: "取消关注某人",
       request: { params: UserParam },
       responses: changed,
     }),
     async (c) => {
-      await setFollow(authorize(c, "act"), c.req.valid("param").user, false);
+      await setFollow(c.var.viewer, c.req.valid("param").user, false);
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.act, {
       method: "put",
       path: "/users/{user}/endorsement",
-      summary: "认可某人的帮助；每人对每人一次",
+      summary: "认可某人的帮助",
+      description: "每人对每人一次。不能认可自己（`400`）",
       request: { params: UserParam },
       responses: changed,
     }),
     async (c) => {
-      await setEndorsement(authorize(c, "act"), c.req.valid("param").user, true);
+      await setEndorsement(c.var.viewer, c.req.valid("param").user, true);
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.act, {
       method: "delete",
       path: "/users/{user}/endorsement",
-      summary: "撤回认可",
+      summary: "撤回对某人的认可",
       request: { params: UserParam },
       responses: changed,
     }),
     async (c) => {
-      await setEndorsement(authorize(c, "act"), c.req.valid("param").user, false);
+      await setEndorsement(c.var.viewer, c.req.valid("param").user, false);
       return c.body(null, 204);
     },
   );

@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { isCrawler } from "../../platform/crawlers.ts";
@@ -6,14 +6,13 @@ import { env } from "../../platform/env.ts";
 import { recordClick, recordOpen } from "../../platform/mail.ts";
 import {
   type AppEnv,
-  authorize,
-  authorizeOwner,
   clientIp,
   createRouter,
   errorResponse,
   jsonBody,
   jsonResponse,
 } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { findUserId, userBriefs } from "../users/service.ts";
 import { activeUsers, USER_SORTS } from "./active-users.ts";
@@ -174,11 +173,12 @@ const Count = z.number().meta({ description: "人次，每人每天算一次" })
 
 export const statsRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.admin, {
       method: "get",
       path: "/admin/stats",
-      summary:
-        "数据页：活跃、成员、留存、访问、内容、阅读、登录、邮件、搜索、鼠币、带宽和排行，按北京时间逐天，不算 bot 和站长",
+      summary: "数据页",
+      description:
+        "总体设计 §10.1，按北京时间，不算 bot 和站长。`range` 为 `7`、`30`（默认）、`90` 或 `365`，最近几天，含今天。`days` 是逐天的数组，每天 `{ day, active: { site, qq, total }, members, activated, new_activated, joined, left, read_seconds, posts_read, guests, guest_views, member_views, bytes, content, logins, coins }`：`active` 是论坛、群里、合起来的日活；`members`、`activated` 是那天的群成员数和其中已激活的，开始记录以前为 `null`；`joined`、`left` 是进群、退群的人次，按群算；`guests` 是访客人数，`guest_views`、`member_views` 是访客和成员的浏览量，`bytes` 是发出的字节数 `{ page, api, image, asset }`，这四项开始记录以前为 `null`；`content` 是公开的新帖、回复和表情回应 `{ threads, replies, reactions }`，各分网页、bot 代发、群里收录和成员的 Agent `{ web, bot, qq, agent }`，收录的按在群里发出的时间算；`logins` 是口令、链接、QQ 邮箱验证码三种方式各登录了几次 `{ code, link, email }`，同一个人登录几次算几次；`coins` 是按记账的那天算的鼠币，`earned` 是发放的 `{ check_in, liked, accepted, bounty }`，`spent` 是消耗的 `{ question, look }`，都是正数。`totals` 有 `now`（这一段）和 `before`（之前同样长的一段），各是 `{ dau, wau, mau, new_activated, read_seconds, posts_read, guests, guest_views, member_views, bytes, content, questions, logins, coins }`：`dau` 是过完了的天的平均日活，`wau`、`mau` 是截至最后一天的 7 天、30 天里来过的人，三项都分 `site`、`qq`、`total`；访问和字节数是过完了的天里有记录的那些天的平均数，一天都没有时为 `null`；`content`、`logins`、`coins` 是整段的合计；`questions` 是这一段在论坛上发的问答帖（不算群里收录的）`{ asked, solved, answered, wait }`：`solved` 是其中已解决的，`answered` 是有别人回复的，`wait` 是提问后第一条别人回复的等待时间的中位数（秒），没人回复过时为 `null`。`retention` 是最近 12 周激活的人，最新的在前，每周 `{ week, size, back }`：`week` 是那周的周一，`back` 是其中第 1、2、4、8 周来过论坛的人数，那一周还没过完时为 `null`。这一段里访客的 `referrers`（`{ host, visits }`，来源网站的域名）、`landings`（`{ path, title, visits }`，最先打开的页面，帖子页带标题）各前 10，`devices` 是访客和成员用的浏览器和系统 `{ guests, members }`，各前 10，每项 `{ device, visits }`；`visits` 是人次，每人每天算一次。`mail` 是这一段的邮件，按类，发得多的在前，每类 `{ kind, sent, dropped, opened, clicked }`：`kind` 是通知类型、`weekly`、`login`（验证码）或 `test`，`dropped` 是发不出去丢掉的，`opened`、`clicked` 是其中打开过、点击过的，验证码和测试邮件不记，为 `null`。`searches` 是这一段网页上搜得最多的词 `most` 和没有结果的词 `unfound`，各前 20，每项 `{ term, searches }`：`term` 转成了小写，`searches` 是人次（`unfound` 里是没有结果的人次），每人每天搜同一个词算一次。`top` 是这一段公开的新回复和表情回应合起来最多的帖子 `threads`（`{ id, title, replies, reactions }`）、版块 `boards`（`{ slug, name, replies, reactions }`）和标签 `tags`（`{ name, replies, reactions }`），各前 10",
       request: {
         query: z.object({
           range: Range,
@@ -284,16 +284,16 @@ export const statsRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorize(c, "admin");
       return c.json(await getStats(c.req.valid("query").range), 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.admin, {
       method: "get",
       path: "/admin/stats/users",
-      summary:
-        "数据页的活跃用户：这段时间在论坛上做得最多的前 30 人，按北京时间，不算 bot 和站长，也不算群里收录、bot 代发和匿名的",
+      summary: "数据页的活跃用户",
+      description:
+        "总体设计 §10.1，按北京时间，不算 bot 和站长。`range` 同 `/admin/stats`；`sort` 为 `posts`（默认，帖子和回复合起来）、`days`、`accepted`、`likes`、`votes` 或 `boosts`，这一项为 0 的不列；`staff` 为 `false` 时不含版主和管理员。返回 `{ items }`，最多 30 项，从多到少，每项 `{ user, days, threads, replies, accepted, likes, votes, boosts }`：`days` 是来过论坛的天数；`threads`、`replies` 是在网页上以本人名义发的公开帖子和回复；`accepted` 是其中的回复被他人采纳的次数；`likes` 是这些楼层在网页上收到的表情回应；`votes` 是投过票的投票帖；`boosts` 是在网页上以本人名义写的短评",
       request: {
         query: z.object({
           range: Range,
@@ -330,7 +330,6 @@ export const statsRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorize(c, "admin");
       const { range, sort, staff } = c.req.valid("query");
       const rows = await activeUsers(range, sort, staff);
       const user = await userBriefs(rows.map((r) => r.id));
@@ -338,10 +337,12 @@ export const statsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.owner, {
       method: "get",
       path: "/users/{user}/visits",
-      summary: "访问记录：每天用过的 IP 和设备、浏览数，以及这些 IP 上的其他账号；只有站长能看",
+      summary: "某人的访问记录，最近的在前",
+      description:
+        "总体设计 §10.1，每页 50 条，`cursor` 是已经列出的条数。`items` 每条 `{ day, ip, device, user_agent, views }`，`device` 是从 User-Agent 看出的浏览器和系统；`others` 是这个人用过的 IP 上来过的其他账号，共用的 IP 多的在前，最多 20 个，每项 `{ user, ips }`，`ips` 是共用的那些",
       request: {
         params: z.object({ user: UserRefSchema }),
         query: z.object({
@@ -372,7 +373,6 @@ export const statsRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorizeOwner(c);
       const userId = await findUserId(c.req.valid("param").user);
       const [page, others] = await Promise.all([
         listVisits(userId, c.req.valid("query").cursor ?? 0),
@@ -390,10 +390,12 @@ export const statsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "post",
       path: "/mail/clicks",
-      summary: "从邮件点进论坛，不用登录：记下这封邮件第一次点击，还没记过打开的一起记上",
+      summary: "从邮件点进论坛",
+      description:
+        "`{ mail }`，取自链接的 `m`（`邮件 ID.签名`，总体设计 §8.6）。记下这封邮件第一次点击，还没记过打开的一起记上；签名不对也返回 204，什么都不做",
       request: {
         body: jsonBody(
           z.object({

@@ -1,6 +1,7 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import { streamSSE } from "hono/streaming";
-import { authorize, createRouter, errorResponse, jsonResponse, unix } from "../../platform/http.ts";
+import { createRouter, errorResponse, jsonResponse, unix } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { HEARTBEAT_MS } from "../../platform/sse.ts";
 import {
   arrivalsSoFar,
@@ -29,10 +30,11 @@ const BATCH = 100;
 
 export const eventsRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.bot.events, {
       method: "get",
       path: "/bot/events",
-      summary: "事件流（SSE）：带 Last-Event-ID 或 after 时先补发之后的事件，再实时推送",
+      summary: "事件流（SSE）",
+      description: "见 api.md 第 5 节",
       request: {
         query: z.object({ after: z.coerce.number().int().min(0).optional(), types: Types }),
         headers: z.object({ "last-event-id": z.coerce.number().int().min(0).optional() }),
@@ -46,7 +48,6 @@ export const eventsRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorize(c, "events");
       const { types } = c.req.valid("query");
       const after = c.req.valid("header")["last-event-id"] ?? c.req.valid("query").after;
       if (after !== undefined) await checkCursor(after);
@@ -80,10 +81,12 @@ export const eventsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.bot.events, {
       method: "get",
       path: "/bot/events/batch",
-      summary: "按游标拉取事件，和事件流的内容一样；next_after 是下次的 after",
+      summary: "按游标拉取事件",
+      description:
+        "`after`、`limit`（1–500，默认 100）、`types`，返回 `{ items: [{ id, type, data, created_at }], next_after }`，`next_after` 是下次的 `after`",
       request: {
         query: z.object({
           after: z.coerce.number().int().min(0).optional().meta({
@@ -112,7 +115,6 @@ export const eventsRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorize(c, "events");
       batchPolled();
       const { after, limit, types } = c.req.valid("query");
       if (after === undefined) return c.json({ items: [], next_after: await latestEventId() }, 200);

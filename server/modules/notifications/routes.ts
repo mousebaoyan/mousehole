@@ -1,14 +1,13 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import {
-  authorize,
   createRouter,
   errorResponse,
   jsonBody,
   jsonResponse,
   pageOf,
-  requireWeb,
   unix,
 } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { liveStream } from "../../platform/sse.ts";
 import { WriterSchema } from "../users/schemas.ts";
 import { countUnread, listNotifications, markRead } from "./inbox.ts";
@@ -20,7 +19,7 @@ const NotificationSchema = z
     id: z.number(),
     type: z.enum(NOTIFICATION_TYPES).meta({
       description:
-        "reply 回复了我的楼层，mention @了我，like 赞了我的楼层，boost 给我的楼层留了短评，watching 关注的帖子有新楼层，following 关注的人发了新帖，solved 我的回答被采纳，moderation 审核了我的内容，suggestion 修改建议（data.kind：new 有人建议修改我的帖子，accepted、rejected 我的建议被同意或未被同意，applied 版主照建议修改了我的帖子），level 我升级了（data 带 level）",
+        "reply 回复了我的楼层，thread_reply 回复了我的帖子、没指定哪一层，mention @了我，like 赞了我的楼层，boost 给我的楼层留了短评，watching 关注的帖子有新楼层，following 关注的人发了新帖，solved 我的回答被采纳，moderation 版主审核或隐藏了我的内容，suggestion 修改建议，level 我升级了，lottery 抽奖开奖或取消了，badge 得到了徽章，sponsor 赞助",
     }),
     actor: WriterSchema.nullable().meta({ description: "最近触发的人；匿名时是编号" }),
     count: z.number().meta({ description: "合并了几次：点赞、短评按楼层，新楼层按帖子" }),
@@ -34,7 +33,8 @@ const NotificationSchema = z
       .meta({ description: "新的那一层；点赞和短评是被赞的那一层；升级的通知为 null" }),
     excerpt: z.string().meta({ description: "这一层正文的前 80 个字；删掉了是空字符串" }),
     data: z.record(z.string(), z.string()).meta({
-      description: "点赞带最近的 emoji，短评带最近的短评 body",
+      description:
+        "like 带最近的 emoji；boost 带最近的短评 body；moderation 带 action（approve 通过、reject 不通过、hide 隐藏、unhide 恢复、merge 并进了别的帖子，thread 是留下的帖子）和 reason；suggestion 带 kind（new 有人建议修改我的帖子，accepted、rejected 我的建议被同意或未被同意，applied 版主照建议修改了我的帖子）；level 带 level；lottery 带 result（won 中奖、lost 没中、drawn 自己发起的开奖了、cancelled 取消了），中奖的还带 prize，奖项名；badge 带 badge_id 和 name；sponsor 带 action（pending 有人登记了，发给收款人；confirmed 确认或补录了、rejected 没收到，发给赞助的人）、amount（以分记）和没收到的 reason",
     }),
     read: z.boolean(),
     created_at: z.number(),
@@ -57,10 +57,11 @@ export const ReadNotifications = z.union([
 
 export const notificationsRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.act, {
       method: "get",
       path: "/notifications",
-      summary: "通知，最新的在前，每页 30 条；合并的通知有新动静时排到前面",
+      summary: "通知，最新的在前",
+      description: "每页 30 条，合并的通知有新动静时排到前面。`unread_only`、`cursor`",
       request: {
         query: NotificationsQuery,
       },
@@ -71,7 +72,7 @@ export const notificationsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "act");
+      const { viewer } = c.var;
       const { unread_only, cursor } = c.req.valid("query");
       const page = await listNotifications(viewer.id, unread_only, cursor);
       return c.json(
@@ -84,23 +85,25 @@ export const notificationsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.act, {
       method: "get",
       path: "/notifications/unread-count",
       summary: "未读通知数",
+      description: "`{ count }`",
       responses: {
         200: jsonResponse("未读数", z.object({ count: z.number() })),
         401: errorResponse("没有登录"),
         403: errorResponse("不是成员"),
       },
     }),
-    async (c) => c.json({ count: await countUnread(authorize(c, "act").id) }, 200),
+    async (c) => c.json({ count: await countUnread(c.var.viewer.id) }, 200),
   )
   .openapi(
-    createRoute({
+    createRoute(may.act, {
       method: "post",
       path: "/notifications/read",
-      summary: "标为已读：ids 里的这几条，或者 all 为 true 时全部",
+      summary: "把通知标为已读",
+      description: "`{ ids }`（最多 100 条）或 `{ all: true }`",
       request: {
         body: jsonBody(ReadNotifications),
       },
@@ -111,17 +114,18 @@ export const notificationsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "act");
+      const { viewer } = c.var;
       const body = c.req.valid("json");
       await markRead(viewer.id, "ids" in body ? body.ids : "all");
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.onWeb.read, {
       method: "get",
       path: "/stream",
-      summary: "SSE：自己的未读通知数，连上时和每次变化时推一条 unread 事件，data 是未读数",
+      summary: "自己的未读通知数（SSE）",
+      description: "连上时和每次变化时推一条 `unread` 事件，`data` 是未读数；每 20 秒一条心跳注释",
       responses: {
         200: {
           description: "text/event-stream；每 20 秒一条心跳注释",
@@ -131,7 +135,7 @@ export const notificationsRoutes = createRouter()
       },
     }),
     (c) => {
-      const viewer = requireWeb(c);
+      const { viewer } = c.var;
       return liveStream(
         c,
         (changed) => onUnreadChange(viewer.id, changed),

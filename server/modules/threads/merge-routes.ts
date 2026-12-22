@@ -1,7 +1,6 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import {
   actorOf,
-  authorize,
   createRouter,
   errorResponse,
   IdParam,
@@ -10,14 +9,17 @@ import {
   jsonResponse,
   readerOf,
 } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { mergeThread, renumberThread } from "./merges.ts";
 
 export const mergeRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.moderate, {
       method: "post",
       path: "/threads/{id}/merge",
-      summary: "把这个帖子合并到另一个帖子，楼层按发的时间重排；版主",
+      summary: "把这个帖子并进另一个",
+      description:
+        "总体设计 §8.20。`{ into, title?, board?, tags?, kind? }`，`into` 是留下的帖子，其余是合并后留下的帖子的设置，不带的保持它原来的；`tags` 不带时是两边的合起来，超过 5 个返回 `400`；`kind` 是 `discussion` 或 `question`。两个帖子有一个不能合并的（类型、匿名、不公开、已删除，或者是同一个）返回 `400`。返回 `{ thread_id, floor }`：留下的帖子和被并帖的主楼现在在第几楼",
       request: {
         params: IdParam,
         body: jsonBody(
@@ -44,7 +46,7 @@ export const mergeRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "moderate");
+      const { viewer } = c.var;
       const merged = await mergeThread(
         actorOf(c, viewer),
         viewer,
@@ -56,10 +58,11 @@ export const mergeRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.moderate, {
       method: "post",
       path: "/threads/{id}/renumber",
-      summary: "按发的时间重排楼层号，主楼还是 1 楼；版主",
+      summary: "按发的时间重排楼层号",
+      description: "总体设计 §8.20，主楼还是 1 楼。返回 `{ moved }`，换了号的层数",
       request: { params: IdParam },
       responses: {
         200: jsonResponse("换了号的层数", z.object({ moved: z.number() })),
@@ -68,7 +71,7 @@ export const mergeRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "moderate");
+      const { viewer } = c.var;
       const moved = await renumberThread(actorOf(c, viewer), readerOf(c), c.req.valid("param").id);
       return c.json({ moved }, 200);
     },

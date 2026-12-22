@@ -1,8 +1,7 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import { reachOf } from "../../platform/access.ts";
 import {
   actorOf,
-  authorize,
   createRouter,
   errorResponse,
   IdParam,
@@ -10,6 +9,7 @@ import {
   jsonResponse,
   unix,
 } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { EVENT_FRAMES } from "../users/customization.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { findUserId } from "../users/service.ts";
@@ -46,7 +46,9 @@ const BadgeSchema = z
       .nullable()
       .meta({ description: "活动徽章配的活动框，得到的人能用（总体设计 §8.16）" }),
     granted_count: z.number().meta({ description: "有几个人得到" }),
-    granted_rate: z.number().meta({ description: "得到的人占成员的比例，0 到 1" }),
+    granted_rate: z
+      .number()
+      .meta({ description: "得到的人占成员（不含 bot 和站长）的比例，0 到 1" }),
     granted: z.number().meta({ description: "自己得到了几次，没登录为 0" }),
     progress: z.object({ have: z.number(), need: z.number() }).nullable().meta({
       description: "同一串里还没得到的徽章：自己现在有多少、要多少；得到了的和不成串的为 null",
@@ -84,10 +86,10 @@ const REASON = z.string().trim().max(200);
 
 export const badgesRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/badges",
-      summary: "全部徽章，按组排，带得到的人数",
+      summary: "全部徽章，按组排",
       responses: {
         200: jsonResponse("徽章", z.object({ items: z.array(BadgeSchema) })),
       },
@@ -95,10 +97,12 @@ export const badgesRoutes = createRouter()
     async (c) => c.json({ items: await listBadges(c.var.viewer?.id ?? null) }, 200),
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/badges/{id}",
-      summary: "一枚徽章和得到的人，最近的在前，每页 50 个",
+      summary: "一枚徽章和得到的人，最近的在前",
+      description:
+        "每页 50 个，`cursor` 是已经列出的人数。`{ badge, items: [{ user, granted_at }], next }`；设了不给访客看的人，访客看不到",
       request: {
         params: IdParam,
         query: z.object({
@@ -134,10 +138,12 @@ export const badgesRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/users/{user}/badges",
-      summary: "某人得到的全部徽章，金的在前",
+      summary: "某人得到的全部徽章",
+      description:
+        "按组和档排。每项是徽章，加 `count`（得到几次）、`granted_at`（最近一次）；能得多次的带 `posts`（最近 10 次的 `{ thread_id, title, post_id, floor, granted_at }`）",
       request: { params: z.object({ user: UserRefSchema }) },
       responses: {
         200: jsonResponse("徽章", z.object({ items: z.array(UserBadgeSchema) })),
@@ -164,10 +170,12 @@ export const badgesRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.admin, {
       method: "post",
       path: "/admin/badges",
       summary: "新建活动徽章",
+      description:
+        "`{ name, description, tier, frame }`，名字最多 12 个字，说明最多 60 个字；`frame` 是配的活动框的 key，可以为 `null`（总体设计 §8.16）；重名返回 `409 badge_exists`",
       request: {
         body: jsonBody(
           z.object({
@@ -185,15 +193,16 @@ export const badgesRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "admin");
+      const { viewer } = c.var;
       return c.json(await createBadge(actorOf(c, viewer), c.req.valid("json")), 201);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.admin, {
       method: "patch",
       path: "/admin/badges/{id}",
-      summary: "改活动徽章的名字、说明和活动框；自动授予的徽章不能改",
+      summary: "改活动徽章的名字、说明和活动框",
+      description: "自动授予的徽章不能改（`403`）",
       request: {
         params: IdParam,
         body: jsonBody(
@@ -212,16 +221,18 @@ export const badgesRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "admin");
+      const { viewer } = c.var;
       await updateBadge(actorOf(c, viewer), c.req.valid("param").id, c.req.valid("json"));
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.admin, {
       method: "post",
       path: "/admin/badges/{id}/grants",
-      summary: "手动授予活动徽章；本人收到通知",
+      summary: "手动授予活动徽章",
+      description:
+        "`{ user, reason }`，理由必填；已经有了返回 `409 badge_granted`。本人收到通知；记操作日志",
       request: {
         params: IdParam,
         body: jsonBody(z.object({ user: UserRefSchema, reason: REASON.min(1) })),
@@ -234,17 +245,19 @@ export const badgesRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "admin");
+      const { viewer } = c.var;
       const { user, reason } = c.req.valid("json");
       await grantBadge(actorOf(c, viewer), c.req.valid("param").id, await findUserId(user), reason);
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.admin, {
       method: "delete",
       path: "/admin/badges/{id}/grants/{user}",
       summary: "撤销手动授予的徽章",
+      description:
+        "可附 `{ reason }`。TA 没有这枚返回 `404 badge_not_granted`；当头衔的一并去掉；记操作日志",
       request: {
         params: IdParam.extend({ user: UserRefSchema }),
         body: {
@@ -259,7 +272,7 @@ export const badgesRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "admin");
+      const { viewer } = c.var;
       const { id, user } = c.req.valid("param");
       const reason = c.req.valid("json").reason ?? null;
       await revokeBadge(actorOf(c, viewer), id, await findUserId(user), reason);

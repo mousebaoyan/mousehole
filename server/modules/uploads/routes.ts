@@ -1,15 +1,10 @@
 import { readFile } from "node:fs/promises";
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
-import {
-  authorizePosting,
-  createRouter,
-  errorResponse,
-  jsonBody,
-  jsonResponse,
-} from "../../platform/http.ts";
+import { createRouter, errorResponse, jsonBody, jsonResponse } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { rateLimit } from "../../platform/rate-limit.ts";
 import { fetchUpload, storeUpload, UPLOADS_DIR } from "./service.ts";
 import { SITE_NAME } from "../../platform/site.ts";
@@ -20,10 +15,12 @@ const UploadSchema = z
 
 export const uploadsRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.post, {
       method: "post",
       path: "/uploads",
-      summary: "上传图片：multipart 的 file 字段，最大 20MB；同一张图再传，得到的还是同一个地址",
+      summary: "上传图片",
+      description:
+        "multipart 的 `file` 字段（JPEG、PNG、WebP、GIF、AVIF，最大 20MB）。返回的 `url` 是大图的地址，写进正文用它，同一张图再传返回同一个。不是能识别的图片返回 `400 invalid_image`；每人 10 分钟最多 30 张",
       request: {
         body: {
           required: true,
@@ -47,17 +44,19 @@ export const uploadsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizePosting(c);
+      const { viewer } = c.var;
       rateLimit(`upload:${viewer.id}`, 30, 10 * 60_000);
       const { file } = c.req.valid("form");
       return c.json(await storeUpload(viewer.id, Buffer.from(await file.arrayBuffer())), 201);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.post, {
       method: "post",
       path: "/uploads/fetch",
-      summary: "转存 QQ 的图片：论坛去下载，只接受 QQ 的图片域名。消息段里的图片发帖时会自动转存",
+      summary: "转存 QQ 的图片",
+      description:
+        "`{ url }`。论坛下载并转存，只接受 QQ 的图片域名（`multimedia.nt.qq.com.cn`、`gchat.qpic.cn`、`gxh.vip.qq.com`），不跟随跳转，15 秒超时；下载失败返回 `502 fetch_failed`",
       request: {
         body: jsonBody(z.object({ url: z.string().max(2000) })),
       },
@@ -68,7 +67,7 @@ export const uploadsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizePosting(c);
+      const { viewer } = c.var;
       rateLimit(`upload:${viewer.id}`, 30, 10 * 60_000);
       return c.json(await fetchUpload(viewer.id, c.req.valid("json").url), 201);
     },

@@ -28,8 +28,10 @@ test("每张表只由一个模块写入", () => {
   expect(shared).toEqual([]);
 });
 
-test("代码里的错误码都写进了 api.md", () => {
-  const api = readFileSync(`${import.meta.dirname}/../docs/api.md`, "utf8");
+test("代码里的错误码都写进了接口文档", () => {
+  const api = ["api.md", "endpoints.md"]
+    .map((file) => readFileSync(`${import.meta.dirname}/../docs/${file}`, "utf8"))
+    .join("\n");
   const codes = new Set(
     sources.flatMap(({ text }) =>
       [...text.matchAll(/(?:new AppError\(\s*\d+,\s*|error:\s*\{\s*code:\s*)"([a-z_]+)"/g)].map(

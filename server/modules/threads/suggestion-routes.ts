@@ -1,9 +1,7 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import { reachOf } from "../../platform/access.ts";
 import {
   actorOf,
-  authorize,
-  authorizePosting,
   createRouter,
   errorResponse,
   IdParam,
@@ -13,15 +11,18 @@ import {
   pageOf,
   readerOf,
 } from "../../platform/http.ts";
+import { createRoute, may, only } from "../../platform/route.ts";
 import { BoardBriefSchema, SuggestionSchema, suggestionJson } from "./schemas.ts";
 import { decideSuggestion, listSuggestions, suggestChange } from "./suggestions.ts";
 
 export const suggestionRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(only("L3", may.post), {
       method: "post",
       path: "/threads/{id}/suggestions",
-      summary: "建议修改等级比自己低的人的帖子的标题、版块和标签；L3 起",
+      summary: "建议修改帖子的标题、版块和标签",
+      description:
+        "总体设计 §6.6。`{ title?, board?, tags?, reason? }`，`reason` 最多 100 个字；只算和现在不一样的字段，一项都没改返回 `400`。帖子要是等级比自己低的人发的（不含版主的和匿名的），版块只能选自己能发帖的；锁定的帖子返回 `403 thread_locked`；对这个帖子已有待处理的建议返回 `409 suggestion_exists`。楼主收到站内通知",
       request: {
         params: IdParam,
         body: jsonBody(
@@ -46,7 +47,7 @@ export const suggestionRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizePosting(c);
+      const { viewer } = c.var;
       await suggestChange(
         actorOf(c, viewer),
         viewer,
@@ -58,10 +59,12 @@ export const suggestionRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("楼主、版主", may.post), {
       method: "patch",
       path: "/suggestions/{id}",
-      summary: "处理修改建议：accepted 照建议修改，rejected 不改；楼主和版主",
+      summary: "处理修改建议",
+      description:
+        "`{ status }`，`accepted` 照建议修改，`rejected` 不改；已经处理过的返回 `409 suggestion_handled`，帖子被删了返回 `404`。新标题记在主楼的编辑记录里，算提建议的人改的；记操作日志。提建议的人收到站内通知，版主处理的楼主也收到",
       request: {
         params: IdParam,
         body: jsonBody(z.object({ status: z.enum(["accepted", "rejected"]) })),
@@ -74,7 +77,7 @@ export const suggestionRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizePosting(c);
+      const { viewer } = c.var;
       await decideSuggestion(
         actorOf(c, viewer),
         viewer,
@@ -86,10 +89,11 @@ export const suggestionRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.moderate, {
       method: "get",
       path: "/admin/suggestions",
-      summary: "待处理的修改建议，最新的在前；帖子删了的不列",
+      summary: "待处理的修改建议，最新的在前",
+      description: "每页 30 条，`cursor` 是上一页最后一条的 ID。帖子删了的不列",
       request: { query: z.object({ cursor: IntParam.optional() }) },
       responses: {
         200: jsonResponse(
@@ -109,7 +113,6 @@ export const suggestionRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorize(c, "moderate");
       const page = await listSuggestions(c.req.valid("query").cursor);
       return c.json(
         {

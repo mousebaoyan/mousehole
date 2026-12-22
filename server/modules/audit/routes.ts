@@ -1,6 +1,5 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import {
-  authorizeOwner,
   createRouter,
   errorResponse,
   IntParam,
@@ -8,16 +7,19 @@ import {
   pageOf,
   unix,
 } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { deviceSummary } from "../auth/device.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { findUserId, userBriefs } from "../users/service.ts";
 import { listAuditLogs } from "./service.ts";
 
 export const auditRoutes = createRouter().openapi(
-  createRoute({
+  createRoute(may.owner, {
     method: "get",
     path: "/admin/audit-logs",
-    summary: "操作日志，最新的在前，每页 50 条：按操作人、IP、动作、对象筛选",
+    summary: "操作日志，最新的在前",
+    description:
+      "每页 50 条。`actor`（用户 ID 或 `qq:号码`）、`ip`、`action`、`target_type`、`target_id`、`cursor`；每条带以谁的身份、经由哪个 token、谁让 bot 做的、`data`、IP、`user_agent` 和从它看出的 `device`",
     request: {
       query: z.object({
         actor: UserRefSchema.optional(),
@@ -57,7 +59,6 @@ export const auditRoutes = createRouter().openapi(
     },
   }),
   async (c) => {
-    authorizeOwner(c);
     const { actor, ip, action, target_type, target_id, cursor } = c.req.valid("query");
     const page = await listAuditLogs({
       actorId: actor === undefined ? undefined : await findUserId(actor),

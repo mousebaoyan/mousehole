@@ -1,15 +1,33 @@
 import { testClient } from "hono/testing";
 import { expect, test } from "vitest";
 import { as, createUser, login, nextQq } from "../test/fixtures.ts";
-import { app } from "./app.ts";
+import { app, describeApi } from "./app.ts";
 import { createBotToken } from "./modules/auth/tokens.ts";
+import { env } from "./platform/env.ts";
 
 const api = testClient(app).api.v1;
 
-// One schema the generator can't convert fails the whole document, which nothing else uses.
+// One schema the generator can't convert fails the whole document.
 test("接口文档能生成", async () => {
   const res = await app.request("/api/v1/openapi.json");
   expect(res.status).toBe(200);
+});
+
+test("没登录的人只能调访客的接口，其他的不看请求带了什么就拒绝", async () => {
+  const refused: string[] = [];
+  for (const [path, item] of Object.entries(describeApi().paths ?? {})) {
+    for (const method of ["get", "post", "put", "patch", "delete"] as const) {
+      const access = String(item[method]?.["x-access"] ?? "访客");
+      if (/^(?:访客|发起口令的浏览器)/.test(access)) continue;
+      const res = await app.request(`/api/v1${path}`, {
+        method: method.toUpperCase(),
+        headers: { origin: env.PUBLIC_URL },
+      });
+      expect(res.status, `${method} ${path}`).toBe(401);
+      refused.push(path);
+    }
+  }
+  expect(refused).toContain("/threads/{id}/posts");
 });
 
 test("bot 的接口只给 bot：网页登录和成员的令牌都不行，只要 read 的也一样", async () => {

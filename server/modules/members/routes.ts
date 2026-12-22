@@ -1,8 +1,6 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import {
   actorOf,
-  authorize,
-  authorizeOwner,
   createRouter,
   errorResponse,
   jsonBody,
@@ -10,6 +8,7 @@ import {
   unix,
   UnixSeconds,
 } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { UserRefSchema } from "../users/schemas.ts";
 import {
   linkGroup,
@@ -107,22 +106,23 @@ const groupsResponse = jsonResponse("主群在前", z.object({ items: z.array(Gr
 
 export const membersRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.bot.sync, {
       method: "get",
       path: "/bot/groups",
-      summary: "已关联且启用的群，附各自最近一次同步的时间",
+      summary: "已关联且启用的群",
+      description: "附各自最近一次同步的时间",
       responses: { 200: groupsResponse, 403: errorResponse("token 没有 sync 范围") },
     }),
     async (c) => {
-      authorize(c, "sync");
       return c.json({ items: await groups(true) }, 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.bot.sync, {
       method: "put",
       path: "/bot/groups/{group_id}/info",
-      summary: "推送群资料：get_group_info 的返回加上 observed_at",
+      summary: "推送群资料",
+      description: "见 api.md 4.4 节",
       request: {
         params: GroupParam,
         body: jsonBody(
@@ -144,7 +144,6 @@ export const membersRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorize(c, "sync");
       const body = c.req.valid("json");
       const result = await updateGroupInfo(c.req.valid("param").group_id, body.observed_at, {
         name: body.group_name,
@@ -155,15 +154,16 @@ export const membersRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.bot.sync, {
       method: "put",
       path: "/bot/groups/{group_id}/members",
-      summary: "全量同步成员：members 是完整名单",
+      summary: "全量同步成员",
+      description: "见 api.md 第 4 节",
       request: { params: GroupParam, body: SyncBody },
       responses: syncResponses,
     }),
     async (c) => {
-      const viewer = authorize(c, "sync");
+      const { viewer } = c.var;
       const { observed_at, members } = c.req.valid("json");
       const counts = await syncMembers(actorOf(c, viewer), c.req.valid("param").group_id, {
         observedAt: observed_at,
@@ -174,15 +174,16 @@ export const membersRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.bot.sync, {
       method: "patch",
       path: "/bot/groups/{group_id}/members",
-      summary: "增量同步成员：只处理列出的人",
+      summary: "增量同步成员",
+      description: "见 api.md 第 4 节",
       request: { params: GroupParam, body: SyncBody },
       responses: syncResponses,
     }),
     async (c) => {
-      const viewer = authorize(c, "sync");
+      const { viewer } = c.var;
       const { observed_at, members } = c.req.valid("json");
       const counts = await syncMembers(actorOf(c, viewer), c.req.valid("param").group_id, {
         observedAt: observed_at,
@@ -193,22 +194,23 @@ export const membersRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.admin, {
       method: "get",
       path: "/admin/groups",
-      summary: "已关联的群和同步状态，包括停用的",
+      summary: "已关联的群和同步状态",
+      description: "最近一次增量、全量、群资料的时间，被拦下的全量",
       responses: { 200: groupsResponse, 403: errorResponse("不是管理员") },
     }),
     async (c) => {
-      authorize(c, "admin");
       return c.json({ items: await groups(false) }, 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.owner, {
       method: "post",
       path: "/admin/groups",
-      summary: "关联 QQ 群；第一个关联的群自动成为主群",
+      summary: "关联 QQ 群",
+      description: "`{ group_id }`；第一个关联的群自动成为主群；已关联返回 `409 group_exists`",
       request: {
         body: jsonBody(z.object({ group_id: z.number().int().positive() })),
       },
@@ -219,16 +221,17 @@ export const membersRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizeOwner(c);
+      const { viewer } = c.var;
       await linkGroup(actorOf(c, viewer), c.req.valid("json").group_id);
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.owner, {
       method: "patch",
       path: "/admin/groups/{group_id}",
-      summary: "启用、停用，或设为主群",
+      summary: "启用、停用 QQ 群，或设为主群",
+      description: "`{ enabled?, is_primary?: true }`；相关成员的成员资格和显示名随即重算",
       request: {
         params: GroupParam,
         body: jsonBody(
@@ -244,7 +247,7 @@ export const membersRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizeOwner(c);
+      const { viewer } = c.var;
       const { enabled, is_primary } = c.req.valid("json");
       await updateGroup(actorOf(c, viewer), c.req.valid("param").group_id, {
         enabled,
@@ -254,10 +257,12 @@ export const membersRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.admin, {
       method: "patch",
       path: "/users/{user}",
-      summary: "设置角色：指定的角色会锁定，同步不再覆盖；null 改回跟着群里的角色",
+      summary: "设置角色",
+      description:
+        "`{ role }`，`user`、`moderator`、`admin` 会锁定，同步不再覆盖；`null` 解锁，按群里的角色重算。bot 账号和自己的不能改（`403`）；把人设为管理员、改管理员的角色、解锁后会变成管理员的，只有站长能做（`403`）；记操作日志",
       request: {
         params: z.object({ user: UserRefSchema }),
         body: jsonBody(z.object({ role: z.enum(["user", "moderator", "admin"]).nullable() })),
@@ -269,7 +274,7 @@ export const membersRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "admin");
+      const { viewer } = c.var;
       await setRole(
         actorOf(c, viewer),
         viewer.role === "owner",

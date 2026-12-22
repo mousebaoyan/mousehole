@@ -81,18 +81,24 @@ export const IdParam = z.object({ id: IntParam });
 export const UnixSeconds = z.number().int().min(0).max(LAST_SECOND);
 export const UnixSecondsParam = z.coerce.number().int().min(0).max(LAST_SECOND);
 
+// Who asks and how: all the functions below need of a request, so any route's context will do.
+export type Asking = {
+  var: AppEnv["Variables"];
+  req: { header(name: string): string | undefined };
+};
+
 // The viewer, once they may do what the route needs; see access.ts for the rules.
-export function authorize(c: Context<AppEnv>, need: Scope) {
+export function authorize(c: Asking, need: Scope) {
   return checkPermission(c.var.viewer, c.var.token, need);
 }
 
-export function authorizeOwner(c: Context<AppEnv>) {
+export function authorizeOwner(c: Asking) {
   return checkOwner(c.var.viewer, c.var.token);
 }
 
 // For putting words and pictures up, which muted members can't: posts, edits, reactions,
 // boosts, uploads. `archived` as for checkPermission.
-export function authorizePosting(c: Context<AppEnv>, archived = false) {
+export function authorizePosting(c: Asking, archived = false) {
   const viewer = checkPermission(c.var.viewer, c.var.token, "act", archived);
   assertNotMuted(viewer);
   assertAgentMayPost(viewer, c.var.token);
@@ -101,7 +107,7 @@ export function authorizePosting(c: Context<AppEnv>, archived = false) {
 
 // Whether the viewer may also do what needs `need`, by the same rules as authorize: a moderator
 // editing someone else's post, say.
-export function can(c: Context<AppEnv>, need: Scope) {
+export function can(c: Asking, need: Scope) {
   try {
     checkPermission(c.var.viewer, c.var.token, need);
     return true;
@@ -111,28 +117,32 @@ export function can(c: Context<AppEnv>, need: Scope) {
   }
 }
 
-export function readerOf(c: Context<AppEnv>): Reader {
+export function readerOf(c: Asking): Reader {
   const { viewer, token } = c.var;
   return { reach: reachOf(viewer, token), id: viewer?.id ?? null, staff: can(c, "moderate") };
 }
 
 // The viewer as threads/rights.ts asks for them.
-export function whoIs(c: Context<AppEnv>, viewer: Viewer) {
+export function whoIs(c: Asking, viewer: Viewer) {
   return { viewer, staff: can(c, "moderate") };
 }
 
-// For signed-in people only: login devices, tokens, drafts.
-export function requireWeb(c: Context<AppEnv>) {
+export function refuseTokens(c: Asking) {
   if (c.var.token) throw new AppError(403, "forbidden", "只能在网页上操作");
+}
+
+// For signed-in people only: login devices, tokens, drafts.
+export function requireWeb(c: Asking) {
+  refuseTokens(c);
   if (!c.var.viewer) throw new AppError(401, "unauthorized", "请先登录");
   return c.var.viewer;
 }
 
-export function clientIp(c: Context) {
+export function clientIp(c: Pick<Asking, "req">) {
   return c.req.header("x-real-ip") ?? null;
 }
 
-export function actorOf(c: Context<AppEnv>, viewer: Viewer): Actor {
+export function actorOf(c: Asking, viewer: Viewer): Actor {
   const { token } = c.var;
   return {
     userId: viewer.id,

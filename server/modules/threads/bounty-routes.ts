@@ -1,20 +1,17 @@
-import { createRoute, z } from "@hono/zod-openapi";
-import {
-  authorize,
-  createRouter,
-  jsonResponse,
-  unix,
-  UnixSecondsParam,
-} from "../../platform/http.ts";
+import { z } from "@hono/zod-openapi";
+import { createRouter, jsonResponse, unix, UnixSecondsParam } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { BOUNTY_ANSWER, BOUNTY_REPLY } from "../coins/rules.ts";
 import { listBounties } from "./bounties.ts";
 import { THREAD_KINDS } from "./types.ts";
 
 export const bountyRoutes = createRouter().openapi(
-  createRoute({
+  createRoute(may.bot.read, {
     method: "get",
     path: "/bot/bounties",
-    summary: "[since, until) 里开始悬赏、到现在还没有别人回复的问题，给插件每天在群里发",
+    summary: "开始悬赏的问题，给插件每天在群里发",
+    description:
+      "总体设计 §8.19。`since`、`until`（Unix 秒，算 `[since, until)` 里开始的，`until` 默认现在）。返回 `{ items, reward }`：`items` 是到现在还没有别人回复的，先开始的在前，每项 `{ thread: { id, title, kind }, board: { slug, name }, url, until }`，`until` 是悬赏的截止时间；`reward` 是奖励的鼠币，`{ reply, answer }`",
     request: {
       query: z.object({
         since: UnixSecondsParam.meta({ description: "Unix 秒" }),
@@ -42,7 +39,6 @@ export const bountyRoutes = createRouter().openapi(
     },
   }),
   async (c) => {
-    authorize(c, "read");
     const { since, until } = c.req.valid("query");
     const items = await listBounties(
       new Date(since * 1000),

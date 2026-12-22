@@ -66,15 +66,15 @@ test/                   Vitest 的全局准备：测试用的数据库
 
 ## 2. 接口
 
-- 每个接口用 `createRoute` 定义请求和响应的 schema，OpenAPI 文档从这里生成，不另外手写。JSON 请求体写 `jsonBody(schema)`，JSON 响应写 `jsonResponse(说明, schema)`，游标分页的列表写 `pageOf(条目)`，都在 `platform/http.ts`。路由用 `platform/http.ts` 的 `createRouter()` 创建，参数校验失败统一返回 `400 invalid_request`，`message` 是一句给群友看的话，例如「标题至少 4 个字」，由 `platform/validation.ts` 按字段的中文名生成。新加的、群友会填的字段，在那里补上中文名。
+- 每个接口用 `platform/route.ts` 的 `createRoute(谁能调, 定义)` 声明，`summary` 是一句话的名字，`description` 写请求的要点、规则和错误码。OpenAPI 文档和[接口清单](endpoints.md)都从这里生成，不另外手写；改完运行 `pnpm docs:api`。JSON 请求体写 `jsonBody(schema)`，JSON 响应写 `jsonResponse(说明, schema)`，游标分页的列表写 `pageOf(条目)`，都在 `platform/http.ts`。路由用 `platform/http.ts` 的 `createRouter()` 创建，参数校验失败统一返回 `400 invalid_request`，`message` 是一句给群友看的话，例如「标题至少 4 个字」，由 `platform/validation.ts` 按字段的中文名生成。新加的、群友会填的字段，在那里补上中文名。
 - 字段的说明和示例写在 Zod 的 `.meta({ description })` 里：OpenAPI 文档和 MCP 工具的参数（Zod 自己生成的 JSON Schema）都从这里取。`.openapi()` 只用在 OpenAPI 独有的地方：给 schema 起名（`.openapi("Session")`；它的说明写在同一个调用里，起名后再接 `.meta()`，经过 `.optional()` 这类包装时名字会丢，比如发帖的 `poll`）和标出上传文件的类型。
 - 进查询的数字用 `platform/http.ts` 里的 schema：ID、楼层这类整数用 `Int`（路径和查询参数用 `IntParam`，单个 `id` 的路径用 `IdParam`），Unix 秒用 `UnixSeconds`（`UnixSecondsParam`）。它们把数字限制在 PostgreSQL 的 `integer` 和日期能存的范围里，超出时返回 `400`，不会让查询报错变成 `500`。
 - 认证、代操作（`X-Act-As`）、操作人（`X-Operator`）、幂等、限流和审计日志都是公共的中间件或步骤，不在每个接口里各写一遍。规则见[接口 §2](api.md#2-bot-认证与代操作)。
-  - 处理函数开头调用 `authorize(c, 范围)` 拿到当前用户，范围就是 bot token 的范围（`read`、`act`、`moderate` 等）。它统一检查 token 范围、冻结、代发开关、角色和操作人，规则是 `platform/access.ts` 里的纯函数。没调用它的接口 bot 只能当访客用；只给网页用的接口调用 `requireWeb(c)`。
+  - 谁能调这个接口是 `createRoute` 的第一个参数，从 `platform/route.ts` 的 `may` 里选：`may.guest`、`may.read`、`may.act`、`may.post`（没被禁言）、`may.moderate`、`may.owner`、`may.onWeb.act`（不收 token）、`may.bot.sync` 等，不写通不过类型检查。它在读请求体之前就检查 token 范围、冻结、代发开关、角色和操作人，规则是 `platform/access.ts` 里的纯函数；除了 `may.guest`，处理函数里的 `c.var.viewer` 一定有人。服务另外要求是楼主、作者这类的，用 `only("楼主、版主", may.act)` 写进清单。处理函数里只有看了请求才知道要更高权限时才再调 `authorize(c, 范围)`，比如 `PATCH /threads/{id}` 带了 `status`。
   - 限流调用 `platform/rate-limit.ts` 的 `rateLimit(键, 次数, 窗口)`，键用原值拼成，例如 `email:qq:123456:minute`；超出时抛 `429`，带 `Retry-After`。
   - 写操作的服务函数接收 `actorOf(c, viewer)` 得到的 `Actor`（以谁的身份、操作人、token、IP），需要审计时在同一个事务里调用 `recordAudit`。
 - `server/app.ts` 里的中间件也作用于页面请求。中间件要给响应加头（比如 Set-Cookie）时，写在 `await next()` 之后：页面由 React Router 返回它自己的 `Response`，`next()` 之前写的头会丢掉。
-- 错误码用英文 snake_case，发布后不再改；`message` 用中文，写给人看。新的错误码同时写进 api.md。
+- 错误码用英文 snake_case，发布后不再改；`message` 用中文，写给人看。新的错误码同时写进接口的 `description` 或 api.md。
 - QQ 号只返回给成员、bot 和管理员，访客和冻结的账号看不到。头像一律用 `/avatars/{id}.webp`，不直接用带 QQ 号的头像地址。
 - 只返回调用方用得上的字段，正文默认只给 `html`（见[接口 · 约定](api.md#1-约定)）。
 - 已发布的接口：加字段可以直接加；删字段、改含义、改错误码属于破坏性修改，先问用户。

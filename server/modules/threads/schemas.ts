@@ -139,7 +139,10 @@ export const LotterySchema = z
     drawn_at: z.number().nullable().meta({ description: "实际开奖的时间；没开奖为 null" }),
     cancelled: z.boolean(),
     seed_hash: z.string().meta({ description: "种子的 SHA-256，发帖时就公布" }),
-    seed: z.string().nullable().meta({ description: "种子，开奖后公开；之前为 null" }),
+    seed: z.string().nullable().meta({
+      description:
+        '种子，开奖后公开；之前为 null。复核：它的 SHA-256 等于 seed_hash；参与的人按 SHA-256("种子:用户 ID") 的十六进制从小到大排，依次抽满各个奖项',
+    }),
     entry_count: z.number().meta({ description: "参与人数" }),
     entered: z.boolean().nullable().meta({ description: "自己是否参与了；访客为 null" }),
   })

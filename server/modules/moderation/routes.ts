@@ -1,9 +1,8 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import { reachOf } from "../../platform/access.ts";
 import {
   actorOf,
   authorize,
-  authorizePosting,
   can,
   createRouter,
   errorResponse,
@@ -15,6 +14,7 @@ import {
   unix,
   UnixSeconds,
 } from "../../platform/http.ts";
+import { createRoute, may, only } from "../../platform/route.ts";
 import { UserBriefSchema, UserRefSchema, WriterSchema } from "../users/schemas.ts";
 import {
   clearArchiveFlags,
@@ -96,10 +96,12 @@ const ArchiveFlagSchema = z
 
 export const moderationRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(only("版主，封禁要管理员", may.moderate), {
       method: "put",
       path: "/users/{user}/restriction",
-      summary: "禁言（版主）或封禁（管理员）：until 是到期的 Unix 秒，null 是永久；已有的就换掉",
+      summary: "禁言或封禁",
+      description:
+        "`{ type, until, reason }`，`type` 为 `mute` 或 `ban`，`until` 是到期的 Unix 秒、`null` 为永久，已有的就换掉；只能对普通成员（版主和管理员返回 `403`）。封禁同时让他所有设备下线。理由记进操作日志",
       request: {
         params: UserParam,
         body: jsonBody(
@@ -128,10 +130,11 @@ export const moderationRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("版主，解除封禁要管理员", may.moderate), {
       method: "delete",
       path: "/users/{user}/restriction",
-      summary: "解除禁言或封禁；解除封禁要管理员",
+      summary: "解除禁言或封禁",
+      description: "可附 `{ reason }`。没有被限制返回 `404 not_restricted`",
       request: {
         params: UserParam,
         body: {
@@ -146,7 +149,7 @@ export const moderationRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "moderate");
+      const { viewer } = c.var;
       await lift(
         actorOf(c, viewer),
         can(c, "admin"),
@@ -157,15 +160,17 @@ export const moderationRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.post, {
       method: "post",
       path: "/posts/{id}/report",
-      summary: "举报一层：每人对每层一次",
+      summary: "举报楼层",
+      description:
+        "`{ reason }`（最多 200 个字）；每人对每层一次，再举报返回 `409 already_reported`；产生 `report.created` 事件。L4 举报等级比自己低的人的回复时，这一层先隐藏，驳回举报时恢复",
       request: { params: IdParam, body: ReportBody },
       responses: reported,
     }),
     async (c) => {
-      const viewer = authorizePosting(c);
+      const { viewer } = c.var;
       const reach = reachOf(viewer, c.var.token);
       await reportPost(
         actorOf(c, viewer),
@@ -178,15 +183,16 @@ export const moderationRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.post, {
       method: "post",
       path: "/boosts/{id}/report",
-      summary: "举报一条短评：每人对每条一次",
+      summary: "举报短评",
+      description: "`{ reason }`，每人对每条一次；短评被删时举报一并删掉",
       request: { params: IdParam, body: ReportBody },
       responses: reported,
     }),
     async (c) => {
-      const viewer = authorizePosting(c);
+      const { viewer } = c.var;
       const reach = reachOf(viewer, c.var.token);
       await reportBoost(
         actorOf(c, viewer),
@@ -199,10 +205,12 @@ export const moderationRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.moderate, {
       method: "get",
       path: "/admin/reports",
-      summary: "举报，最新的在前，每页 30 条；cursor 是上一页最后一条的 ID",
+      summary: "举报，最新的在前",
+      description:
+        "每页 30 条。`status`（默认 `open`）、`cursor`（上一页最后一条的 ID）；每条带举报人、理由、被举报的楼层（帖子、楼层号、作者、摘要、是否已删除）或短评、处理人",
       request: {
         query: z.object({
           status: z.enum(REPORT_STATUSES).default("open"),
@@ -215,7 +223,6 @@ export const moderationRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorize(c, "moderate");
       const { status, cursor } = c.req.valid("query");
       const page = await listReports(status, cursor);
       return c.json(
@@ -232,10 +239,12 @@ export const moderationRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.moderate, {
       method: "patch",
       path: "/admin/reports/{id}",
-      summary: "处理举报：resolved 已处理（内容另外删或隐藏），dismissed 驳回",
+      summary: "处理举报",
+      description:
+        "`{ status }`，可选 `resolved`（已处理，内容另外删除或隐藏）、`dismissed`（驳回）；记操作日志",
       request: {
         params: IdParam,
         body: jsonBody(z.object({ status: z.enum(["resolved", "dismissed"]) })),
@@ -247,51 +256,52 @@ export const moderationRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "moderate");
+      const { viewer } = c.var;
       await handleReport(actorOf(c, viewer), c.req.valid("param").id, c.req.valid("json").status);
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.post, {
       method: "put",
       path: "/posts/{id}/archive-flag",
-      summary: "反馈这一层收录有误：只有从群聊收录的楼层能反馈，已反馈过的不变",
+      summary: "反馈这一层收录有误",
+      description: "总体设计 §6.5，已反馈过的不变。不是从群聊收录的楼层返回 `400`",
       request: { params: IdParam },
       responses: flagged,
     }),
     async (c) => {
-      const viewer = authorizePosting(c);
+      const { viewer } = c.var;
       await flagArchived(viewer, reachOf(viewer, c.var.token), c.req.valid("param").id, true);
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.post, {
       method: "delete",
       path: "/posts/{id}/archive-flag",
-      summary: "撤回自己对这一层收录有误的反馈",
+      summary: "撤回自己的收录有误反馈",
       request: { params: IdParam },
       responses: flagged,
     }),
     async (c) => {
-      const viewer = authorizePosting(c);
+      const { viewer } = c.var;
       await flagArchived(viewer, reachOf(viewer, c.var.token), c.req.valid("param").id, false);
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.moderate, {
       method: "get",
       path: "/admin/archive-flags",
-      summary: "被反馈收录有误、还公开着的楼层，反馈的人多的在前，再按最近反馈的时间，最多 100 层",
+      summary: "被反馈收录有误、还公开着的楼层",
+      description: "反馈的人多的在前，再按最近反馈的时间，最多 100 层",
       responses: {
         200: jsonResponse("楼层", z.object({ items: z.array(ArchiveFlagSchema) })),
         403: errorResponse("不是版主"),
       },
     }),
     async (c) => {
-      authorize(c, "moderate");
       const items = await listArchiveFlags();
       return c.json(
         {
@@ -306,26 +316,27 @@ export const moderationRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.moderate, {
       method: "get",
       path: "/admin/archive-flags/count",
-      summary: "被反馈收录有误、还公开着的楼层有几层，后台的菜单上显示",
+      summary: "被反馈收录有误、还公开着的楼层有几层",
+      description: "`{ count }`，后台的菜单上显示",
       responses: {
         200: jsonResponse("层数", z.object({ count: z.number() })),
         403: errorResponse("不是版主"),
       },
     }),
     async (c) => {
-      authorize(c, "moderate");
       return c.json({ count: await countArchiveFlags() }, 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.moderate, {
       method: "delete",
       path: "/admin/archive-flags/{id}",
-      summary:
-        "处理完一层的反馈（楼层另外隐藏，或者没有问题），清掉它收到的全部反馈；id 是楼层的 ID",
+      summary: "处理完一层的反馈",
+      description:
+        "`id` 是楼层的 ID。清掉它收到的全部反馈，楼层要隐藏的另外用 `PATCH`；没有反馈返回 `404 archive_flags_not_found`；记操作日志",
       request: { params: IdParam },
       responses: {
         204: { description: "已清除" },
@@ -334,7 +345,7 @@ export const moderationRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "moderate");
+      const { viewer } = c.var;
       await clearArchiveFlags(actorOf(c, viewer), c.req.valid("param").id);
       return c.body(null, 204);
     },
