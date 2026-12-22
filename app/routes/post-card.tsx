@@ -79,7 +79,8 @@ export function PostCard({
   card: ReactNode;
   onReply: (() => void) | undefined;
   onJump: (floor: number) => void;
-  onEdit: (markdown: string) => void;
+  // Called as the edit is asked for; what it returns opens it with the Markdown.
+  onEdit: () => (markdown: string) => void;
   onAccept: () => void;
   onDelete: () => void;
   onReview: (review: Review) => void;
@@ -105,11 +106,13 @@ export function PostCard({
   );
   // Fetches the Markdown to edit.
   const editing = useSending(toast);
-  const edit = () =>
+  const edit = () => {
+    const open = onEdit();
     void editing.send(
       async () => (await answered(api.$get({ param, query: { body: "markdown" } }))).json(),
-      ({ body }) => onEdit(body ?? ""),
+      ({ body }) => open(body ?? ""),
     );
+  };
   const me = useMe();
   const navigate = useNavigate();
   const reaction = useReaction(post);

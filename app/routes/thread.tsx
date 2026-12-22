@@ -105,7 +105,7 @@ function ThreadPage({
   now,
   read,
 }: Route.ComponentProps["loaderData"] & { read: Set<number> | null }) {
-  const openComposer = useComposer();
+  const { open: openComposer, openLater } = useComposer();
   const navigate = useNavigate();
   const me = useMe();
   // How the reader writes here (design §8.12).
@@ -272,13 +272,15 @@ function ThreadPage({
                   post.floor === 1 ? thread.can.includes("delete") : post.can.includes("delete")
                 }
                 onJump={jump}
-                onEdit={(markdown) =>
-                  openComposer({
-                    mode: "edit",
-                    thread: target,
-                    post: { id: post.id, floor: post.floor, markdown },
-                  })
-                }
+                onEdit={() => {
+                  const openEdit = openLater();
+                  return (markdown) =>
+                    openEdit({
+                      mode: "edit",
+                      thread: target,
+                      post: { id: post.id, floor: post.floor, markdown },
+                    });
+                }}
                 onAccept={() =>
                   change(`?floor=${post.floor}`, () => {
                     const answer = { param: { ...param, post: String(post.id) } };

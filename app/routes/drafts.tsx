@@ -29,7 +29,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 
 // Everything still being written; going on with one opens it in the composer (design §8.2).
 export default function Drafts({ loaderData: { drafts, now } }: Route.ComponentProps) {
-  const open = useComposer();
+  const { open } = useComposer();
   const navigate = useNavigate();
   return (
     <section>

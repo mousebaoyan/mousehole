@@ -231,20 +231,24 @@ test("在帖子里投票、回应、短评、收藏、关注和编辑，刷新�
   await expect(floor.getByRole("button", { name: /^已回应/ })).toBeVisible();
 });
 
-test("图片上传时接着写的标题和正文都在；编辑还没打开就离开的，不会在别的页面上打开", async ({
+test("图片上传时接着写的标题和正文都在；编辑还没打开就改编辑别的楼层，或者离开了的，不再打开", async ({
   page,
 }) => {
   const db = new Client({ connectionString: SERVER_ENV.DATABASE_URL });
   await db.connect();
-  const { rows } = await db.query<{ id: number }>(`
+  const { rows } = await db.query<{ thread_id: number; id: number }>(`
     WITH author AS (INSERT INTO users (qq, display_name) VALUES (20003, '写错字的人') RETURNING id),
       board AS (INSERT INTO boards (slug, name) VALUES ('slow', '网速慢') RETURNING id),
       thread AS (
-        INSERT INTO threads (board_id, author_id, title, last_poster_id)
-        SELECT board.id, author.id, '有错字的帖子', author.id FROM board, author
-        RETURNING id, author_id)
-    INSERT INTO posts (thread_id, floor, author_id, body, html)
-    SELECT id, 1, author_id, '错字', '<p>错字</p>' FROM thread RETURNING thread_id AS id`);
+        INSERT INTO threads (board_id, author_id, title, last_poster_id, floor_count)
+        SELECT board.id, author.id, '有错字的帖子', author.id, 2 FROM board, author
+        RETURNING id, author_id),
+      floors AS (
+        INSERT INTO posts (thread_id, floor, author_id, body, html)
+        SELECT id, floor, author_id, '错字 ' || floor, '<p>错字</p>'
+        FROM thread, generate_series(1, 2) floor
+        RETURNING thread_id, id, floor)
+    SELECT thread_id, id FROM floors WHERE floor = 1`);
   await db.end();
   await signIn(page, ["--qq", "10005"]);
 
@@ -271,20 +275,43 @@ test("图片上传时接着写的标题和正文都在；编辑还没打开就�
   await expect(body).toHaveValue("![左](/uploads/1.webp)\n![右](/uploads/2.webp)和正文");
   await expect(page.getByLabel("标题")).toHaveValue("传图时写的标题");
 
-  await page.goto(`/t/${rows[0]?.id}`);
-  const left = Promise.withResolvers<void>();
-  await page.route("**/api/v1/posts/*?body=markdown", async (route) => {
-    await left.promise;
+  await page.goto(`/t/${rows[0]?.thread_id}`);
+  const markdown = `**/api/v1/posts/${rows[0]?.id}?body=markdown`;
+  let answered = Promise.withResolvers<void>();
+  const edit = async (floor: number) => {
+    const card = page.locator(`#floor-${floor}`);
+    await card.getByRole("button", { name: "更多" }).click();
+    await card.getByRole("button", { name: "编辑", exact: true }).click();
+  };
+  // Edits the first floor, does something else while its Markdown is on the way, and waits for it.
+  const editSlowly = async (meanwhile: () => Promise<void>) => {
+    answered = Promise.withResolvers<void>();
+    const slow = page.waitForRequest(markdown);
+    await edit(1);
+    const request = await slow;
+    await meanwhile();
+    answered.resolve();
+    await (await request.response())?.finished();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  };
+  await page.route(markdown, async (route) => {
+    await answered.promise;
     await route.continue();
   });
-  const markdown = page.waitForResponse("**/api/v1/posts/*?body=markdown");
-  const floor = page.locator("#floor-1");
-  await floor.getByRole("button", { name: "更多" }).click();
-  await floor.getByRole("button", { name: "编辑", exact: true }).click();
-  await page.getByRole("link", { name: "全部帖子" }).click();
-  await page.waitForURL("/");
-  left.resolve();
-  await (await markdown).finished();
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
-  await expect(page.getByRole("region", { name: "编辑" })).toHaveCount(0);
+  const editor = page.getByLabel("修改内容");
+  await editSlowly(async () => {
+    await edit(2);
+    await expect(editor).toHaveValue("错字 2");
+    await editor.fill("改好的 2");
+  });
+  await expect(editor).toHaveValue("改好的 2");
+  await editor.fill("错字 2");
+  await page.getByRole("region", { name: "编辑" }).getByRole("button", { name: "关闭" }).click();
+  await expect(editor).toHaveCount(0);
+
+  await editSlowly(async () => {
+    await page.getByRole("link", { name: "全部帖子" }).click();
+    await page.waitForURL("/");
+  });
+  await expect(editor).toHaveCount(0);
 });
