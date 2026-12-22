@@ -14,7 +14,7 @@ import {
   unix,
   UnixSeconds,
 } from "../../platform/http.ts";
-import { createRoute, may, only } from "../../platform/route.ts";
+import { createRoute, may, only, signedIn } from "../../platform/route.ts";
 import { UserBriefSchema, UserRefSchema, WriterSchema } from "../users/schemas.ts";
 import {
   clearArchiveFlags,
@@ -94,9 +94,14 @@ const ArchiveFlagSchema = z
   })
   .openapi("ArchiveFlag");
 
+// Only the body says which it is: the handler asks for the permission of that one.
+const restricts = signedIn("封禁要管理员 / `admin`，禁言要版主", "moderate", (c) =>
+  authorize(c, can(c, "admin") ? "admin" : "moderate"),
+);
+
 export const moderationRoutes = createRouter()
   .openapi(
-    createRoute(only("版主，封禁要管理员", may.moderate), {
+    createRoute(restricts, {
       method: "put",
       path: "/users/{user}/restriction",
       summary: "禁言或封禁",

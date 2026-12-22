@@ -61,7 +61,7 @@
 | GET | `/users/{user}/posts` | 某人的回复，最新的在前<br>不含主楼，每页 30 个，`cursor` 是上一页最后一条的 ID。`solved=true` 只要在别人的问答帖里被采纳的回答。每条带所在的帖子和正文前 140 个字的纯文本，不含匿名内容 |  | 访客 |
 | GET | `/users/{user}/likes` | 某人留过表情回应的楼层，最新的在前<br>每页 30 个，`cursor` 是已经列出的条数。每条同 `/users/{user}/posts`，另带 `emoji` 和 `liked_at`。TA 关掉了公开时只给本人，别人得到 `403 relations_hidden`（总体设计 §9） |  | 成员 / `read` |
 | GET | `/users/{user}/summary` | 某人的概要：获赞最多的楼层，和谁互相常赞<br>`top_posts` 获赞最多的 5 层（含主楼）；`likers` 最常赞 TA 的人、`liked` TA 最常赞的人，各 10 个，每项是 `{ user, count }`。匿名楼层不算，关掉公开的人不出现；两份名单只给成员，TA 关掉公开时只给本人，其余为 `null` | [UserBrief](#userbrief) | 访客 |
-| PUT | `/users/{user}/restriction` | 禁言或封禁<br>`{ type, until, reason }`，`type` 为 `mute` 或 `ban`，`until` 是到期的 Unix 秒、`null` 为永久，已有的就换掉；只能对普通成员（版主和管理员返回 `403`）。封禁同时让他所有设备下线。理由记进操作日志 |  | 版主，封禁要管理员 / `moderate` |
+| PUT | `/users/{user}/restriction` | 禁言或封禁<br>`{ type, until, reason }`，`type` 为 `mute` 或 `ban`，`until` 是到期的 Unix 秒、`null` 为永久，已有的就换掉；只能对普通成员（版主和管理员返回 `403`）。封禁同时让他所有设备下线。理由记进操作日志 |  | 封禁要管理员 / `admin`，禁言要版主 / `moderate` |
 | DELETE | `/users/{user}/restriction` | 解除禁言或封禁<br>可附 `{ reason }`。没有被限制返回 `404 not_restricted` |  | 版主，解除封禁要管理员 / `moderate` |
 | GET | `/users/{user}/visits` | 某人的访问记录，最近的在前<br>总体设计 §10.1，每页 50 条，`cursor` 是已经列出的条数。`items` 每条 `{ day, ip, device, user_agent, views }`，`device` 是从 User-Agent 看出的浏览器和系统；`others` 是这个人用过的 IP 上来过的其他账号，共用的 IP 多的在前，最多 20 个，每项 `{ user, ips }`，`ips` 是共用的那些 | [UserBrief](#userbrief) | 站长，只能在网页上 |
 
