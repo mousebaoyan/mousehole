@@ -63,6 +63,15 @@ async function clear(...people: Person[]) {
   await db.deleteFrom("notifications").execute();
 }
 
+async function boardOutOfReach(slug: string) {
+  const { id } = await db
+    .insertInto("boards")
+    .values({ slug, name: "高阶", visibility: "members", read_level: 4, position: 99 })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return id;
+}
+
 describe("通知", () => {
   test("帖子隐藏了，或移到看不了的版块，通知里不再带标题和正文", async () => {
     const [writer, reader] = [await person(), await person()];
@@ -80,11 +89,7 @@ describe("通知", () => {
     };
     expect(await shown()).toEqual(["等通知的帖子", "只给看得到的人看"]);
 
-    const { id: board_id } = await db
-      .insertInto("boards")
-      .values({ slug: "high", name: "高阶", visibility: "members", read_level: 4, position: 99 })
-      .returning("id")
-      .executeTakeFirstOrThrow();
+    const board_id = await boardOutOfReach("high");
     const { board_id: before } = await db
       .selectFrom("threads")
       .select("board_id")
@@ -144,7 +149,7 @@ describe("通知", () => {
     await clear(author);
   });
 
-  test("短评的通知说的是短评现在的内容，删掉了就不再带着", async () => {
+  test("短评的通知说的是短评现在的内容，删掉了、帖子看不到了就不再带着", async () => {
     const t = await thread(author.who);
     const param = { id: String(t.opening) };
     const said = async () => {
@@ -159,6 +164,15 @@ describe("通知", () => {
     expect(await said()).toEqual([{ body: "改了说法" }]);
     await boost.$delete({ param }, replier.who);
     expect(await said()).toEqual([{}]);
+
+    await boost.$put({ param, json: { body: "又说一句" } }, replier.who);
+    expect(await said()).toContainEqual({ body: "又说一句" });
+    await db
+      .updateTable("threads")
+      .set({ board_id: await boardOutOfReach("higher") })
+      .where("id", "=", t.id)
+      .execute();
+    expect((await said()).some((data) => "body" in data)).toBe(false);
     await clear(author);
   });
 

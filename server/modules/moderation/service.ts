@@ -11,20 +11,21 @@ import { revokeTokensOf } from "../auth/tokens.ts";
 import { recordEvent } from "../events/service.ts";
 import { holdReported, releaseReported, reportHolds } from "../threads/review.ts";
 import { getPost } from "../threads/service.ts";
-import {
-  anonymousBrief,
-  findMember,
-  saveRestriction,
-  userBriefs,
-  writer,
-} from "../users/service.ts";
+import { anonymousBrief, saveRestriction, userBriefs, writer } from "../users/service.ts";
 import { isShown } from "../threads/visibility.ts";
 
 // ---- Mutes and bans; see design §6.4. Moderators mute, admins also ban; only ordinary members
 // can be either, so staff are demoted first.
 
-async function ordinaryMember(ref: UserRef) {
-  const user = await findMember(ref);
+// Their row is locked, so that what is decided by their role and restriction holds until saved.
+async function lockOrdinaryMember(trx: Transaction<DB>, ref: UserRef) {
+  const user = await trx
+    .selectFrom("users")
+    .select(["id", "role", "restriction", "restricted_until"])
+    .where((eb) => ("id" in ref ? eb("id", "=", ref.id) : eb("qq", "=", ref.qq)))
+    .where("role", "<>", "owner")
+    .forNoKeyUpdate()
+    .executeTakeFirst();
   if (!user) throw new AppError(404, "user_not_found", "用户不存在");
   if (user.role !== "user") throw new AppError(403, "forbidden", "只能禁言或封禁普通成员");
   return user;
@@ -38,11 +39,11 @@ export async function restrict(
   ref: UserRef,
   change: { type: "mute" | "ban"; until: Date | null; reason: string },
 ) {
-  const user = await ordinaryMember(ref);
-  if (!admin && restrictionOf(user.restriction, user.restricted_until)?.type === "ban") {
-    throw new AppError(403, "forbidden", "该成员已被封禁，只有管理员能修改");
-  }
   await db.transaction().execute(async (trx) => {
+    const user = await lockOrdinaryMember(trx, ref);
+    if (!admin && restrictionOf(user.restriction, user.restricted_until)?.type === "ban") {
+      throw new AppError(403, "forbidden", "该成员已被封禁，只有管理员能修改");
+    }
     await saveRestriction(trx, user.id, { type: change.type, until: change.until });
     if (change.type === "ban") {
       await endAllSessions(trx, user.id);
@@ -63,13 +64,13 @@ export async function restrict(
 
 // Lifting a ban is for admins, as setting one is.
 export async function lift(actor: Actor, admin: boolean, ref: UserRef, reason: string | undefined) {
-  const user = await ordinaryMember(ref);
-  const current = restrictionOf(user.restriction, user.restricted_until);
-  if (!current) throw new AppError(404, "not_restricted", "该成员未被禁言或封禁");
-  if (current.type === "ban" && !admin) {
-    throw new AppError(403, "forbidden", "只有管理员能解除封禁");
-  }
   await db.transaction().execute(async (trx) => {
+    const user = await lockOrdinaryMember(trx, ref);
+    const current = restrictionOf(user.restriction, user.restricted_until);
+    if (!current) throw new AppError(404, "not_restricted", "该成员未被禁言或封禁");
+    if (current.type === "ban" && !admin) {
+      throw new AppError(403, "forbidden", "只有管理员能解除封禁");
+    }
     await saveRestriction(trx, user.id, null);
     await recordAudit(trx, actor, {
       action: "user.unrestrict",

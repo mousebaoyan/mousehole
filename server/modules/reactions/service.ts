@@ -8,7 +8,7 @@ import { postedAt, type Source } from "../qq/service.ts";
 import { writesAnonymously } from "../threads/anonymity.ts";
 import { countBoosts, countReaction } from "../threads/counters.ts";
 import { lockThread } from "../threads/lock.ts";
-import { aliasIn, getPost } from "../threads/service.ts";
+import { aliasIn, assertFloorThere, getPost } from "../threads/service.ts";
 import { countActive } from "../users/activity.ts";
 import { shownToGuests, userBriefs, writer } from "../users/service.ts";
 
@@ -47,7 +47,8 @@ export async function react(
   if (post.author_id === viewer.id) throw new AppError(403, "forbidden", "不能给自己点赞");
 
   await db.transaction().execute(async (trx) => {
-    await lockThread(trx, post.thread_id);
+    const thread = await lockThread(trx, post.thread_id);
+    await assertFloorThere(trx, thread, postId, viewer.id);
     const before = await trx
       .selectFrom("reactions")
       .select("emoji")
@@ -135,8 +136,10 @@ export async function setBoost(
   if (post.deleted_at !== null) throw new AppError(404, "post_not_found", "回复不存在");
   const via = archived ? "qq" : actor.via;
   const row = await db.transaction().execute(async (trx) => {
+    const thread = await lockThread(trx, post.thread_id);
+    await assertFloorThere(trx, thread, postId, viewer.id);
     // As the person writes in this thread: anonymous or not (design §8.12).
-    const anonymous = writesAnonymously(await lockThread(trx, post.thread_id), viewer.id);
+    const anonymous = writesAnonymously(thread, viewer.id);
     const { replaced, ...saved } = await trx
       .insertInto("boosts")
       .values({ post_id: postId, user_id: viewer.id, body, anonymous, created_at: at, via })

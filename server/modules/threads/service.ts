@@ -7,7 +7,7 @@ import { recordAudit } from "../audit/service.ts";
 import { readable } from "../boards/service.ts";
 import { shownToGuests, userBriefs, writer } from "../users/service.ts";
 import { replyAnonymity } from "./anonymity.ts";
-import { threadNotFound } from "./lock.ts";
+import { type LockedThread, threadNotFound } from "./lock.ts";
 import { getLottery } from "./lotteries.ts";
 import { getPoll } from "./polls.ts";
 import { FLOOR_BATCH } from "./types.ts";
@@ -318,6 +318,25 @@ export async function aliasIn(trx: Transaction<DB>, threadId: number, userId: nu
     .where("user_id", "=", userId)
     .executeTakeFirstOrThrow();
   return number;
+}
+
+// A floor someone is about to act on, once its thread is locked: it may have gone since it was
+// read, or been hidden from all but its author.
+export async function assertFloorThere(
+  trx: Transaction<DB>,
+  thread: LockedThread,
+  postId: number,
+  userId: number,
+) {
+  const post = await trx
+    .selectFrom("posts")
+    .select(["author_id", "status"])
+    .where("id", "=", postId)
+    .where("thread_id", "=", thread.id)
+    .where("deleted_at", "is", null)
+    .executeTakeFirst();
+  const shown = [thread, post].every((p) => p?.status === "visible" || p?.author_id === userId);
+  if (!shown) throw postNotFound();
 }
 
 // Up to a batch of floors after or before one; fewer means that end of the thread was reached.

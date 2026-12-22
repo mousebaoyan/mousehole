@@ -1,6 +1,7 @@
 import { testClient } from "hono/testing";
+import { sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { as, createUser, login, countsKept, nextQq } from "../../../test/fixtures.ts";
+import { as, countsKept, createUser, inTurn, login, nextQq } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
 import { createBotToken } from "../auth/tokens.ts";
@@ -118,6 +119,17 @@ describe("禁言和封禁", () => {
       204,
     );
     await login(m.id);
+  });
+
+  test("版主禁言时管理员刚封禁了这个人：封禁不变", async () => {
+    const m = await member();
+    const res = await inTurn(
+      sql`SELECT id FROM users WHERE id = ${m.id} FOR NO KEY UPDATE`,
+      () => restrict(m.id, "ban", admin),
+      () => restrict(m.id, "mute", moderator),
+    );
+    expect(res.status).toBe(403);
+    await expect(login(m.id)).rejects.toThrow("login failed: 403");
   });
 
   test("bot 的令牌只有 admin 时能封禁，不能禁言；只有 moderate 时反过来", async () => {

@@ -1,7 +1,7 @@
 import { testClient } from "hono/testing";
 import { sql } from "kysely";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import { as, countsKept, createUser, login } from "../../../test/fixtures.ts";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { as, countsKept, createUser, inTurn, login } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
 import { drawDue } from "./lotteries.ts";
@@ -67,29 +67,16 @@ async function newThread(extra: Partial<NewThread> = {}) {
 
 type Thread = Awaited<ReturnType<typeof newThread>>;
 
-async function waiting(count: number) {
-  await vi.waitFor(async () => {
-    const { rows } = await sql<{ n: number }>`SELECT count(*)::integer AS n FROM pg_stat_activity
-      WHERE datname = current_database() AND wait_event_type = 'Lock'`.execute(db);
-    expect(rows[0].n).toBe(count);
-  });
-}
-
-// `first` and then `second` both get to the thread while it is locked, and go on in that order.
-// Neither may hold any of its floors while it waits, or the two could wait for each other.
-async function inTurn<T>(thread: Thread, first: () => Promise<unknown>, second: () => Promise<T>) {
-  const started = await db.transaction().execute(async (trx) => {
-    const lock = sql`SELECT id FROM threads WHERE id = ${thread.id} FOR NO KEY UPDATE`;
-    await lock.execute(trx);
-    const one = first();
-    await waiting(1);
-    const two = second();
-    await waiting(2);
-    await sql`SELECT id FROM posts WHERE thread_id = ${thread.id} FOR UPDATE NOWAIT`.execute(trx);
-    return { one, two };
-  });
-  await started.one;
-  return started.two;
+// Neither may hold any of the thread's floors while it waits for the thread, or the two could wait
+// for each other.
+function onThread<T>(thread: Thread, first: () => Promise<unknown>, second: () => Promise<T>) {
+  return inTurn(
+    sql`SELECT id FROM threads WHERE id = ${thread.id} FOR NO KEY UPDATE`,
+    first,
+    second,
+    (trx) =>
+      sql`SELECT id FROM posts WHERE thread_id = ${thread.id} FOR UPDATE NOWAIT`.execute(trx),
+  );
 }
 
 function remove(thread: Thread) {
@@ -157,12 +144,30 @@ const WRITES: [string, Partial<NewThread>, (t: Thread) => Promise<{ status: numb
 describe("同时改一个帖子", () => {
   test.each(WRITES)("%s时帖子刚被删掉：返回 404，什么都没写进去", async (_, extra, write) => {
     const thread = await newThread(extra);
-    const res = await inTurn(
+    const res = await onThread(
       thread,
       () => remove(thread),
       () => write(thread),
     );
     expect(res.status).toBe(404);
+  });
+
+  test.each<[string, (t: Thread) => Promise<{ status: number }>]>([
+    [
+      "点赞",
+      (t) => api.posts[":id"].reaction.$put({ param: t.reply, json: { emoji: "heart" } }, author),
+    ],
+    [
+      "留短评",
+      (t) => api.posts[":id"].boost.$put({ param: t.reply, json: { body: "好" } }, author),
+    ],
+  ])("%s时那一层刚被删掉或隐藏：返回 404", async (_, write) => {
+    const [deleted, hidden] = [await newThread(), await newThread()];
+    const drop = () => api.posts[":id"].$delete({ param: deleted.reply }, other);
+    expect((await onThread(deleted, drop, () => write(deleted))).status).toBe(404);
+    const hide = () =>
+      api.posts[":id"].$patch({ param: hidden.reply, json: { status: "hidden" } }, moderator);
+    expect((await onThread(hidden, hide, () => write(hidden))).status).toBe(404);
   });
 
   test("到了开奖时间，帖子刚被隐藏：先不开，恢复后再开", async () => {
@@ -180,7 +185,7 @@ describe("同时改一个帖子", () => {
     const show = (status: "hidden" | "visible") =>
       api.threads[":id"].$patch({ param: thread.param, json: { status } }, moderator);
 
-    await inTurn(thread, () => show("hidden"), drawDue);
+    await onThread(thread, () => show("hidden"), drawDue);
     expect(await drawnAt()).toBeNull();
     expect((await show("visible")).status).toBe(200);
     await drawDue();
@@ -191,7 +196,7 @@ describe("同时改一个帖子", () => {
     const thread = await newThread();
     const like = () =>
       api.posts[":id"].reaction.$put({ param: thread.opening, json: { emoji: "heart" } }, other);
-    expect((await inTurn(thread, like, like)).status).toBe(204);
+    expect((await onThread(thread, like, like)).status).toBe(204);
     const post = await db
       .selectFrom("posts")
       .select(["like_count", "reactions"])

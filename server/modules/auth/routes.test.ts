@@ -8,6 +8,7 @@ import { db } from "../../platform/db.ts";
 import {
   as,
   createUser,
+  inTurn,
   login,
   nextQq,
   ownerSession,
@@ -101,6 +102,25 @@ describe("会话", () => {
       .executeTakeFirstOrThrow();
     const days = (expires_at.getTime() - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(89.9);
+  });
+
+  test("会话续期和另一处登录同时发生，都成功", async () => {
+    const userId = (await createUser()).id;
+    const cookie = await login(userId);
+    // The first visit of a day, long after the last one.
+    await db
+      .updateTable("sessions")
+      .set({ last_seen_at: sql`now() - interval '2 days'` })
+      .where("user_id", "=", userId)
+      .execute();
+    await db.deleteFrom("active_days").where("user_id", "=", userId).execute();
+    await db.deleteFrom("user_days").where("user_id", "=", userId).execute();
+    const res = await inTurn(
+      sql`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`,
+      () => login(userId),
+      () => api.me.$get({}, as(cookie)),
+    );
+    expect(res.status).toBe(200);
   });
 
   test("页面请求也会续期", async () => {

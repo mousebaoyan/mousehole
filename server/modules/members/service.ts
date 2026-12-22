@@ -283,8 +283,9 @@ export async function syncMembers(
       .execute();
     await refreshAccounts(trx, actor, [...affected], robots);
     for (const [day, userIds] of spoke) {
-      await checkIn(trx, userIds, sql<Date>`${day}::date`);
+      // In the order activity.ts writes them.
       await recordActive(trx, userIds, sql<Date>`${day}::date`, "qq");
+      await checkIn(trx, userIds, sql<Date>`${day}::date`);
     }
     return counts;
   });

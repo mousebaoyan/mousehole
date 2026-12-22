@@ -1,4 +1,6 @@
-import { expect } from "vitest";
+import { type RawBuilder, sql, type Transaction } from "kysely";
+import { expect, vi } from "vitest";
+import type { DB } from "../db/types.ts";
 import { wrongCounts } from "../scripts/check-counts.ts";
 import { app } from "../server/app.ts";
 import { issueLoginLink } from "../server/modules/auth/service.ts";
@@ -75,4 +77,33 @@ export async function readStream(path: string, headers: Record<string, string>) 
 // is still what a recount gives.
 export async function countsKept() {
   expect(await wrongCounts()).toEqual({});
+}
+
+async function waiting(count: number) {
+  await vi.waitFor(async () => {
+    const { rows } = await sql<{ n: number }>`SELECT count(*)::integer AS n FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'`.execute(db);
+    expect(rows[0].n).toBe(count);
+  });
+}
+
+// `first` and then `second` both get to the row `lock` takes while it is held, and go on in that
+// order. `meanwhile` runs once both wait.
+export async function inTurn<T>(
+  lock: RawBuilder<unknown>,
+  first: () => Promise<unknown>,
+  second: () => Promise<T>,
+  meanwhile?: (trx: Transaction<DB>) => Promise<unknown>,
+) {
+  const started = await db.transaction().execute(async (trx) => {
+    await lock.execute(trx);
+    const one = first();
+    await waiting(1);
+    const two = second();
+    await waiting(2);
+    await meanwhile?.(trx);
+    return { one, two };
+  });
+  await started.one;
+  return started.two;
 }

@@ -161,7 +161,8 @@ export async function withdrawPost(
     .where("posts.id", "=", postId)
     .executeTakeFirstOrThrow();
   await countReply(trx, post, -1);
-  // The newest gone, the thread was last active when the one before it was posted.
+  // Theirs being the last activity, that goes back to the newest floor left. By whose it was, not
+  // when they wrote it: a reply approved late counts from its approval.
   await sql`
     UPDATE threads SET last_post_at = last.created_at, last_poster_id = last.author_id
     FROM (
@@ -170,7 +171,8 @@ export async function withdrawPost(
       ORDER BY created_at DESC, id DESC LIMIT 1
     ) last
     WHERE threads.id = ${post.thread_id}
-      AND last.created_at < (SELECT created_at FROM posts WHERE id = ${postId})`.execute(trx);
+      AND threads.last_poster_id = ${post.author_id}
+      AND last.created_at < threads.last_post_at`.execute(trx);
   await dropCitingSummary(trx, post.thread_id, post.floor);
   await postDeleted(trx, postId, byId, reason);
 }

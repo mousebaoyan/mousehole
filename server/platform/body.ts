@@ -70,9 +70,10 @@ export const requestBody = createMiddleware(async (c, next) => {
 function storable(json: string) {
   let fine = true;
   try {
-    JSON.parse(json, (_key, value: unknown) => {
-      if (typeof value === "string" && (value.includes("\0") || !value.isWellFormed()))
-        fine = false;
+    JSON.parse(json, (key, value: unknown) => {
+      for (const text of [key, value]) {
+        if (typeof text === "string" && (text.includes("\0") || !text.isWellFormed())) fine = false;
+      }
       return value;
     });
   } catch {

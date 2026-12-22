@@ -130,6 +130,7 @@ test("数据库存不下的字符在入口拒绝；正文里写的 \\u0000 和�
   expect(await badge(String.raw`\u00`)).toBe(400);
   expect(await badge(String.raw`a\u0000`)).toBe(400);
   expect(await badge(String.raw`a\ud83d`)).toBe(400);
+  expect(await badge(String.raw`a","b\u0000":"`)).toBe(400);
   expect(await badge(String.raw`\\u0000`)).toBe(201);
   expect(await badge(String.raw`\ud83d\udc2d`)).toBe(201);
 });

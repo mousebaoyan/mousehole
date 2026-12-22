@@ -309,6 +309,22 @@ describe("隐藏和恢复", () => {
     expect(await last()).toEqual({ last_post_at: at(0), last_poster_id: byAuthor });
     await setPost(second.id, "visible");
     expect((await last()).last_post_at).toEqual(at(2));
+
+    // Written before the second but approved after it, which counts from then.
+    const late = await reply(id, author.who);
+    await db
+      .updateTable("posts")
+      .set({ created_at: at(1) })
+      .where("id", "=", late.id)
+      .execute();
+    await db
+      .updateTable("threads")
+      .set({ last_post_at: at(3) })
+      .where("id", "=", id)
+      .execute();
+    await remove("posts", late.id);
+    expect((await last()).last_post_at).toEqual(at(2));
+    expect((await last()).last_poster_id).not.toBe(byAuthor);
   });
 
   test("主楼随帖子改状态；帖子隐藏时不能回复，也不能单独改回复的状态", async () => {

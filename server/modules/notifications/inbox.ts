@@ -4,7 +4,7 @@ import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { excerpt } from "../../platform/markdown.ts";
 import { readable } from "../boards/service.ts";
-import { isPublic, isShown } from "../threads/visibility.ts";
+import { isShown } from "../threads/visibility.ts";
 import { userBriefs, writer } from "../users/service.ts";
 import { tellUnread } from "./live.ts";
 import { NOTIFICATION_TYPES, NOTIFICATIONS } from "./types.ts";
@@ -54,12 +54,13 @@ export async function listNotifications(
       "posts.id as post_id",
       "posts.floor",
       "posts.html",
-      // What they could open now, or wrote themselves: it may have been hidden since, or moved to a
-      // board out of their reach.
-      sql<boolean>`posts.deleted_at IS NULL AND (posts.author_id = ${userId}
-        OR (${isShown("posts", "threads")} AND boards.id IS NOT NULL))`.as("legible"),
-      sql<boolean>`(${userId} IN (threads.author_id, posts.author_id))
-        OR (${isPublic("threads")} AND boards.id IS NOT NULL)`.as("titled"),
+      // What they could open now: it may have been deleted since, or moved to a board out of their
+      // reach, and what is hidden shows to its author alone.
+      sql<boolean>`boards.id IS NOT NULL AND threads.deleted_at IS NULL
+        AND (threads.status = 'visible' OR threads.author_id = ${userId})`.as("titled"),
+      sql<boolean>`boards.id IS NOT NULL AND threads.deleted_at IS NULL
+        AND posts.deleted_at IS NULL
+        AND (${isShown("posts", "threads")} OR posts.author_id = ${userId})`.as("legible"),
     ])
     .where("notifications.user_id", "=", userId)
     .orderBy("notifications.created_at", "desc")
@@ -95,7 +96,7 @@ export async function listNotifications(
           : { id: r.thread_id, title: r.titled ? r.title : "" },
       post: r.post_id === null || r.floor === null ? null : { id: r.post_id, floor: r.floor },
       excerpt: r.html !== null && r.legible ? excerpt(r.html, EXCERPT) : "",
-      data: r.boost === null ? r.data : { ...r.data, body: r.boost },
+      data: r.boost !== null && r.legible ? { ...r.data, body: r.boost } : r.data,
       read: r.read_at !== null,
       created_at: r.created_at,
     })),
