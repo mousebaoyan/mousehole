@@ -89,10 +89,10 @@ export function draftSaver(told: (state: SaveState) => void, stored: (draft: Dra
   // Whether it is gone from the server.
   async function remove(key: string) {
     waiting = { key, thread: null, body: null };
-    const gone = await flush();
+    await flush();
     clearTimeout(timer);
     waiting = null;
-    return gone;
+    return !known.has(key);
   }
 
   // What was read from the server.

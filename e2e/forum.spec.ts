@@ -286,6 +286,13 @@ test("图片上传时接着写的标题和正文都在；没保存的编辑先�
   await page.getByLabel("标题").fill("传图时写的标题");
   await body.press("ControlOrMeta+End");
   await body.pressSequentially("和正文");
+  // A draft saved now would be without the images.
+  await page.getByRole("link", { name: "管理后台" }).click();
+  await expect(page.getByText("离开后将丢失")).toBeVisible();
+  await page.getByRole("button", { name: "继续编辑" }).click();
+  await page.getByRole("region", { name: "发帖" }).getByRole("button", { name: "关闭" }).click();
+  await page.getByRole("button", { name: "保存草稿" }).click();
+  await expect(page.getByText("图片上传中，请稍后重试")).toBeVisible();
   uploaded.resolve();
   await expect(body).toHaveValue("![左](/uploads/1.webp)\n![右](/uploads/2.webp)和正文");
   await expect(page.getByLabel("标题")).toHaveValue("传图时写的标题");

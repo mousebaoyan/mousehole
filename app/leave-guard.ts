@@ -68,9 +68,9 @@ export function useLeaveQuestion() {
     void (async () => {
       const losing = [...guards].filter((g) => g.loses(pathname, blocker.location.pathname));
       const saved = await Promise.all(losing.map(async (g) => (await g.save?.()) ?? false));
-      // Another link may have been clicked meanwhile, and its page be loading.
-      const stays = ended.signal.aborted || latest.current !== blocker.location;
-      const leaves = !stays && (saved.every(Boolean) || (await asked()) === "leave");
+      // Another page may have been gone to meanwhile, and be loading.
+      const wanted = () => !ended.signal.aborted && latest.current === blocker.location;
+      const leaves = wanted() && (saved.every(Boolean) || (await asked()) === "leave") && wanted();
       if (ended.signal.aborted) return;
       if (leaves) blocker.proceed();
       else blocker.reset();

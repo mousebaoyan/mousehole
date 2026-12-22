@@ -24,7 +24,7 @@ import { ComposerPanel } from "~/components/composer-panel";
 import { type Draft, draftSaver } from "~/components/draft-saver";
 import { PenSquare } from "~/components/icons";
 import { Button } from "~/components/ui/button";
-import { withoutUploads } from "~/components/markdown-editor";
+import { hasUploads, withoutUploads } from "~/components/markdown-editor";
 import { chooseDialog, confirmDialog } from "~/components/ui/dialog";
 import { toast } from "~/components/ui/toast";
 import { useMe } from "~/forum";
@@ -47,6 +47,11 @@ function writingKey(target: ComposerTarget) {
 // An edit not saved yet, which is lost once something else takes its place.
 function unsavedEdit({ target, content }: Writing) {
   return target.mode === "edit" && content.text !== target.post.markdown;
+}
+
+// A draft saved now would be without the images on their way.
+function uploading({ target, content }: Writing) {
+  return target.mode !== "edit" && hasUploads(content.text);
 }
 
 async function mayDrop(writing: Writing) {
@@ -191,9 +196,9 @@ export function ComposerProvider({
   }
 
   // An edit is only saved by submitting it, a draft by itself.
-  const editing = writing !== null && unsavedEdit(writing);
-  useLeaveGuard(writing !== null, outsideForum, async () => !editing && saver.flush());
-  useCloseGuard(editing || (writing !== null && saveState === "failed"));
+  const unsavable = writing !== null && (unsavedEdit(writing) || uploading(writing));
+  useLeaveGuard(writing !== null, outsideForum, async () => !unsavable && saver.flush());
+  useCloseGuard(unsavable || (writing !== null && saveState === "failed"));
   useEffect(() => {
     addEventListener("pagehide", saver.leave);
     return () => {
@@ -247,6 +252,11 @@ export function ComposerProvider({
 
   // Nothing else is opened, and nothing closed, over what couldn't be saved.
   async function savedAll() {
+    const now = latest.current.writing;
+    if (now && uploading(now)) {
+      toast("图片上传中，请稍后重试");
+      return false;
+    }
     setBusy(true);
     const saved = await saver.flush();
     setBusy(false);
