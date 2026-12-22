@@ -4,7 +4,7 @@ import { db } from "./db.ts";
 import { queueMail, sendMail, sendQueued, testMailboxes } from "./mail.ts";
 import { saveSettings } from "./settings.ts";
 
-// Which mailboxes tried to send, what went out, and what each one fails with, by address.
+// Which mailboxes tried to send, what went out, and what sending from or to an address fails with.
 const smtp = vi.hoisted(() => {
   const tries: string[] = [];
   const sent: string[] = [];
@@ -15,7 +15,7 @@ vi.mock("nodemailer", () => ({
   createTransport: ({ auth }: { auth: { user: string } }) => ({
     sendMail: async ({ to }: { to: string }) => {
       smtp.tries.push(auth.user);
-      const failure = smtp.failures.get(auth.user);
+      const failure = smtp.failures.get(auth.user) ?? smtp.failures.get(to);
       if (failure) throw failure;
       smtp.sent.push(`${auth.user} → ${to}`);
     },
@@ -47,7 +47,7 @@ async function mailboxes(...users: string[]) {
     user,
     password: "code",
   }));
-  await db.transaction().execute((trx) => saveSettings(trx, { smtp: { accounts } }));
+  await saveSettings({ smtp: { accounts } }, async () => {});
   smtp.tries.length = 0;
   smtp.sent.length = 0;
 }
@@ -120,7 +120,6 @@ describe("发信", () => {
     smtp.failures.set("i@qq.com", refused());
     await queue("gone@qq.com");
     await sendQueued();
-    // The mailbox rests after failing, so the code can't go either.
     await sendMail("3@qq.com", "验证码", "654321", "<p>654321</p>").catch(() => {});
     const logged = await db
       .selectFrom("mail_log")
@@ -142,11 +141,18 @@ describe("发信", () => {
     ]);
   });
 
-  test("每个邮箱都拒收的地址丢掉；邮箱都歇着时邮件留着，等它们能发了再发", async () => {
+  test("每个邮箱都拒收的地址丢掉，不耽误发给别人；邮箱都歇着时邮件留着，等它们能发了再发", async () => {
     await mailboxes("e@qq.com", "f@qq.com");
-    smtp.failures.set("e@qq.com", refused());
-    smtp.failures.set("f@qq.com", refused());
-    await queue("gone@qq.com", "1@qq.com");
+    smtp.failures.set("gone@qq.com", refused());
+    await queue("gone@qq.com", "2@qq.com");
+    await sendQueued();
+    expect(smtp.sent).toEqual(["e@qq.com → 2@qq.com"]);
+    expect(await db.selectFrom("mail_queue").select("id").execute()).toEqual([]);
+
+    smtp.failures.set("e@qq.com", loginFailed());
+    smtp.failures.set("f@qq.com", loginFailed());
+    await sendMail("3@qq.com", "验证码", "123456", "<p>123456</p>").catch(() => {});
+    await queue("1@qq.com");
     await sendQueued();
     const left = await db.selectFrom("mail_queue").select("address").execute();
     expect(left).toEqual([{ address: "1@qq.com" }]);

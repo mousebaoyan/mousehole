@@ -67,7 +67,7 @@ export const pollRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute(only("成员", may.read), {
+    createRoute(may.member, {
       method: "get",
       path: "/threads/{id}/poll/options/{option}/voters",
       summary: "投了某个选项的人，先投的在前",

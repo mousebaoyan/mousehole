@@ -3,6 +3,8 @@ import type { DB } from "../../../db/types.ts";
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { excerpt } from "../../platform/markdown.ts";
+import { readable } from "../boards/service.ts";
+import { isShown } from "../threads/visibility.ts";
 import { userBriefs, writer } from "../users/service.ts";
 import { tellUnread } from "./live.ts";
 import { NOTIFICATION_TYPES, NOTIFICATIONS } from "./types.ts";
@@ -17,11 +19,19 @@ function badCursor(): never {
 
 // Newest first; a merged one moves up when it grows. The cursor is the last one's time in
 // microseconds and its ID.
-export async function listNotifications(userId: number, unreadOnly: boolean, cursor?: string) {
+export async function listNotifications(
+  userId: number,
+  reach: number,
+  unreadOnly: boolean,
+  cursor?: string,
+) {
   let query = db
     .selectFrom("notifications")
     .leftJoin("threads", "threads.id", "notifications.thread_id")
     .leftJoin("posts", "posts.id", "notifications.post_id")
+    .leftJoin("boards", (join) =>
+      join.onRef("boards.id", "=", "threads.board_id").on(readable(reach)),
+    )
     .select([
       "notifications.id",
       "notifications.type",
@@ -37,9 +47,10 @@ export async function listNotifications(userId: number, unreadOnly: boolean, cur
       "posts.id as post_id",
       "posts.floor",
       "posts.html",
-      "posts.author_id",
-      "posts.status",
-      "posts.deleted_at",
+      // What they could open now, or wrote themselves: it may have been hidden since, or moved to a
+      // board out of their reach.
+      sql<boolean>`posts.deleted_at IS NULL AND (posts.author_id = ${userId}
+        OR (${isShown("posts", "threads")} AND boards.id IS NOT NULL))`.as("legible"),
     ])
     .where("notifications.user_id", "=", userId)
     .orderBy("notifications.created_at", "desc")
@@ -71,13 +82,7 @@ export async function listNotifications(userId: number, unreadOnly: boolean, cur
       // Only about a level has neither.
       thread: r.thread_id === null || r.title === null ? null : { id: r.thread_id, title: r.title },
       post: r.post_id === null || r.floor === null ? null : { id: r.post_id, floor: r.floor },
-      // Content waiting for review or hidden shows to its author only.
-      excerpt:
-        r.html !== null &&
-        r.deleted_at === null &&
-        (r.status === "visible" || r.author_id === userId)
-          ? excerpt(r.html, EXCERPT)
-          : "",
+      excerpt: r.html !== null && r.legible ? excerpt(r.html, EXCERPT) : "",
       data: r.data,
       read: r.read_at !== null,
       created_at: r.created_at,

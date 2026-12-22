@@ -64,6 +64,37 @@ async function clear(...people: Person[]) {
 }
 
 describe("通知", () => {
+  test("帖子隐藏了，或移到看不了的版块，通知里不再带正文", async () => {
+    const [writer, reader] = [await person(), await person()];
+    const t = await thread(reader.who);
+    await reply(writer.who, t.id, "只给看得到的人看");
+    const shown = async () => {
+      const res = await api.notifications.$get({ query: {} }, reader.who);
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      return (await res.json()).items.find((n) => n.thread?.id === t.id)?.excerpt;
+    };
+    expect(await shown()).toBe("只给看得到的人看");
+
+    const { id: board_id } = await db
+      .insertInto("boards")
+      .values({ slug: "high", name: "高阶", visibility: "members", read_level: 4, position: 99 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const { board_id: before } = await db
+      .selectFrom("threads")
+      .select("board_id")
+      .where("id", "=", t.id)
+      .executeTakeFirstOrThrow();
+    const change = (set: { board_id?: number; status?: "visible" | "hidden" }) =>
+      db.updateTable("threads").set(set).where("id", "=", t.id).execute();
+    await change({ board_id });
+    expect(await shown()).toBe("");
+    await change({ board_id: before, status: "hidden" });
+    expect(await shown()).toBe("");
+    await change({ status: "visible" });
+    expect(await shown()).toBe("只给看得到的人看");
+  });
+
   test("回复、@、关注的帖子有新楼层：每人只收到一条，自己做的不通知；新楼层按帖子合并", async () => {
     const watcher = await person();
     const t = await thread(author.who);

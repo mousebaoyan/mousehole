@@ -107,6 +107,8 @@ describe("禁言和封禁", () => {
     expect((await restrict(m.id, "ban", admin)).status).toBe(204);
     expect((await api.me.$get({}, m.who)).status).toBe(401);
     await expect(login(m.id)).rejects.toThrow("login failed: 403");
+    // A mute would take the ban's place, and let them back in.
+    expect((await restrict(m.id, "mute", moderator)).status).toBe(403);
 
     const param = { user: String(m.id) };
     expect(

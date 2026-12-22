@@ -83,7 +83,7 @@ export const lotteryRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute(only("成员", may.read), {
+    createRoute(may.member, {
       method: "get",
       path: "/threads/{id}/lottery/entries",
       summary: "参与抽奖的人",

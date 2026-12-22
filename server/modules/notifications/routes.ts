@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { reachOf } from "../../platform/access.ts";
 import {
   createRouter,
   errorResponse,
@@ -74,7 +75,12 @@ export const notificationsRoutes = createRouter()
     async (c) => {
       const { viewer } = c.var;
       const { unread_only, cursor } = c.req.valid("query");
-      const page = await listNotifications(viewer.id, unread_only, cursor);
+      const page = await listNotifications(
+        viewer.id,
+        reachOf(viewer, c.var.token),
+        unread_only,
+        cursor,
+      );
       return c.json(
         {
           items: page.items.map((n) => ({ ...n, created_at: unix(n.created_at) })),

@@ -1,8 +1,6 @@
 import { z } from "@hono/zod-openapi";
-import { isMember } from "../../platform/access.ts";
-import { AppError } from "../../platform/errors.ts";
 import { createRouter, errorResponse, IntParam, jsonResponse, unix } from "../../platform/http.ts";
-import { createRoute, may, only } from "../../platform/route.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { UserBriefSchema } from "../users/schemas.ts";
 import { userBriefs } from "../users/service.ts";
 import { PERIODS, REASONS } from "./rules.ts";
@@ -75,7 +73,7 @@ export const coinsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute(only("成员", may.read), {
+    createRoute(may.member, {
       method: "get",
       path: "/coins/leaderboard",
       summary: "鼠币排行榜",
@@ -99,8 +97,6 @@ export const coinsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const { viewer } = c.var;
-      if (!isMember(viewer, c.var.token)) throw new AppError(403, "forbidden", "仅成员可查看");
       const rows = await leaderboard(c.req.valid("query").period);
       const user = await userBriefs(rows.map((r) => r.user_id));
       return c.json({ items: rows.map((r) => ({ user: user(r.user_id), earned: r.earned })) }, 200);

@@ -120,8 +120,7 @@ export async function updateSettings(
     }).filter(([, fields]) => fields && Object.keys(fields).length > 0),
   );
   if (Object.keys(logged).length === 0) return;
-  await db.transaction().execute(async (trx) => {
-    await saveSettings(trx, next);
-    await recordAudit(trx, actor, { action: "settings.update", data: logged });
-  });
+  await saveSettings(next, (trx) =>
+    recordAudit(trx, actor, { action: "settings.update", data: logged }),
+  );
 }

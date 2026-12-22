@@ -79,11 +79,14 @@ async function deliver(mail: Mail) {
       resting.delete(account.user);
       return "sent";
     } catch (error) {
+      log("warn", "Sending mail failed", { account: account.user, error });
+      if (refused(error)) {
+        refusals += 1;
+        continue;
+      }
       const failures = (rest?.failures ?? 0) + 1;
       const ms = Math.min(FIRST_REST_MS * 2 ** (failures - 1), MAX_REST_MS);
       resting.set(account.user, { until: Date.now() + ms, failures });
-      log("warn", "Sending mail failed", { account: account.user, error });
-      if (refused(error)) refusals += 1;
     }
   }
   if (tried === 0) return "resting";

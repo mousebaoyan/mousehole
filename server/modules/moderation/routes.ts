@@ -106,7 +106,7 @@ export const moderationRoutes = createRouter()
       path: "/users/{user}/restriction",
       summary: "禁言或封禁",
       description:
-        "`{ type, until, reason }`，`type` 为 `mute` 或 `ban`，`until` 是到期的 Unix 秒、`null` 为永久，已有的就换掉；只能对普通成员（版主和管理员返回 `403`）。封禁同时让他所有设备下线。理由记进操作日志",
+        "`{ type, until, reason }`，`type` 为 `mute` 或 `ban`，`until` 是到期的 Unix 秒、`null` 为永久，已有的就换掉，封禁只有管理员能换；只能对普通成员（版主和管理员返回 `403`）。封禁同时让他所有设备下线。理由记进操作日志",
       request: {
         params: UserParam,
         body: jsonBody(
@@ -126,7 +126,7 @@ export const moderationRoutes = createRouter()
     async (c) => {
       const { type, until, reason } = c.req.valid("json");
       const viewer = authorize(c, type === "ban" ? "admin" : "moderate");
-      await restrict(actorOf(c, viewer), c.req.valid("param").user, {
+      await restrict(actorOf(c, viewer), can(c, "admin"), c.req.valid("param").user, {
         type,
         until: until === null ? null : new Date(until * 1000),
         reason,

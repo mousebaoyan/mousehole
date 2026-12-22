@@ -30,14 +30,18 @@ async function ordinaryMember(ref: UserRef) {
   return user;
 }
 
-// Replaces any restriction already there. A ban also logs them out everywhere and ends their
-// tokens.
+// Replaces any restriction already there, a ban only by an admin. A ban also logs them out
+// everywhere and ends their tokens.
 export async function restrict(
   actor: Actor,
+  admin: boolean,
   ref: UserRef,
   change: { type: "mute" | "ban"; until: Date | null; reason: string },
 ) {
   const user = await ordinaryMember(ref);
+  if (!admin && restrictionOf(user.restriction, user.restricted_until)?.type === "ban") {
+    throw new AppError(403, "forbidden", "该成员已被封禁，只有管理员能修改");
+  }
   await db.transaction().execute(async (trx) => {
     await saveRestriction(trx, user.id, { type: change.type, until: change.until });
     if (change.type === "ban") {

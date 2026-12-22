@@ -1,6 +1,5 @@
 import { z } from "@hono/zod-openapi";
 import { isMember, reachOf } from "../../platform/access.ts";
-import { AppError } from "../../platform/errors.ts";
 import {
   authorize,
   createRouter,
@@ -10,7 +9,7 @@ import {
   pageOf,
   unix,
 } from "../../platform/http.ts";
-import { createRoute, may, only } from "../../platform/route.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { summaryLeads } from "../summaries/service.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { assertRelationsShown, relationsShown } from "../users/relations.ts";
@@ -156,7 +155,7 @@ export const listRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute(only("成员", may.read), {
+    createRoute(may.member, {
       method: "get",
       path: "/users/{user}/likes",
       summary: "某人留过表情回应的楼层，最新的在前",
@@ -179,7 +178,6 @@ export const listRoutes = createRouter()
     }),
     async (c) => {
       const { viewer } = c.var;
-      if (!isMember(viewer, c.var.token)) throw new AppError(403, "forbidden", "仅成员可查看");
       const userId = await findUserId(c.req.valid("param").user);
       await assertRelationsShown(viewer.id, userId);
       const reach = reachOf(viewer, c.var.token);
@@ -233,7 +231,7 @@ export const listRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute(only("成员", may.read), {
+    createRoute(may.read, {
       method: "get",
       path: "/threads/counts",
       summary: "当前范围里未读、待解答和待投票的帖子各有几个",

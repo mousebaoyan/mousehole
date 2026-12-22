@@ -6,6 +6,7 @@ import {
   assertNotMuted,
   checkOwner,
   checkPermission,
+  isMember,
   reachOf,
   type Reader,
   type Actor,
@@ -102,6 +103,13 @@ export type Asking = {
 // The viewer, once they may do what the route needs; see access.ts for the rules.
 export function authorize(c: Asking, need: Scope) {
   return checkPermission(c.var.viewer, c.var.token, need);
+}
+
+// For what only members are shown; a frozen account reads as a guest does.
+export function authorizeMember(c: Asking) {
+  const viewer = authorize(c, "read");
+  if (!isMember(viewer, c.var.token)) throw new AppError(403, "forbidden", "仅成员可查看");
+  return viewer;
 }
 
 export function authorizeOwner(c: Asking) {

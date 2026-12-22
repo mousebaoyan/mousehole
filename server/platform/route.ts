@@ -5,6 +5,7 @@ import {
   type AppEnv,
   type Asking,
   authorize,
+  authorizeMember,
   authorizeOwner,
   authorizePosting,
   refuseTokens,
@@ -50,6 +51,7 @@ export const may = {
   // Frozen accounts are let in by the first two.
   profile: having("已登录", "profile"),
   read: having("已登录", "read"),
+  member: signedIn("成员", "read", authorizeMember),
   act: having("成员", "act"),
   post: signedIn("没被禁言的成员", "act", (c) => authorizePosting(c)),
   // Only the body says whether the bot is archiving, which it may for people who have left: the

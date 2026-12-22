@@ -11,6 +11,7 @@ import {
   ensureMembers,
   findMember,
   saveCustomName,
+  saveNicknames,
   saveRole,
 } from "../users/service.ts";
 import { deriveAccount, mergeRecord, shouldHold, type MemberRecord } from "./rules.ts";
@@ -18,13 +19,19 @@ import { isoDay } from "../../platform/beijing.ts";
 
 const WRITE_BATCH = 1000;
 
-async function lockGroup(trx: Transaction<DB>, groupId: number) {
-  const group = await trx
+// Whatever changes what accounts follow from starts here, one at a time: that is every group they
+// are in and the name they chose, and two changes at once would each miss the other's.
+async function lockGroups(trx: Transaction<DB>) {
+  return trx
     .selectFrom("qq_groups")
-    .select(["id", "full_synced_at", "delta_synced_at", "shrink_held_at"])
-    .where("id", "=", groupId)
+    .select(["id", "full_synced_at", "shrink_held_at"])
+    .orderBy("id")
     .forNoKeyUpdate()
-    .executeTakeFirst();
+    .execute();
+}
+
+async function lockGroup(trx: Transaction<DB>, groupId: number) {
+  const group = (await lockGroups(trx)).find((g) => g.id === groupId);
   if (!group) throw new AppError(404, "group_not_linked", "该群尚未在后台关联");
   return group;
 }
@@ -94,6 +101,7 @@ export async function setRole(
   if (user.id === actor.userId) throw new AppError(403, "forbidden", "不能修改自己的角色");
   if (!byOwner && (user.role === "admin" || role === "admin")) throw ownerOnly();
   await db.transaction().execute(async (trx) => {
+    await lockGroups(trx);
     const { from, locked } = await saveRole(trx, user.id, role);
     if (role !== null) {
       if (from !== role || !locked) {
@@ -126,6 +134,7 @@ export async function setRole(
 // A name of one's own, or null to follow QQ again; the display name follows at once.
 export async function setCustomName(actor: Actor, userId: number, name: string | null) {
   await db.transaction().execute(async (trx) => {
+    await lockGroups(trx);
     await saveCustomName(trx, userId, name);
     await refreshAccounts(trx, actor, [userId]);
     await recordAudit(trx, actor, {
@@ -190,7 +199,7 @@ export async function syncMembers(
     }
 
     const records = [...new Map(push.members.map((m) => [m.user_id, m])).values()];
-    const { ids, renamed } = await ensureMembers(
+    const ids = await ensureMembers(
       trx,
       records.map((r) => ({ qq: r.user_id, nickname: r.nickname })),
     );
@@ -202,7 +211,8 @@ export async function syncMembers(
     const existing = new Map(rows.map((r) => [r.user_id, r]));
 
     const writes: Insertable<GroupMembers>[] = [];
-    const affected = new Set(renamed);
+    const affected = new Set<number>();
+    const named: { id: number; nickname: string }[] = [];
     const robots = new Map<number, boolean>();
     const listed = new Set<number>();
     // Who spoke later than the forum knew, by the Beijing day they last did: they check in, and
@@ -212,21 +222,24 @@ export async function syncMembers(
       const userId = ids.get(record.user_id);
       if (userId === undefined) throw new Error(`No account for QQ ${record.user_id}`);
       listed.add(userId);
-      if (record.is_robot !== undefined) {
-        robots.set(userId, record.is_robot);
-        affected.add(userId);
-      }
       const known = existing.get(userId);
       if (known && push.observedAt < known.observed_at) {
         counts.stale++;
         continue;
       }
-      const present = push.full || (record.in_group ?? true);
+      if (record.is_robot !== undefined) {
+        robots.set(userId, record.is_robot);
+        affected.add(userId);
+      }
+      if (record.nickname !== undefined) named.push({ id: userId, nickname: record.nickname });
+      const present = push.full || (record.in_group ?? (known?.left_at ?? null) === null);
       const { row, change } = mergeRecord(known, record, push.observedAt, present);
       counts[change]++;
-      if (change !== "unchanged") {
+      if (change !== "unchanged") affected.add(userId);
+      // A delta that changes nothing still says how things are now, against older ones to come; a
+      // full list says so for everyone with full_synced_at.
+      if (change !== "unchanged" || !push.full) {
         writes.push({ group_id: groupId, user_id: userId, ...row });
-        affected.add(userId);
       }
       if (row.last_sent_at && row.last_sent_at > (known?.last_sent_at ?? 0)) {
         const day = isoDay(row.last_sent_at);
@@ -255,12 +268,13 @@ export async function syncMembers(
     }
 
     await saveRows(trx, writes);
+    for (const id of await saveNicknames(trx, named)) affected.add(id);
 
     await trx
       .updateTable("qq_groups")
       .set(
         !push.full
-          ? { delta_synced_at: push.observedAt }
+          ? { delta_synced_at: sql<Date>`greatest(delta_synced_at, ${push.observedAt})` }
           : counts.held
             ? { shrink_held_at: new Date() }
             : { full_synced_at: push.observedAt, shrink_held_at: null },

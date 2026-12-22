@@ -152,6 +152,39 @@ describe("成员同步", () => {
     expect(await account(qq)).toMatchObject({ member_status: "member" });
   });
 
+  test("增量不带 in_group 只更新资料，退了群的还是退群", async () => {
+    const groupId = await newGroup();
+    const qq = ++lastQq;
+    await sync(true, groupId, T, [{ user_id: qq }]);
+    await sync(false, groupId, T + 10, [{ user_id: qq, in_group: false }]);
+    const late = await sync(false, groupId, T + 20, [{ user_id: qq, card: "迟到的名片" }]);
+    expect(late).toMatchObject({ joined: 0, updated: 1 });
+    expect(await account(qq)).toMatchObject({ member_status: "frozen" });
+  });
+
+  test("没带来变化的增量也算数，比它旧的不再改角色和昵称", async () => {
+    const groupId = await newGroup();
+    const qq = ++lastQq;
+    await sync(true, groupId, T, [{ user_id: qq, role: "member", nickname: "新昵称" }]);
+    await sync(false, groupId, T + 20, [{ user_id: qq, role: "member" }]);
+    const late = await sync(false, groupId, T + 10, [
+      { user_id: qq, role: "admin", nickname: "旧昵称" },
+    ]);
+    expect(late).toMatchObject({ stale: 1, updated: 0 });
+    expect(await account(qq)).toMatchObject({ role: "user", display_name: "新昵称" });
+  });
+
+  test("两个群同时推送同一个人退群，账号冻结", async () => {
+    const groups = [await newGroup(), await newGroup()];
+    const everyone = people(20);
+    for (const id of groups) await sync(true, id, T, everyone);
+    const gone = everyone.map((p) => ({ ...p, in_group: false }));
+    await Promise.all(groups.map((id) => sync(false, id, T + 10, gone)));
+    for (const { user_id } of everyone) {
+      expect(await account(user_id)).toMatchObject({ member_status: "frozen" });
+    }
+  });
+
   test("一次全量少了超过 20% 的人先拦下，下一次全量仍然这样才标记退群", async () => {
     const groupId = await newGroup();
     const everyone = people(10);

@@ -50,8 +50,12 @@ describe("找成员", () => {
     expect(await search(String(qq).slice(0, 4))).not.toContain("按号找的人");
   });
 
-  test("要登录", async () => {
+  test("要登录，冻结的账号也不行：结果带着 QQ 号", async () => {
     expect((await api.users.$get({ query: { q: "夜猫" } })).status).toBe(401);
+    const { id } = await createUser();
+    const left = as(await login(id));
+    await db.updateTable("users").set({ member_status: "frozen" }).where("id", "=", id).execute();
+    expect((await api.users.$get({ query: { q: "夜猫" } }, left)).status).toBe(403);
   });
 });
 
