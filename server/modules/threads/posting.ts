@@ -4,7 +4,7 @@ import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { log } from "../../platform/log.ts";
 import { excerpt, RENDER_VERSION, renderMarkdown } from "../../platform/markdown.ts";
-import { STAFF } from "../../platform/site.ts";
+import { STAFF, reaches } from "../../platform/site.ts";
 import { recordAudit } from "../audit/service.ts";
 import { findTags, getBoard, setThreadTags } from "../boards/service.ts";
 import { QUESTION_COST } from "../coins/rules.ts";
@@ -32,7 +32,7 @@ import {
   levelRequired,
 } from "./service.ts";
 import { dayStart, TODAY } from "../../platform/beijing.ts";
-import type { LotterySpec, PollSpec, ThreadKind } from "./types.ts";
+import { type LotterySpec, type PollSpec, type ThreadKind, KIND_LEVEL } from "./types.ts";
 
 // Longest Markdown a post may have.
 export const MAX_BODY = 30_000;
@@ -92,8 +92,6 @@ function via(actor: Actor, source: Source | undefined) {
 }
 
 // What levels allow (design §6.6). Moderators and admins aren't held by any of it.
-// Polls and lotteries.
-const KIND_LEVEL = 2;
 // L0's limits, which content synced from the groups doesn't count towards: links in a floor, as
 // posted or edited, and floors posted a day.
 const L0_LINKS = 2;
@@ -106,7 +104,7 @@ export async function assertWithinL0(
   links: string[],
   kind: "thread" | "reply" | null,
 ) {
-  if (viewer.level > 0 || STAFF.includes(viewer.role) || source) return;
+  if (reaches(viewer, 1) || source) return;
   if (links.length > L0_LINKS) {
     throw levelRequired(`L0 每层最多 ${L0_LINKS} 个站外链接，升到 L1 后不限`);
   }
@@ -177,7 +175,7 @@ export async function createThread(
   assertMayPost(viewer, board);
   // 保研定位 is for newcomers above all (design §8.14).
   const leveled = input.lottery || (input.poll && input.poll.preset !== "positioning");
-  if (leveled && viewer.level < KIND_LEVEL && !STAFF.includes(viewer.role)) {
+  if (leveled && !reaches(viewer, KIND_LEVEL)) {
     throw levelRequired(`L${KIND_LEVEL} 起才能发${input.poll ? "投票帖" : "抽奖帖"}`);
   }
   const tagIds = await findTags(input.tags);

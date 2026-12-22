@@ -15,20 +15,14 @@ import {
   unix,
 } from "../../platform/http.ts";
 import { getSettings as getSiteSettings } from "../../platform/settings.ts";
-import { SITE_NAME, STAFF, MEMBER_STATUSES, ROLES } from "../../platform/site.ts";
+import { SITE_NAME, STAFF, MEMBER_STATUSES, ROLES, reaches } from "../../platform/site.ts";
 import { countUserBadges } from "../badges/service.ts";
 import { coinBalance } from "../coins/service.ts";
 import { notifyPrefs } from "../notifications/service.ts";
 import { countMine, listPins } from "../threads/lists.ts";
 import { AVATARS_DIR } from "./avatars.ts";
 import { backgroundOf, BACKGROUNDS_DIR, backgroundUrls } from "./backgrounds.ts";
-import {
-  BACKGROUND_PRESETS,
-  BACKGROUNDS,
-  reaches,
-  unlockedFrames,
-  UPLOAD_LEVEL,
-} from "./customization.ts";
+import { BACKGROUND_PRESETS, BACKGROUNDS, unlockedFrames, UPLOAD_LEVEL } from "./customization.ts";
 import { findUsers, listMembers, MEMBER_SORTS, searchUsers } from "./directory.ts";
 import { UserBriefSchema, UserRefSchema, BadgeBriefSchema } from "./schemas.ts";
 import { findUserId, getProfile, getUser } from "./service.ts";

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { type Actor, type Viewer } from "../../platform/access.ts";
-import { STAFF } from "../../platform/site.ts";
+import { STAFF, reaches } from "../../platform/site.ts";
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
@@ -190,7 +190,7 @@ export async function enter(actor: Actor, viewer: Viewer, thread: Opened) {
   await db.transaction().execute(async (trx) => {
     const lottery = await lockOpen(trx, thread.id);
     if (lottery.entry === "reply") throw forbidden("此抽奖通过回复帖子参与");
-    if (viewer.level < lottery.min_level && !STAFF.includes(viewer.role)) {
+    if (!reaches(viewer, lottery.min_level)) {
       throw new AppError(403, "level_required", `L${lottery.min_level} 起才能参与这个抽奖`);
     }
     const added = await trx

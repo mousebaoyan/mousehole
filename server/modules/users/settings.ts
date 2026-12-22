@@ -16,13 +16,12 @@ import {
   FRAMES,
   type Look,
   movingLook,
-  reaches,
   type Theme,
   unlockedFrames,
 } from "./customization.ts";
 import { findUserId, userNotFound } from "./service.ts";
 import { isPublic } from "../threads/visibility.ts";
-import type { Tier } from "../../platform/site.ts";
+import { type Tier, reaches } from "../../platform/site.ts";
 
 // One's own settings: see design §6.1 and §9.
 

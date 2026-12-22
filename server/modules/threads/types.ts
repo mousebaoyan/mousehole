@@ -2,6 +2,9 @@
 export const THREAD_KINDS = ["discussion", "question", "poll", "lottery"] as const;
 export type ThreadKind = (typeof THREAD_KINDS)[number];
 
+// Polls and lotteries take a level (design §6.6); 保研定位 is for everyone.
+export const KIND_LEVEL = 2;
+
 // Whether a thread or floor shows: to everyone, or to its author and moderators only while it waits
 // for review or is hidden (design §8.4).
 export const STATUSES = ["visible", "pending", "hidden"] as const;

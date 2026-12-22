@@ -1,5 +1,12 @@
 import { AppError } from "./errors.ts";
-import { BOT_NAME, STAFF, type MemberStatus, type Role } from "./site.ts";
+import {
+  BOT_NAME,
+  STAFF,
+  type MemberStatus,
+  type Role,
+  AGENT_POSTING_LEVEL,
+  reaches,
+} from "./site.ts";
 import { localTime } from "./beijing.ts";
 
 // A mute or ban in force; see design §6.4. One whose time is up no longer counts.
@@ -154,12 +161,8 @@ export function assertNotMuted(viewer: Viewer) {
   throw new AppError(403, "muted", `你已被禁言${until}`);
 }
 
-// What a member's Agent puts up takes L3 (design §6.7); moderators and admins aren't held by it.
-export const AGENT_POSTING_LEVEL = 3;
-
 export function assertAgentMayPost(viewer: Viewer, token: Token | null) {
-  if (token?.kind !== "member" || viewer.level >= AGENT_POSTING_LEVEL) return;
-  if (STAFF.includes(viewer.role)) return;
+  if (token?.kind !== "member" || reaches(viewer, AGENT_POSTING_LEVEL)) return;
   throw new AppError(
     403,
     "level_required",

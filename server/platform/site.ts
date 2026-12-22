@@ -37,6 +37,14 @@ export const ROLES = ["user", "moderator", "admin", "owner", "bot"] as const;
 export type Role = (typeof ROLES)[number];
 export const STAFF: Role[] = ["moderator", "admin", "owner"];
 
+// Whether someone has what a level gives (design §6.6); moderators and up aren't held by levels.
+export function reaches(user: { level: number; role: Role }, level: number) {
+  return user.level >= level || STAFF.includes(user.role);
+}
+
+// What a member's Agent puts up takes L3 (design §6.7).
+export const AGENT_POSTING_LEVEL = 3;
+
 // In the groups, or no longer: frozen accounts only read (design §6.2).
 export const MEMBER_STATUSES = ["member", "frozen"] as const;
 export type MemberStatus = (typeof MEMBER_STATUSES)[number];

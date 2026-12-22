@@ -47,7 +47,7 @@ test/                   Vitest 的全局准备：测试用的数据库
 - **服务**：业务逻辑都在这里。一个业务动作一个函数，事务也在这里开。服务不碰 HTTP：不读请求头，不返回响应对象，参数是普通的值，出错就抛业务错误。
 - **数据库**：用 Kysely 访问，类型由 kysely-codegen 生成（`scripts/codegen.ts`）。取值固定的列，类型就是 CHECK 列出的那几个值；代码里的取值列表和它对不上时类型检查通不过。接口的响应也用 `z.enum` 列出取值，不写 `z.string()`，页面才能按值写全。
 - `platform` 不依赖任何业务模块，业务模块可以用 `platform`。
-- 页面只能引用业务模块里不查库的规则和类型（如 `coins/rules.ts`、`users/customization.ts`、`notifications/types.ts`），以及进程内调用接口要用的 `auth/routes.ts`，不能引用数据库（`platform/db.ts`、`kysely`）；`platform` 不能引用业务模块。这两条由 oxlint 检查（`.oxlintrc.json` 的 `overrides`），页面要用新的纯规则文件时把它加进那里。
+- 页面只能引用业务模块里不查库的规则和类型（如 `coins/rules.ts`、`users/customization.ts`、`notifications/types.ts`）和 `platform/site.ts`，以及只在服务端的文件里要用的 `auth/routes.ts`、`platform/env.ts`、`platform/log.ts`；`platform` 不能引用业务模块。这两条由 oxlint 检查（`.oxlintrc.json` 的 `overrides`），页面要用新的纯规则文件时把它加进那里。这些文件会打进网页的脚本，所以它们自己也不能引用任何包，由 `server/conventions.test.ts` 检查。
 
 ### 1.3 模块之间
 

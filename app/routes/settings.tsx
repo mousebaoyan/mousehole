@@ -24,10 +24,10 @@ import {
   PLUGIN_ID,
   PLUGIN_REPO,
   PLUGIN_SKILL,
-  STAFF,
   TIER_NAMES,
+  AGENT_POSTING_LEVEL,
+  reaches,
 } from "../../server/platform/site.ts";
-import { AGENT_POSTING_LEVEL } from "../../server/platform/access.ts";
 import { Customize, DEFAULT_STATUS_EMOJI } from "./settings-customize.tsx";
 import { BuyButton, buyLook } from "./settings-looks.tsx";
 import { endOfDay, unixNow } from "~/time";
@@ -448,7 +448,7 @@ function AgentTokens({ tokens, site }: { tokens: Token[]; site: string }) {
   }, [create.data]);
   if (!me) return null;
   const mayCreate = me.member_status === "member" && me.role !== "owner";
-  const belowLevel = me.level < AGENT_POSTING_LEVEL && !STAFF.includes(me.role);
+  const belowLevel = !reaches(me, AGENT_POSTING_LEVEL);
   return (
     <>
       {tokens.length === 0 ? (

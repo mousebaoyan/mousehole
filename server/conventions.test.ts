@@ -112,3 +112,30 @@ test("服务不引用接口文件，模块的服务之间不成环", () => {
   }
   expect([...uses.keys()].map((module) => cycle(module, [])).find(Boolean)).toBeUndefined();
 });
+
+// The files and packages a file takes something from when it runs, not only types.
+function takenBy(path: string) {
+  const text = readFileSync(path, "utf8");
+  return [...text.matchAll(/^(?:import|export)\s+(?!type\b)([^;"]*?)\s*from\s+"([^"]+)"/gm)]
+    .filter(([, names]) => !/^\{(?:\s*type\s[^,}]+,?)+\s*\}$/.test(names))
+    .map(([, , from]) => (from.startsWith(".") ? join(dirname(path), from) : from));
+}
+
+// It goes into the pages' bundle, where a package the server uses would travel for nothing.
+test("页面引用的服务端文件不带上任何包", () => {
+  const root = `${import.meta.dirname}/..`;
+  const queue = globSync("app/**/*.{ts,tsx}", { cwd: root })
+    .filter((file) => !/\.(?:server|test)\./.test(file))
+    .flatMap((file) => takenBy(`${root}/${file}`))
+    .filter((from) => from.startsWith(`${import.meta.dirname}/`));
+  expect(queue).toContain(`${import.meta.dirname}/platform/site.ts`);
+  const seen = new Set<string>();
+  for (let file = queue.pop(); file; file = queue.pop()) {
+    if (seen.has(file)) continue;
+    seen.add(file);
+    for (const from of takenBy(file)) {
+      expect(from, `${file} 引用了 ${from}`).toMatch(/^\//);
+      queue.push(from);
+    }
+  }
+});

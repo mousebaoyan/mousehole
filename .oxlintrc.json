@@ -128,9 +128,12 @@
                   "!**/server/modules/users/customization.ts",
                   "!**/server/modules/notifications/types.ts",
                   "!**/server/modules/auth/routes.ts",
-                  "**/platform/db.ts"
+                  "**/server/platform/**",
+                  "!**/server/platform/site.ts",
+                  "!**/server/platform/env.ts",
+                  "!**/server/platform/log.ts"
                 ],
-                "message": "Pages call /api/v1; of the modules they import only rules and types."
+                "message": "Pages call /api/v1; of the server they import only rules and types."
               }
             ]
           }

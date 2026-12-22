@@ -18,11 +18,10 @@ import { AGENT_PER_DAY } from "../modules/threads/posting.ts";
 import { Content, NewReply, NewThread } from "../modules/threads/posting-routes.ts";
 import { PostsQuery } from "../modules/threads/routes.ts";
 import { UserRefSchema } from "../modules/users/schemas.ts";
-import { AGENT_POSTING_LEVEL } from "../platform/access.ts";
 import { env } from "../platform/env.ts";
 import { AppError } from "../platform/errors.ts";
 import { Int, type AppEnv } from "../platform/http.ts";
-import { SITE_DESCRIPTION, SITE_NAME } from "../platform/site.ts";
+import { SITE_DESCRIPTION, SITE_NAME, AGENT_POSTING_LEVEL } from "../platform/site.ts";
 
 // Members' Agents on the forum as themselves (design §6.7, docs/api.md §8.4). Each tool calls
 // /api/v1 in-process as the token's holder, so rights, limits and the audit log are the API's.
