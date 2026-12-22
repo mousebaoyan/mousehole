@@ -2,6 +2,7 @@ import { type RawBuilder, sql, type Transaction } from "kysely";
 import type { DB, Json } from "../../../db/types.ts";
 import { countBoard, countTags } from "../boards/service.ts";
 import { countLikes, countThreadReplies, countUserPosts } from "../users/activity.ts";
+import { isPublic } from "./visibility.ts";
 
 // A thread in or out of its board's, tags' and author's counts, with the replies in it, also in
 // their authors'. Anonymous threads stay out of the author's, which would otherwise rise as one is
@@ -73,6 +74,20 @@ export async function countAnswers(trx: Transaction<DB>, threadId: number, delta
     .set((eb) => ({ accepted_count: eb("accepted_count", "+", delta) }))
     .where("id", "=", threadId)
     .execute();
+}
+
+// A thread's last activity is the newest of its public floors: when it was written, however late
+// it was approved, archived or shown again, and by whom. A hidden thread may have none, and gets it
+// back as it is shown.
+export async function setLastPost(trx: Transaction<DB>, threadId: number) {
+  await sql`
+    UPDATE threads SET last_post_at = last.created_at, last_poster_id = last.author_id
+    FROM (
+      SELECT created_at, author_id FROM posts
+      WHERE thread_id = ${threadId} AND ${isPublic("posts")}
+      ORDER BY created_at DESC, id DESC LIMIT 1
+    ) last
+    WHERE threads.id = ${threadId}`.execute(trx);
 }
 
 // ---- Reactions

@@ -1,5 +1,5 @@
 import { pageTitle } from "~/share-meta";
-import { data, Form, redirect } from "react-router";
+import { data, Form, redirect, useNavigation } from "react-router";
 import { apiContext, cookiesFrom } from "../api.server.ts";
 import { LogoMark } from "~/components/logo";
 import { Button } from "~/components/ui/button";
@@ -21,14 +21,16 @@ export async function action({ request, context }: Route.ActionArgs) {
 }
 
 export default function LoginLink({ actionData }: Route.ComponentProps) {
+  // Pressed again, it would cancel the answer that signs in, with the link already spent.
+  const busy = useNavigation().state !== "idle";
   return (
     <>
       <LogoMark className="size-12" />
       <h1 className="mt-4 text-xl font-semibold">确认登录</h1>
       <p className="mt-1 text-sm text-muted-foreground">确认后，此设备将登录{SITE_NAME}</p>
       <Form method="post" className="mt-6 w-full max-w-xs">
-        <Button type="submit" size="lg" className="w-full">
-          确认登录
+        <Button type="submit" size="lg" className="w-full" disabled={busy}>
+          {busy ? "登录中…" : "确认登录"}
         </Button>
       </Form>
       {actionData && (

@@ -238,6 +238,7 @@ export default function Members({ loaderData, actionData }: Route.ComponentProps
         <label className="col-span-2 flex h-9 min-w-48 flex-1 items-center gap-2 rounded-lg border px-3 text-sm focus-within:ring-2 focus-within:ring-ring/40">
           <Search className="size-4 text-muted-foreground" />
           <input
+            key={params.get("q")}
             type="search"
             name="q"
             defaultValue={params.get("q") ?? ""}

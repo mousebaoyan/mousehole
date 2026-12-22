@@ -422,7 +422,7 @@ function Codes({
                 checked
               />
               <Check name="anonymous" label="在感谢墙上匿名" checked={false} />
-              <Button disabled={busy} className="self-start">
+              <Button type="submit" disabled={busy} className="self-start">
                 <HandHeart /> 登记赞助
               </Button>
             </div>
@@ -525,14 +525,29 @@ function Mine({
               <input type="hidden" name="id" value={r.id} />
               <input type="hidden" name="anonymous" value={r.anonymous ? "" : "on"} />
               <input type="hidden" name="show_amount" value={r.show_amount ? "" : "on"} />
-              <Button name="intent" value="anonymous" size="xs" variant="outline" disabled={busy}>
+              <Button
+                type="submit"
+                name="intent"
+                value="anonymous"
+                size="xs"
+                variant="outline"
+                disabled={busy}
+              >
                 {r.anonymous ? "显示我的名字" : "改为匿名"}
               </Button>
-              <Button name="intent" value="show_amount" size="xs" variant="outline" disabled={busy}>
+              <Button
+                type="submit"
+                name="intent"
+                value="show_amount"
+                size="xs"
+                variant="outline"
+                disabled={busy}
+              >
                 {r.show_amount ? "隐藏金额" : "显示金额"}
               </Button>
               {r.message && (
                 <Button
+                  type="submit"
                   name="intent"
                   value="message"
                   size="xs"
@@ -545,6 +560,7 @@ function Mine({
               )}
               {r.status === "pending" && (
                 <Button
+                  type="submit"
                   name="intent"
                   value="withdraw"
                   size="xs"

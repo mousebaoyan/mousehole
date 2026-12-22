@@ -42,7 +42,7 @@ export const pollRoutes = createRouter()
     async (c) => {
       const { viewer } = c.var;
       const thread = await getThread(c.req.valid("param").id, readerOf(c));
-      await vote(actorOf(c, viewer), whoIs(c, viewer), thread, c.req.valid("json").options);
+      await vote(actorOf(c, viewer), whoIs(c, viewer), thread.id, c.req.valid("json").options);
       return c.json(pollJson(await getPoll(thread.id, viewer.id)), 200);
     },
   )
@@ -62,12 +62,12 @@ export const pollRoutes = createRouter()
     async (c) => {
       const { viewer } = c.var;
       const thread = await getThread(c.req.valid("param").id, readerOf(c));
-      await closePoll(actorOf(c, viewer), whoIs(c, viewer), thread);
+      await closePoll(actorOf(c, viewer), whoIs(c, viewer), thread.id);
       return c.json(pollJson(await getPoll(thread.id, viewer.id)), 200);
     },
   )
   .openapi(
-    createRoute(only("成员", may.read), {
+    createRoute(may.member, {
       method: "get",
       path: "/threads/{id}/poll/options/{option}/voters",
       summary: "投了某个选项的人，先投的在前",

@@ -8,6 +8,7 @@ import { db } from "../../platform/db.ts";
 import {
   as,
   createUser,
+  inTurn,
   login,
   nextQq,
   ownerSession,
@@ -103,6 +104,25 @@ describe("会话", () => {
     expect(days).toBeGreaterThan(89.9);
   });
 
+  test("会话续期和另一处登录同时发生，都成功", async () => {
+    const userId = (await createUser()).id;
+    const cookie = await login(userId);
+    // The first visit of a day, long after the last one.
+    await db
+      .updateTable("sessions")
+      .set({ last_seen_at: sql`now() - interval '2 days'` })
+      .where("user_id", "=", userId)
+      .execute();
+    await db.deleteFrom("active_days").where("user_id", "=", userId).execute();
+    await db.deleteFrom("user_days").where("user_id", "=", userId).execute();
+    const res = await inTurn(
+      sql`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`,
+      () => login(userId),
+      () => api.me.$get({}, as(cookie)),
+    );
+    expect(res.status).toBe(200);
+  });
+
   test("页面请求也会续期", async () => {
     // Pages are rendered by React Router, which returns its own Response object.
     const server = new Hono().route("/", app).get("/page", () => new Response("page"));
@@ -120,7 +140,9 @@ describe("会话", () => {
   test("退出后会话失效", async () => {
     const cookie = await login((await createUser()).id);
 
-    expect((await api.auth.logout.$post({}, as(cookie))).status).toBe(204);
+    // Clicked twice.
+    const out = await Promise.all([1, 2].map(() => api.auth.logout.$post({}, as(cookie))));
+    expect(out.map((res) => res.status)).toEqual([204, 204]);
     expect((await api.me.$get({}, as(cookie))).status).toBe(401);
   });
 

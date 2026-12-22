@@ -119,3 +119,18 @@ describe("请求体", () => {
     }
   });
 });
+
+test("数据库存不下的字符在入口拒绝；正文里写的 \\u0000 和表情不算", async () => {
+  const { headers } = await bot();
+  const status = async (path: string, method = "GET", body?: string) =>
+    (await app.request(path, { method, headers, body })).status;
+  const badge = (name: string) =>
+    status("/api/v1/admin/badges", "POST", `{"name":"${name}","description":"说明","tier":"gold"}`);
+  expect(await status("/api/v1/threads?tag=%00")).toBe(400);
+  expect(await badge(String.raw`\u00`)).toBe(400);
+  expect(await badge(String.raw`a\u0000`)).toBe(400);
+  expect(await badge(String.raw`a\ud83d`)).toBe(400);
+  expect(await badge(String.raw`a","b\u0000":"`)).toBe(400);
+  expect(await badge(String.raw`\\u0000`)).toBe(201);
+  expect(await badge(String.raw`\ud83d\udc2d`)).toBe(201);
+});

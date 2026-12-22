@@ -96,7 +96,7 @@ export const summariesRoutes = createRouter()
       path: "/bot/summaries/{thread}",
       summary: "推送写好的 AI 总结",
       description:
-        "`{ lead, points, replies }`，`lead` 最多 80 个字，`points` 1–5 条，每条 `{ text, floors }`，`text` 最多 80 个字，`floors` 1–5 个这个帖子里有的楼层号；`replies` 是取内容时的回复数。覆盖原来的；这个帖子的总结被版主关闭了返回 `409 summary_disabled`，后台关着 AI 总结返回 `403`",
+        "`{ lead, points, replies }`，`lead` 最多 80 个字，`points` 1–5 条，每条 `{ text, floors }`，`text` 最多 80 个字，`floors` 1–5 个这个帖子里有的楼层号；`replies` 是取内容时的回复数。覆盖原来的；取内容之后有新回复，或者有楼层被删除、隐藏，返回 `409 summary_outdated`，重新取内容再写；这个帖子的总结被版主关闭了返回 `409 summary_disabled`，后台关着 AI 总结返回 `403`",
       request: {
         params: ThreadParam,
         body: jsonBody(
@@ -112,7 +112,9 @@ export const summariesRoutes = createRouter()
         400: errorResponse("引用的楼层不在这个帖子里"),
         403: errorResponse("后台关着 AI 总结"),
         404: errorResponse("帖子不存在、不公开或是抽奖帖"),
-        409: errorResponse("版主关闭了这个帖子的总结（summary_disabled）"),
+        409: errorResponse(
+          "版主关闭了这个帖子的总结（summary_disabled），或者生成期间有新回复，或有楼层被删除、隐藏（summary_outdated）",
+        ),
       },
     }),
     async (c) => {

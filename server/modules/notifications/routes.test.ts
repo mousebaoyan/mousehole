@@ -63,7 +63,65 @@ async function clear(...people: Person[]) {
   await db.deleteFrom("notifications").execute();
 }
 
+async function boardOutOfReach(slug: string) {
+  const { id } = await db
+    .insertInto("boards")
+    .values({ slug, name: "高阶", visibility: "members", read_level: 4, position: 99 })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return id;
+}
+
 describe("通知", () => {
+  test("帖子隐藏了，或移到看不了的版块，通知里不再带标题和正文", async () => {
+    const [writer, reader] = [await person(), await person()];
+    const t = await thread(writer.who);
+    await api.threads[":id"].subscription.$put(
+      { param: { id: String(t.id) }, json: { level: "watching" } },
+      reader.who,
+    );
+    await reply(author.who, t.id, "只给看得到的人看");
+    const shown = async () => {
+      const res = await api.notifications.$get({ query: {} }, reader.who);
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      const told = (await res.json()).items.find((n) => n.thread?.id === t.id);
+      return [told?.thread?.title, told?.excerpt];
+    };
+    expect(await shown()).toEqual(["等通知的帖子", "只给看得到的人看"]);
+
+    const board_id = await boardOutOfReach("high");
+    const { board_id: before } = await db
+      .selectFrom("threads")
+      .select("board_id")
+      .where("id", "=", t.id)
+      .executeTakeFirstOrThrow();
+    const change = (set: { board_id?: number; status?: "visible" | "hidden" }) =>
+      db.updateTable("threads").set(set).where("id", "=", t.id).execute();
+    await change({ board_id });
+    expect(await shown()).toEqual(["", ""]);
+    await change({ board_id: before, status: "hidden" });
+    expect(await shown()).toEqual(["", ""]);
+    await change({ status: "visible" });
+    expect(await shown()).toEqual(["等通知的帖子", "只给看得到的人看"]);
+  });
+
+  test("别人的帖子隐藏后，里面自己那一层的通知也不带内容；楼主照样看得到", async () => {
+    const [writer, guest] = [await person(), await person()];
+    const t = await thread(writer.who);
+    const post = await reply(guest.who, t.id, "在别人的帖子里说的");
+    const param = { id: String(post) };
+    await api.posts[":id"].boost.$put({ param, json: { body: "说得好" } }, writer.who);
+    await db.updateTable("threads").set({ status: "hidden" }).where("id", "=", t.id).execute();
+    const told = async (who: Who) => {
+      const res = await api.notifications.$get({ query: {} }, who);
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      const [n] = (await res.json()).items;
+      return [n.thread?.title, n.excerpt, n.data];
+    };
+    expect(await told(guest.who)).toEqual(["", "", {}]);
+    expect(await told(writer.who)).toEqual(["等通知的帖子", "在别人的帖子里说的", {}]);
+  });
+
   test("回复、@、关注的帖子有新楼层：每人只收到一条，自己做的不通知；新楼层按帖子合并", async () => {
     const watcher = await person();
     const t = await thread(author.who);
@@ -105,6 +163,33 @@ describe("通知", () => {
     await api.posts[":id"].reaction.$put({ param, json: { emoji: "tada" } }, other.who);
     await api.posts[":id"].boost.$put({ param, json: { body: "学到了" } }, replier.who);
     expect(await inbox(author.who)).toEqual([`boost:${replier.id}x1`, `like:${other.id}x2`]);
+    await clear(author);
+  });
+
+  test("短评的通知说的是短评现在的内容，删掉了、帖子看不到了就不再带着", async () => {
+    const t = await thread(author.who);
+    const param = { id: String(t.opening) };
+    const said = async () => {
+      const res = await api.notifications.$get({ query: {} }, author.who);
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      return (await res.json()).items.map((n) => n.data);
+    };
+    const { boost } = api.posts[":id"];
+    await boost.$put({ param, json: { body: "先这么说" } }, replier.who);
+    expect(await said()).toEqual([{ body: "先这么说" }]);
+    await boost.$put({ param, json: { body: "改了说法" } }, replier.who);
+    expect(await said()).toEqual([{ body: "改了说法" }]);
+    await boost.$delete({ param }, replier.who);
+    expect(await said()).toEqual([{}]);
+
+    await boost.$put({ param, json: { body: "又说一句" } }, replier.who);
+    expect(await said()).toContainEqual({ body: "又说一句" });
+    await db
+      .updateTable("threads")
+      .set({ board_id: await boardOutOfReach("higher") })
+      .where("id", "=", t.id)
+      .execute();
+    expect((await said()).some((data) => "body" in data)).toBe(false);
     await clear(author);
   });
 

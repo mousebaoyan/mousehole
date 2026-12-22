@@ -43,7 +43,7 @@ export function ReportDialog({ target, onClose }: { target: ReportTarget; onClos
         <form method="dialog">
           <output className="mt-4 block text-sm">举报已提交，版主会尽快处理</output>
           <div className="mt-4 flex justify-end">
-            <Button>确定</Button>
+            <Button type="submit">确定</Button>
           </div>
         </form>
       ) : (

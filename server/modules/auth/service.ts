@@ -85,11 +85,13 @@ export async function loginWithLink(token: string, client: Client) {
   });
 }
 
-async function assertNotBanned(executor: Kysely<DB>, userId: number) {
-  const user = await executor
+// Locks their row, so a ban coming in at the same time finds the session to end.
+async function assertNotBanned(trx: Transaction<DB>, userId: number) {
+  const user = await trx
     .selectFrom("users")
     .select(["restriction", "restricted_until"])
     .where("id", "=", userId)
+    .forNoKeyUpdate()
     .executeTakeFirstOrThrow();
   const restriction = restrictionOf(user.restriction, user.restricted_until);
   if (restriction?.type !== "ban") return;
@@ -172,7 +174,11 @@ export async function endSession(actor: Actor, sessionId: number, logout: boolea
       .where("user_id", "=", actor.userId)
       .returning("user_agent")
       .executeTakeFirst();
-    if (!ended) throw new AppError(404, "not_found", "该设备已下线");
+    if (!ended) {
+      // Logged out already, by a second click or from another device.
+      if (logout) return;
+      throw new AppError(404, "not_found", "该设备已下线");
+    }
     await recordAudit(trx, actor, {
       action: logout ? "auth.logout" : "auth.session_end",
       target_type: "session",

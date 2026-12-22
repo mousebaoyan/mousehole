@@ -23,7 +23,7 @@ const KINDS = [
 
 export async function loader({ request, context }: Route.LoaderArgs) {
   const res = await context.get(apiContext).tags.$get();
-  // The tag being edited, if any: ?edit=id.
+  // The tag being edited, if any: ?edit=id, until that is saved.
   return {
     tags: (await res.json()).items,
     edit: Number(new URL(request.url).searchParams.get("edit")),
@@ -53,12 +53,16 @@ export async function action({ request, context }: Route.ActionArgs) {
           : intent === "delete"
             ? "已删除"
             : "已保存";
-    return { ok: true, message, created: intent === "create" };
+    const edited = intent === "create" ? null : Number(param.id);
+    return { ok: true, message, created: intent === "create", edited };
   }
-  return { ok: false, message: (await res.json()).error.message, created: false };
+  const { message } = (await res.json()).error;
+  return { ok: false, message, created: false, edited: null };
 }
 
-export default function Tags({ loaderData: { tags, edit }, actionData }: Route.ComponentProps) {
+export default function Tags({ loaderData, actionData }: Route.ComponentProps) {
+  const { tags } = loaderData;
+  const edit = actionData?.edited === loaderData.edit ? null : loaderData.edit;
   const busy = useNavigation().state !== "idle";
   const createForm = useRef<HTMLFormElement>(null);
   useEffect(() => {
@@ -103,7 +107,7 @@ export default function Tags({ loaderData: { tags, edit }, actionData }: Route.C
         );
       })}
 
-      <Form method="post" action="/admin/tags" ref={createForm}>
+      <Form method="post" ref={createForm}>
         <Section title="添加标签">
           <div className="flex flex-wrap items-end gap-2">
             <Field label="名称">
@@ -124,7 +128,6 @@ export default function Tags({ loaderData: { tags, edit }, actionData }: Route.C
 
 type Tag = Route.ComponentProps["loaderData"]["tags"][number];
 
-// Both forms post to the bare page, so a change also leaves edit mode.
 function EditTag({ tag, tags, busy }: { tag: Tag; tags: Tag[]; busy: boolean }) {
   return (
     <div className="relative mt-4 flex flex-col gap-4 rounded-xl border bg-background p-4">
@@ -135,7 +138,7 @@ function EditTag({ tag, tags, busy }: { tag: Tag; tags: Tag[]; busy: boolean }) 
       >
         <X className="size-4" />
       </Link>
-      <Form method="post" action="/admin/tags" className="flex flex-wrap items-end gap-2 pr-8">
+      <Form method="post" className="flex flex-wrap items-end gap-2 pr-8">
         <input type="hidden" name="id" value={tag.id} />
         <Field label="名称">
           <Input name="name" defaultValue={tag.name} required maxLength={20} className="w-48" />
@@ -147,7 +150,7 @@ function EditTag({ tag, tags, busy }: { tag: Tag; tags: Tag[]; busy: boolean }) 
           保存
         </Button>
       </Form>
-      <Form method="post" action="/admin/tags" className="flex flex-wrap items-end gap-2">
+      <Form method="post" className="flex flex-wrap items-end gap-2">
         <input type="hidden" name="id" value={tag.id} />
         <Field label="合并到">
           <Select

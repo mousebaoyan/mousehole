@@ -8,6 +8,7 @@ import {
   IdParam,
   jsonBody,
   jsonResponse,
+  readerOf,
   pageOf,
   unix,
 } from "../../platform/http.ts";
@@ -119,8 +120,7 @@ export const reactionsRoutes = createRouter()
     }),
     async (c) => {
       const { emoji, cursor } = c.req.valid("query");
-      const reach = reachOf(c.var.viewer, c.var.token);
-      const page = await listReactions(reach, c.req.valid("param").id, emoji, cursor);
+      const page = await listReactions(readerOf(c), c.req.valid("param").id, emoji, cursor);
       return c.json(
         {
           items: page.items.map((r) => ({ ...r, created_at: unix(r.created_at) })),
@@ -191,8 +191,7 @@ export const reactionsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const reach = reachOf(c.var.viewer, c.var.token);
-      const boosts = await listBoosts(reach, c.req.valid("param").id);
+      const boosts = await listBoosts(readerOf(c), c.req.valid("param").id);
       return c.json({ items: boosts.map(boostJson) }, 200);
     },
   )

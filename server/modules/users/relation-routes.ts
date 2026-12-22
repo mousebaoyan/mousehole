@@ -1,8 +1,6 @@
 import { z } from "@hono/zod-openapi";
-import { isMember } from "../../platform/access.ts";
-import { AppError } from "../../platform/errors.ts";
 import { createRouter, errorResponse, jsonResponse, pageOf, unix } from "../../platform/http.ts";
-import { createRoute, may, only } from "../../platform/route.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import {
   assertRelationsShown,
   listPeople,
@@ -23,7 +21,7 @@ const changed = {
 
 export const relationRoutes = createRouter()
   .openapi(
-    createRoute(only("成员", may.read), {
+    createRoute(may.member, {
       method: "get",
       path: "/users/{user}/relations",
       summary: "某人的关注、粉丝和认可名单",
@@ -33,7 +31,7 @@ export const relationRoutes = createRouter()
         params: UserParam,
         query: z.object({
           list: z.enum(RELATION_LISTS),
-          cursor: z.coerce.number().int().optional().meta({ description: "已经列出的人数" }),
+          cursor: z.coerce.number().int().min(0).optional().meta({ description: "已经列出的人数" }),
         }),
       },
       responses: {
@@ -47,7 +45,6 @@ export const relationRoutes = createRouter()
     }),
     async (c) => {
       const { viewer } = c.var;
-      if (!isMember(viewer, c.var.token)) throw new AppError(403, "forbidden", "仅成员可查看");
       const userId = await findUserId(c.req.valid("param").user);
       await assertRelationsShown(viewer.id, userId);
       const { list, cursor } = c.req.valid("query");

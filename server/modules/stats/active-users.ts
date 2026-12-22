@@ -2,7 +2,7 @@ import { sql } from "kysely";
 import { db } from "../../platform/db.ts";
 import { daysAgo, PEOPLE, startOf } from "./recording.ts";
 import { PUBLIC, type Range } from "./service.ts";
-import { isAnswer } from "../threads/visibility.ts";
+import { isAnswer, isPublic } from "../threads/visibility.ts";
 
 // Active users: who did the most on the forum itself over the range (design §10.1). Nothing
 // archived from the groups or left through the bot counts, nor anything anonymous, which would
@@ -57,8 +57,12 @@ export async function activeUsers(range: Range, sort: UserSort, staff: boolean) 
         WHERE r.via = 'web' AND r.created_at >= ${since} AND ${WRITTEN} GROUP BY p.author_id
       ) l ON l.author_id = users.id
       LEFT JOIN (
-        SELECT user_id, count(DISTINCT thread_id)::integer AS votes FROM poll_votes
-        WHERE created_at >= ${since} GROUP BY user_id
+        SELECT v.user_id, count(DISTINCT v.thread_id)::integer AS votes
+        FROM poll_votes v JOIN polls ON polls.thread_id = v.thread_id
+          JOIN threads t ON t.id = v.thread_id
+        WHERE v.via = 'web' AND NOT polls.anonymous AND v.created_at >= ${since}
+          AND ${isPublic("t")}
+        GROUP BY v.user_id
       ) v ON v.user_id = users.id
       LEFT JOIN (
         SELECT b.user_id, count(*)::integer AS boosts

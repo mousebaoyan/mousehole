@@ -6,9 +6,10 @@ import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { userBriefs } from "../users/service.ts";
+import { lockThread } from "./lock.ts";
 import { isPublic } from "./visibility.ts";
 import type { PollSpec } from "./types.ts";
-import { assertAllowed, pollNotFound, threadRules, type ThreadState, type Who } from "./rights.ts";
+import { assertAllowed, pollNotFound, threadRules, type Who } from "./rights.ts";
 
 // The poll under a poll thread's opening post; see design §8.11. Written with the thread, and
 // fixed from then on but for votes and closing.
@@ -108,20 +109,16 @@ function invalid(message: string) {
   return new AppError(400, "invalid_request", message);
 }
 
-// The thread as the reader opened it, already checked for whether they may see it.
-type Opened = ThreadState & { id: number };
-
-// Replaces the voter's choices; none takes their vote back. The poll's row is locked, so the
-// counts move one vote at a time.
-export async function vote(actor: Actor, who: Who, thread: Opened, optionIds: number[]) {
-  assertAllowed(threadRules.vote(who, thread));
+// Replaces the voter's choices; none takes their vote back.
+export async function vote(actor: Actor, who: Who, threadId: number, optionIds: number[]) {
   const chosen = [...new Set(optionIds)];
   await db.transaction().execute(async (trx) => {
+    const thread = await lockThread(trx, threadId);
+    assertAllowed(threadRules.vote(who, thread));
     const poll = await trx
       .selectFrom("polls")
       .selectAll()
       .where("thread_id", "=", thread.id)
-      .forNoKeyUpdate()
       .executeTakeFirst();
     if (!poll) throw pollNotFound();
     if (isClosed(poll)) throw new AppError(403, "poll_closed", "投票已结束");
@@ -165,7 +162,12 @@ export async function vote(actor: Actor, who: Who, thread: Opened, optionIds: nu
       await trx
         .insertInto("poll_votes")
         .values(
-          chosen.map((option_id) => ({ option_id, user_id: actor.userId, thread_id: thread.id })),
+          chosen.map((option_id) => ({
+            option_id,
+            user_id: actor.userId,
+            thread_id: thread.id,
+            via: actor.via,
+          })),
         )
         .execute();
       await trx
@@ -192,14 +194,14 @@ export async function vote(actor: Actor, who: Who, thread: Opened, optionIds: nu
 }
 
 // Before its time, by the author or a moderator; closing one that is over changes nothing.
-export async function closePoll(actor: Actor, who: Who, thread: Opened) {
-  assertAllowed(threadRules.close_poll(who, thread));
+export async function closePoll(actor: Actor, who: Who, threadId: number) {
   await db.transaction().execute(async (trx) => {
+    const thread = await lockThread(trx, threadId);
+    assertAllowed(threadRules.close_poll(who, thread));
     const poll = await trx
       .selectFrom("polls")
       .select(["closes_at", "closed_at"])
       .where("thread_id", "=", thread.id)
-      .forNoKeyUpdate()
       .executeTakeFirst();
     if (!poll) throw pollNotFound();
     if (isClosed(poll)) return;

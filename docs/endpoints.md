@@ -40,7 +40,7 @@
 
 | 方法 | 路径 | 说明 | 对象 | 权限 |
 | --- | --- | --- | --- | --- |
-| GET | `/users` | 找成员，编辑器的 @ 补全用<br>`q`：最多 8 个，匹配和排序同 `/users/search`；不含冻结的账号。每项比用户简要信息多一个 `qq` | [UserBrief](#userbrief) | 已登录 / `read` |
+| GET | `/users` | 找成员，编辑器的 @ 补全用<br>`q`：最多 8 个，匹配和排序同 `/users/search`；不含冻结的账号。每项比用户简要信息多一个 `qq` | [UserBrief](#userbrief) | 成员 / `read` |
 | GET | `/users/search` | 搜索页找人<br>每页 20 个。`q`（最多 30 个字）、`cursor`。名字、所在群（启用的群、还没退）的群名片、QQ 昵称包含 `q` 的，`q` 是 5 位以上的数字时还有 QQ 号以它开头的；QQ 号正好是它的在前，再是还在群里的、名字以它开头的，再按最近活跃；不含 bot 和站长。每项比用户简要信息多 `qq`、`frozen`（已冻结）、`thread_count`、`post_count` 和 `match`：名字以外对上的，`{ field: "card", text, group }` 是 `group` 群里的群名片，`{ field: "qq_nickname", text, group: null }` 是 QQ 昵称，名字或 QQ 号对上的为 `null`。冻结的账号返回 `403` | [UserBrief](#userbrief) | 成员 / `read` |
 | GET | `/users/{user}` | 资料卡<br>`members_only` 为 `false`。显示名、头像、角色、专属头衔、个性签名，以及统计（帖子数、回复数、获赞数、认可数、被采纳的回答数 `solved`、徽章有几种 `badges`、访问天数、阅读时间、读过的帖子和回复数、帮到的人 `people_reached`、被读次数 `reads`；本人另有最近 7 天的 `reads_week`），`badges`（本人选的展示徽章，按选的顺序；没选过的最多 3 枚，金的在前，同档的最近得到的在前），以及个性化（总体设计 §8.16）：`frame`、`user_status` 同楼层里的用户，`background`（预设的 `{ preset, moving }` 或上传的 `{ card_url, profile_url }`，没有为 `null`）、`background_opacity`（背景浓淡，20–100）、`theme`（`null` 是默认）；QQ 号，群名片、入群时间和最近发言时间（和名字取自同一个群），是否冻结、是否激活、是否公开赞和关系（`relations_public`）只给成员和 bot。统计里还有关注数、粉丝数和认可数；登录时带 `followed`、`endorsed`，表示自己是否关注、认可了 TA。本人设置了不给访客看时，访客只拿到 `id`、显示名、头像、角色和等级，`members_only` 为 `true` |  | 访客 |
 | PATCH | `/users/{user}` | 设置角色<br>`{ role }`，`user`、`moderator`、`admin` 会锁定，同步不再覆盖；`null` 解锁，按群里的角色重算。bot 账号和自己的不能改（`403`）；把人设为管理员、改管理员的角色、解锁后会变成管理员的，只有站长能做（`403`）；记操作日志 |  | 管理员 / `admin` |
@@ -61,7 +61,7 @@
 | GET | `/users/{user}/posts` | 某人的回复，最新的在前<br>不含主楼，每页 30 个，`cursor` 是上一页最后一条的 ID。`solved=true` 只要在别人的问答帖里被采纳的回答。每条带所在的帖子和正文前 140 个字的纯文本，不含匿名内容 |  | 访客 |
 | GET | `/users/{user}/likes` | 某人留过表情回应的楼层，最新的在前<br>每页 30 个，`cursor` 是已经列出的条数。每条同 `/users/{user}/posts`，另带 `emoji` 和 `liked_at`。TA 关掉了公开时只给本人，别人得到 `403 relations_hidden`（总体设计 §9） |  | 成员 / `read` |
 | GET | `/users/{user}/summary` | 某人的概要：获赞最多的楼层，和谁互相常赞<br>`top_posts` 获赞最多的 5 层（含主楼）；`likers` 最常赞 TA 的人、`liked` TA 最常赞的人，各 10 个，每项是 `{ user, count }`。匿名楼层不算，关掉公开的人不出现；两份名单只给成员，TA 关掉公开时只给本人，其余为 `null` | [UserBrief](#userbrief) | 访客 |
-| PUT | `/users/{user}/restriction` | 禁言或封禁<br>`{ type, until, reason }`，`type` 为 `mute` 或 `ban`，`until` 是到期的 Unix 秒、`null` 为永久，已有的就换掉；只能对普通成员（版主和管理员返回 `403`）。封禁同时让他所有设备下线。理由记进操作日志 |  | 封禁要管理员 / `admin`，禁言要版主 / `moderate` |
+| PUT | `/users/{user}/restriction` | 禁言或封禁<br>`{ type, until, reason }`，`type` 为 `mute` 或 `ban`，`until` 是到期的 Unix 秒、`null` 为永久，已有的就换掉，封禁只有管理员能换；只能对普通成员（版主和管理员返回 `403`）。封禁同时让他所有设备下线。理由记进操作日志 |  | 封禁要管理员 / `admin`，禁言要版主 / `moderate` |
 | DELETE | `/users/{user}/restriction` | 解除禁言或封禁<br>可附 `{ reason }`。没有被限制返回 `404 not_restricted` |  | 版主，解除封禁要管理员 / `moderate` |
 | GET | `/users/{user}/visits` | 某人的访问记录，最近的在前<br>总体设计 §10.1，每页 50 条，`cursor` 是已经列出的条数。`items` 每条 `{ day, ip, device, user_agent, views }`，`device` 是从 User-Agent 看出的浏览器和系统；`others` 是这个人用过的 IP 上来过的其他账号，共用的 IP 多的在前，最多 20 个，每项 `{ user, ips }`，`ips` 是共用的那些 | [UserBrief](#userbrief) | 站长，只能在网页上 |
 
@@ -87,7 +87,7 @@
 | --- | --- | --- | --- | --- |
 | GET | `/threads` | 帖子列表<br>每页 30 个，`limit` 可以改小。`board`、`tag`、`author`、`kind`、`view`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签筛选时不置顶 | [Thread](#thread) | 访客 |
 | POST | `/threads` | 发帖<br>`board`、`title`（4–80 个字）、`content`、`kind`（不带时用版块的默认类型）、`tags`（最多 5 个，只能用已有的）、`source` 和 `created_at`（api.md 2.5 节）、`anonymous`（楼主匿名）、`anonymous_replies`（楼主以外的人回复时匿名），后两个发出后不能改。`kind` 为 `poll` 时要带 `poll`（对象 PollInput），为 `lottery` 时要带 `lottery`（对象 LotteryInput）而且不能匿名，别的类型不能带；都是发出后不能改。L2 起才能发投票帖和抽奖帖（保研定位除外），否则返回 `403 level_required`。`kind` 为 `question` 时消耗 1 鼠币（总体设计 §8.17），不够返回 `403 coins_insufficient`；带 `source` 的不扣。只有版主能发的版块返回 `403 forbidden`。先审后发的版块里，版主以外的人发的帖子 `status` 为 `pending`，通过后才公开 | [ThreadDetail](#threaddetail) | 没被禁言的成员 / `act` |
-| GET | `/threads/counts` | 当前范围里未读、待解答和待投票的帖子各有几个<br>`board`、`tag`，返回 `{ unread, unsolved, unvoted }` |  | 成员 / `read` |
+| GET | `/threads/counts` | 当前范围里未读、待解答和待投票的帖子各有几个<br>`board`、`tag`，返回 `{ unread, unsolved, unvoted }` |  | 已登录 / `read` |
 | GET | `/threads/frequent` | 高频问题<br>总体设计 §8.22。至少 3 个人在至少 3 个不同的日子（北京时间）问过、近 90 天里还有人问的问答帖，问过的人多的在前，每小时重算一次。`tag`、`cursor`，每页 30 个；标签不存在返回 404。每项是 `thread`（同列表）、`askers`（问过的人数：楼主，和后来在别的日子又问了一遍、有别人回答的人；同一个人实名和匿名算两个）和 `lead`（AI 总结的第一句，没有、没打开或者访客不能看时为 `null`）；另带 `topics`：其中的话题标签和各有几个，多的在前 | [Thread](#thread) | 访客 |
 | GET | `/threads/frequent/count` | 高频问题有几个<br>返回 `{ count }`，只数能打开的 |  | 访客 |
 | GET | `/threads/{id}` | 帖子详情<br>楼层（包括主楼）用 `/threads/{id}/posts` 取。合并到了别的帖子的返回 `404 thread_merged`，带 `thread_id`、`floor`：它的主楼现在在哪个帖子的第几楼，看不到那个帖子的人得到 `404 thread_not_found`。楼主设置了不给访客看时，访客得到 `401 login_required` | [ThreadDetail](#threaddetail) | 访客 |
@@ -228,7 +228,7 @@
 | GET | `/bot/bounties` | 开始悬赏的问题，给插件每天在群里发<br>总体设计 §8.19。`since`、`until`（Unix 秒，算 `[since, until)` 里开始的，`until` 默认现在）。返回 `{ items, reward }`：`items` 是到现在还没有别人回复的，先开始的在前，每项 `{ thread: { id, title, kind }, board: { slug, name }, url, until }`，`until` 是悬赏的截止时间；`reward` 是奖励的鼠币，`{ reply, answer }` |  | bot / `read` |
 | GET | `/bot/summaries/due` | 该写 AI 总结的帖子，最近有动静的在前<br>总体设计 §8.18。`limit`（1–50，默认 10）。返回 `{ items: [{ thread_id, replies }] }`；后台关着 AI 总结时为空 |  | bot / `read` |
 | GET | `/bot/summaries/{thread}/source` | 写 AI 总结用的内容<br>`thread`（`id`、`kind`、`title`、`board`（版块名）、`tags`、`positioning`：是不是保研定位帖）、`replies`（现在的回复数，推送时带回来）、`posts`：公开、没删的楼层，按楼层号排，每层 `{ floor, op, accepted, likes, text }`，`op` 是不是楼主写的，`text` 是正文的纯文字，图片写成"[图片]"，最多 1000 个字。不带名字，也不带投票的结果。帖子不该写总结时返回 `404` |  | bot / `read` |
-| PUT | `/bot/summaries/{thread}` | 推送写好的 AI 总结<br>`{ lead, points, replies }`，`lead` 最多 80 个字，`points` 1–5 条，每条 `{ text, floors }`，`text` 最多 80 个字，`floors` 1–5 个这个帖子里有的楼层号；`replies` 是取内容时的回复数。覆盖原来的；这个帖子的总结被版主关闭了返回 `409 summary_disabled`，后台关着 AI 总结返回 `403` |  | bot / `moderate` |
+| PUT | `/bot/summaries/{thread}` | 推送写好的 AI 总结<br>`{ lead, points, replies }`，`lead` 最多 80 个字，`points` 1–5 条，每条 `{ text, floors }`，`text` 最多 80 个字，`floors` 1–5 个这个帖子里有的楼层号；`replies` 是取内容时的回复数。覆盖原来的；取内容之后有新回复，或者有楼层被删除、隐藏，返回 `409 summary_outdated`，重新取内容再写；这个帖子的总结被版主关闭了返回 `409 summary_disabled`，后台关着 AI 总结返回 `403` |  | bot / `moderate` |
 | GET | `/bot/messages/{chat_type}/{chat_id}/{message_id}` | 某条 QQ 消息收录在哪一层<br>`{ thread_id, post_id }`；没有收录时返回 `404 message_not_linked` | [MessageLink](#messagelink) | bot / `read` |
 | GET | `/bot/answers` | 收录的提问在论坛上有了哪些新回答，给插件提醒提问的人<br>总体设计 §8.6。`since`、`until`（Unix 秒，算 `[since, until)` 里发的回复，`until` 默认现在）。返回 `{ items }`，一个帖子一项：`thread`（`id`、`title`、`created_at`：发帖时间，收录的提问就是在群里问的时间）、`asker`（楼主，`{ id, display_name, qq }`）、`source`（主楼整理自的第一条群消息：`chat_id`、`message_id`）、`count`（新回答几条）、`url`（第一条新回答）。帖子要是问答帖，楼主没有匿名，主楼整理自群消息，帖子公开，所在版块的阅读门槛是访客或成员；回答要是公开的、在论坛上写的（`via` 不是 `qq`），不是楼主自己写的，匿名的也算。楼主已经冻结，或者在论坛上读过了每一条新回答的，不返回 | [NewAnswers](#newanswers) | bot / `read` |
 | GET | `/bot/stats/weekly` | 一周的统计，给插件排周榜图片<br>总体设计 §8.15。`until`（Unix 秒，统计 `[until - 7 天, until)`，默认现在）。返回 `since`、`until`（统计的起止，Unix 秒），`overview`（`threads`、`posts`（含收录的）、`archived`（收录了几层）、`active`（发过内容的人数）、`activated`（第一次登录的人数）、`badges`（发出的徽章数））；`threads`：`most_liked`、`most_replied`、`most_read`，各前 5，每项 `{ thread: { id, title, url }, board, author, count }`；`people`：`most_liked`、`most_accepted`、`most_replies`，各前 5，每项 `{ user, count }`；`gold_badges`：`[{ user, badge }]`。用户对象是 `{ id, display_name, qq, avatar_url }`，匿名的楼主是匿名用户对象。只算阅读门槛为访客或成员的版块，人的榜单不算匿名的内容，bot 和站长不上榜 | [WeeklyStats](#weeklystats) | bot / `read` |
@@ -873,9 +873,11 @@
 | `actor` | `UserBrief \| Anonymous \| null` | 最近触发的人；匿名时是编号 |
 | `count` | `number` | 合并了几次：点赞、短评按楼层，新楼层按帖子 |
 | `thread` | `{ id, title } \| null` | 升级的通知为 null |
+| `thread.id` | `number` |  |
+| `thread.title` | `string` | 帖子隐藏、删除了或者看不了了是空字符串 |
 | `post` | `{ id, floor } \| null` | 新的那一层；点赞和短评是被赞的那一层；升级的通知为 null |
-| `excerpt` | `string` | 这一层正文的前 80 个字；删掉了是空字符串 |
-| `data` | `{ [key]: string }` | like 带最近的 emoji；boost 带最近的短评 body；moderation 带 action（approve 通过、reject 不通过、hide 隐藏、unhide 恢复、merge 并进了别的帖子，thread 是留下的帖子）和 reason；suggestion 带 kind（new 有人建议修改我的帖子，accepted、rejected 我的建议被同意或未被同意，applied 版主照建议修改了我的帖子）；level 带 level；lottery 带 result（won 中奖、lost 没中、drawn 自己发起的开奖了、cancelled 取消了），中奖的还带 prize，奖项名；badge 带 badge_id 和 name；sponsor 带 action（pending 有人登记了，发给收款人；confirmed 确认或补录了、rejected 没收到，发给赞助的人）、amount（以分记）和没收到的 reason |
+| `excerpt` | `string` | 这一层正文的前 80 个字；删掉、隐藏了或者看不了了是空字符串 |
+| `data` | `{ [key]: string }` | like 带最近的 emoji；boost 带最近的短评 body，短评删掉了或者看不了了就没有；moderation 带 action（approve 通过、reject 不通过、hide 隐藏、unhide 恢复、merge 并进了别的帖子，thread 是留下的帖子）和 reason；suggestion 带 kind（new 有人建议修改我的帖子，accepted、rejected 我的建议被同意或未被同意，applied 版主照建议修改了我的帖子）；level 带 level；lottery 带 result（won 中奖、lost 没中、drawn 自己发起的开奖了、cancelled 取消了），中奖的还带 prize，奖项名；badge 带 badge_id 和 name；sponsor 带 action（pending 有人登记了，发给收款人；confirmed 确认或补录了、rejected 没收到，发给赞助的人）、amount（以分记）和没收到的 reason |
 | `read` | `boolean` |  |
 | `created_at` | `number` |  |
 

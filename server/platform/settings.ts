@@ -123,9 +123,13 @@ export function getSettings() {
   return cache;
 }
 
-// Replaces the given sections. Callers merge partial edits with getSettings() first.
-export async function saveSettings(trx: Transaction<DB>, change: Partial<Settings>) {
-  const rows = [];
+// Replaces the given sections; `noting` writes what goes with it in the same transaction.
+// Callers merge partial edits with getSettings() first.
+export async function saveSettings(
+  change: Partial<Settings>,
+  noting: (trx: Transaction<DB>) => Promise<void>,
+) {
+  const rows: { key: string; value: string }[] = [];
   if (change.site) rows.push({ key: "site", value: JSON.stringify(change.site) });
   if (change.login) rows.push({ key: "login", value: JSON.stringify(change.login) });
   if (change.bot) rows.push({ key: "bot", value: JSON.stringify(change.bot) });
@@ -137,10 +141,16 @@ export async function saveSettings(trx: Transaction<DB>, change: Partial<Setting
     rows.push({ key: "smtp", value: JSON.stringify({ accounts }) });
   }
   if (rows.length === 0) return;
-  await trx
-    .insertInto("settings")
-    .values(rows)
-    .onConflict((oc) => oc.column("key").doUpdateSet((eb) => ({ value: eb.ref("excluded.value") })))
-    .execute();
+  await db.transaction().execute(async (trx) => {
+    await trx
+      .insertInto("settings")
+      .values(rows)
+      .onConflict((oc) =>
+        oc.column("key").doUpdateSet((eb) => ({ value: eb.ref("excluded.value") })),
+      )
+      .execute();
+    await noting(trx);
+  });
+  // Only now: read before the commit, the old ones would be kept for good.
   cache = null;
 }

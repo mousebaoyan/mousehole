@@ -81,16 +81,6 @@ export async function ensureMembers(
     .onConflict((oc) => oc.column("qq").doNothing())
     .execute();
 
-  const named = people.filter((p) => p.nickname !== undefined);
-  const renamed = named.length
-    ? await sql<{ id: number }>`
-        UPDATE users SET qq_nickname = v.nickname
-        FROM (VALUES ${sql.join(named.map((p) => sql`(${p.qq}::bigint, ${p.nickname})`))})
-          AS v (qq, nickname)
-        WHERE users.qq = v.qq AND users.qq_nickname <> v.nickname
-        RETURNING users.id`.execute(trx)
-    : { rows: [] };
-
   const rows = await trx
     .selectFrom("users")
     .select(["id", "qq"])
@@ -100,10 +90,22 @@ export async function ensureMembers(
       people.map((p) => p.qq),
     )
     .execute();
-  return {
-    ids: new Map(rows.map((r) => [r.qq, r.id])),
-    renamed: renamed.rows.map((r) => r.id),
-  };
+  return new Map(rows.map((r) => [r.qq, r.id]));
+}
+
+// Returns whose QQ nickname changed.
+export async function saveNicknames(
+  trx: Transaction<DB>,
+  people: { id: number; nickname: string }[],
+) {
+  if (people.length === 0) return [];
+  const { rows } = await sql<{ id: number }>`
+    UPDATE users SET qq_nickname = v.nickname
+    FROM (VALUES ${sql.join(people.map((p) => sql`(${p.id}::integer, ${p.nickname})`))})
+      AS v (id, nickname)
+    WHERE users.id = v.id AND users.qq_nickname <> v.nickname
+    RETURNING users.id`.execute(trx);
+  return rows.map((r) => r.id);
 }
 
 export type Standing = {

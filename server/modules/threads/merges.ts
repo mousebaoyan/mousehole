@@ -14,7 +14,8 @@ import { dropSummary } from "../summaries/service.ts";
 import { countUserPosts } from "../users/activity.ts";
 import { threadMerged } from "./events.ts";
 import { whyUnmergeable } from "./merge-rules.ts";
-import { countThread } from "./counters.ts";
+import { countThread, setLastPost } from "./counters.ts";
+import { lockThread } from "./lock.ts";
 import { getThread } from "./service.ts";
 import { saveThreadChange } from "./editing.ts";
 import { isPublic } from "./visibility.ts";
@@ -56,37 +57,13 @@ export async function mergeThread(
   const tagIds = await findTags(tags);
 
   return db.transaction().execute(async (trx) => {
-    // Both locked, so nothing is posted to either meanwhile, and checked as they are now; the
-    // lower ID first, so two merges of the same pair wait for each other rather than deadlock.
-    const lock = async (id: number) => {
-      const row = await trx
-        .selectFrom("threads")
-        .select([
-          "id",
-          "kind",
-          "status",
-          "author_anonymous",
-          "anonymous_replies",
-          "board_id",
-          "author_id",
-          "reply_count",
-          "view_count",
-          "last_post_at",
-          "last_poster_id",
-          "pinned",
-          "featured",
-        ])
-        .where("id", "=", id)
-        .where("deleted_at", "is", null)
-        .forNoKeyUpdate()
-        .executeTakeFirst();
-      if (!row) throw new AppError(404, "thread_not_found", "帖子不存在");
-      const why = whyUnmergeable(row);
+    // The lower ID first, so two merges of the same pair wait for each other rather than deadlock.
+    const first = await lockThread(trx, Math.min(threadId, choice.into));
+    const second = await lockThread(trx, Math.max(threadId, choice.into));
+    for (const one of [first, second]) {
+      const why = whyUnmergeable(one);
       if (why) throw new AppError(400, "invalid_request", why);
-      return row;
-    };
-    const first = await lock(Math.min(threadId, choice.into));
-    const second = await lock(Math.max(threadId, choice.into));
+    }
     const [gone, kept] = first.id === threadId ? [first, second] : [second, first];
 
     const floors = await trx
@@ -105,8 +82,9 @@ export async function mergeThread(
       .execute();
     await number(trx, kept.id, floors);
     // Once its floors have moved, so their authors keep counting them.
-    await countThread(trx, gone.id, gone, -1);
+    // Readers first, as they write their own rows: the thread's, then theirs in users.
     await mergeReaders(trx, gone.id, kept.id);
+    await countThread(trx, gone.id, gone, -1);
 
     // What answered its author now answers their floor, which is no longer the opening post.
     const answering = await trx
@@ -138,7 +116,6 @@ export async function mergeThread(
         .where("accepted_at", "is not", null)
         .execute();
     }
-    const later = gone.last_post_at > kept.last_post_at ? gone : kept;
     await trx
       .updateTable("threads")
       .set((eb) => ({
@@ -146,12 +123,6 @@ export async function mergeThread(
         floor_count: floors.length,
         reply_count: eb("reply_count", "+", gone.reply_count + 1),
         view_count: eb("view_count", "+", gone.view_count),
-        // From the row, not the Date read from it, which would drop the microseconds.
-        last_post_at: eb
-          .selectFrom("threads as later")
-          .select("later.last_post_at")
-          .where("later.id", "=", later.id),
-        last_poster_id: later.last_poster_id,
         accepted_count: eb
           .selectFrom("posts")
           .select(sql<number>`count(*)::smallint`.as("n"))
@@ -161,6 +132,7 @@ export async function mergeThread(
       }))
       .where("id", "=", kept.id)
       .execute();
+    await setLastPost(trx, kept.id);
     // The replies come along, and the opening post as one of them.
     await countBoard(trx, kept.board_id, { threads: 0, posts: gone.reply_count + 1 });
     await countUserPosts(trx, gone.author_id, { threads: 0, posts: 1 });
@@ -182,7 +154,7 @@ export async function mergeThread(
     await dropSummary(trx, gone.id);
     await dropSummary(trx, kept.id);
 
-    await saveThreadChange(trx, { id: kept.id, status: "visible" }, viewer.id, {
+    await saveThreadChange(trx, await lockThread(trx, kept.id), viewer.id, {
       title: choice.title,
       tagIds,
       board_id: board?.id,
@@ -224,12 +196,7 @@ export async function mergeThread(
 export async function renumberThread(actor: Actor, reader: Reader, threadId: number) {
   await getThread(threadId, reader);
   return db.transaction().execute(async (trx) => {
-    await trx
-      .selectFrom("threads")
-      .select("id")
-      .where("id", "=", threadId)
-      .forNoKeyUpdate()
-      .executeTakeFirstOrThrow();
+    await lockThread(trx, threadId);
     const floors = await trx
       .selectFrom("posts")
       .select(["id", "thread_id", "floor"])

@@ -87,6 +87,7 @@ test/                   Vitest 的全局准备：测试用的数据库
 - 新查询要有索引支撑，拿不准就看 `EXPLAIN`。新索引和用到它的查询在同一个改动里，并补进 data-model.md 的热点查询表。
 - 并发交给数据库处理：唯一约束、`ON CONFLICT`、带条件的 `UPDATE`、行锁。不要先查再写。
 - 锁一行再改用 `forNoKeyUpdate()`；`forUpdate()` 只在接着要删这一行时用。写入引用它的行（外键）时会给它加共享锁，`forUpdate()` 和这种锁冲突，两个事务容易互相等。一个事务不改好几个人的 `users` 行再锁自己的：两个人同时对着来就是死锁。
+- 改帖子或里面的东西，凡是看帖子现在的状态的，事务里第一步是 `threads/lock.ts` 的 `lockThread`，权限和计数按它返回的那一行判断，不用事务前读到的。
 - 公开、被采纳和北京时间各只有一处写法：帖子和楼层是否公开、算不算作者的、算不算回答，用 `threads/visibility.ts` 的 `isPublic`、`isShown`、`isCredited`、`isAnswer`；日期用 `platform/beijing.ts`。查询里不自己写条件，`server/conventions.test.ts` 会检查。
 - 计数和事件跟业务数据在同一个事务里写。事务里不做网络请求（发邮件、拉头像、下载图片），等事务提交以后再做。
 
@@ -126,7 +127,7 @@ test/                   Vitest 的全局准备：测试用的数据库
 - Vitest 写服务和接口测试；Playwright 只跑少数关键流程（登录、发帖、回复、后台设置），在 `e2e/`：对着构建好的论坛跑，端口 3300、数据库 `mousehole_e2e` 都是它自己的，每次重建，不碰本地数据；`pnpm e2e` 先构建再跑，第一次要 `pnpm exec playwright install chromium`，CI 在构建之后跑；`pnpm load-test`（`scripts/load-test.ts`）用于[总体设计 §11.4](design.md#114-验收) 的性能验收，不放进 CI。新加常用的页面或接口时，把它加进 `server/indexes.test.ts`，CI 会检查它的查询走索引。
 - 涉及数据库的测试连真实的 PostgreSQL 18，不 mock 数据库。`test/` 在全局准备时迁移一个模板库，每个测试文件开始前从模板复制一个自己的库，所以测试文件之间可以并行。模板库按 `DATABASE_URL` 里的库名命名（`<库名>_test`），各个 worktree 用各自的库，同时跑测试互不干扰；一次测试要用 50 个左右的连接，所以本地的 PostgreSQL 开到 300 个连接（`compose.yaml`）。同一个文件里的测试共用一个库：每个测试自己准备数据，不依赖其他测试的执行顺序。
 - 接口测试用 `hono/testing` 的 `testClient(app)` 发请求，走完整的中间件（认证、代操作、幂等），类型和页面用的客户端一致。带 Cookie 的写请求要像浏览器一样带上 `Origin`，否则会被 CSRF 检查拦下。bot 的完整流程用 `scripts/mock-bot` 跑：开着 `pnpm dev`，先 `pnpm mock-bot setup --owner <你的QQ号>`（建 token、关联演示群、推送假成员，token 存在不进仓库的 `.mock-bot.json`），`pnpm mock-bot seed` 建演示用的版块和标签，再 `pnpm mock-bot demo` 在新的群里逐项检查成员同步和登录流程。新的 bot 接口做好后，在 `demo` 里加上对应的步骤。
-- 发、删、审、合并内容的测试，在文件开头写 `afterAll(countsKept)`（`test/fixtures.ts`）：跑完后把存的计数重新数一遍，和 `pnpm check-counts` 是同一份。
+- 发、删、审、合并内容的测试，在文件开头写 `afterAll(countsKept)`（`test/fixtures.ts`）：跑完后把存的计数和帖子的最后活动重新算一遍，和 `pnpm check-counts` 是同一份。
 - 过期、冷却这类逻辑，直接构造已经过期的数据来测，不 `sleep` 等待。
 
 ## 6. 术语

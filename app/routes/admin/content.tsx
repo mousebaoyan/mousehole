@@ -116,15 +116,29 @@ export default function Content({ loaderData, actionData }: Route.ComponentProps
                     aria-label="理由"
                     className="h-8 min-w-0 basis-full sm:basis-72"
                   />
-                  <Button name="status" value="visible" size="sm" disabled={busy}>
+                  <Button type="submit" name="status" value="visible" size="sm" disabled={busy}>
                     <Check /> 通过
                   </Button>
-                  <Button name="status" value="hidden" size="sm" variant="outline" disabled={busy}>
+                  <Button
+                    type="submit"
+                    name="status"
+                    value="hidden"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                  >
                     <EyeOff /> 不通过
                   </Button>
                 </>
               ) : (
-                <Button name="status" value="visible" size="sm" variant="outline" disabled={busy}>
+                <Button
+                  type="submit"
+                  name="status"
+                  value="visible"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                >
                   <Eye /> 恢复显示
                 </Button>
               )}

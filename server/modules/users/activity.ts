@@ -21,6 +21,29 @@ async function recordDay(
   at = sql<Date>`now()`,
 ) {
   const day = dayOf(at);
+  if (read.posts === 0 && read.seconds === 0) {
+    const known = await trx
+      .selectFrom("active_days")
+      .innerJoin("user_days", (join) =>
+        join
+          .onRef("user_days.user_id", "=", "active_days.user_id")
+          .onRef("user_days.day", "=", "active_days.day"),
+      )
+      .select("active_days.user_id")
+      .where("active_days.user_id", "=", userId)
+      .where("active_days.day", "=", day)
+      .where(`active_days.${where}`, "=", true)
+      .executeTakeFirst();
+    if (known) return 0;
+  }
+  // Their row first, as logging in and reading have it: in another order two of these for one
+  // person would wait for each other.
+  await trx
+    .selectFrom("users")
+    .select("id")
+    .where("id", "=", userId)
+    .forNoKeyUpdate()
+    .executeTakeFirstOrThrow();
   await recordActive(trx, [userId], day, where);
   const first = await trx
     .insertInto("user_days")

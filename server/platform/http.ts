@@ -6,6 +6,7 @@ import {
   assertNotMuted,
   checkOwner,
   checkPermission,
+  isMember,
   reachOf,
   type Reader,
   type Actor,
@@ -61,7 +62,14 @@ export function handleError(error: Error, c: Context) {
       error.status,
     );
   }
-  if (error instanceof HTTPException) return error.getResponse();
+  // Hono's own: a page of another site posting here, or a body that can't be read.
+  if (error instanceof HTTPException) {
+    const refused =
+      error.status === 403
+        ? { code: "forbidden", message: "只能从本站的页面提交" }
+        : { code: "invalid_request", message: "请求内容的格式不正确" };
+    return c.json({ error: refused }, error.status);
+  }
   log("error", "Unhandled error", { error, method: c.req.method, path: c.req.path });
   return c.json({ error: { code: "internal_error", message: "服务器出现错误，请稍后重试" } }, 500);
 }
@@ -81,6 +89,11 @@ export const IdParam = z.object({ id: IntParam });
 export const UnixSeconds = z.number().int().min(0).max(LAST_SECOND);
 export const UnixSecondsParam = z.coerce.number().int().min(0).max(LAST_SECOND);
 
+// What a PATCH changes: any of the fields, but not none.
+export function changesTo<S extends z.ZodRawShape>(fields: z.ZodObject<S>) {
+  return fields.partial().refine((change) => Object.keys(change).length > 0, "没有要修改的内容");
+}
+
 // Who asks and how: all the functions below need of a request, so any route's context will do.
 export type Asking = {
   var: AppEnv["Variables"];
@@ -92,13 +105,23 @@ export function authorize(c: Asking, need: Scope) {
   return checkPermission(c.var.viewer, c.var.token, need);
 }
 
+// For what only members are shown; a frozen account reads as a guest does.
+export function authorizeMember(c: Asking) {
+  const viewer = authorize(c, "read");
+  if (!isMember(viewer, c.var.token)) throw new AppError(403, "forbidden", "仅成员可查看");
+  return viewer;
+}
+
 export function authorizeOwner(c: Asking) {
   return checkOwner(c.var.viewer, c.var.token);
 }
 
 // For putting words and pictures up, which muted members can't: posts, edits, reactions,
-// boosts, uploads. `archived` as for checkPermission.
+// boosts, uploads. `archived` as for checkPermission: only the bot says something came from a group.
 export function authorizePosting(c: Asking, archived = false) {
+  if (archived && c.var.token?.kind !== "bot") {
+    throw new AppError(403, "forbidden", "只有 bot 收录群聊时能带 source");
+  }
   const viewer = checkPermission(c.var.viewer, c.var.token, "act", archived);
   assertNotMuted(viewer);
   assertAgentMayPost(viewer, c.var.token);

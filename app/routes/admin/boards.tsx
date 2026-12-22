@@ -49,7 +49,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const res = await context.get(apiContext).boards.$get();
   return {
     boards: (await res.json()).items,
-    // The board being edited, if any: ?edit=slug.
+    // The board being edited, if any: ?edit=slug, until that is saved.
     edit: new URL(request.url).searchParams.get("edit"),
   };
 }
@@ -79,9 +79,11 @@ export async function action({ request, context }: Route.ActionArgs) {
           });
   if (res.ok) {
     const message = intent === "create" ? "已创建" : intent === "delete" ? "已删除" : "已保存";
-    return { ok: true, message, created: intent === "create" };
+    const edited = intent === "update" || intent === "delete" ? param.slug : null;
+    return { ok: true, message, created: intent === "create", edited };
   }
-  return { ok: false, message: (await res.json()).error.message, created: false };
+  const { message } = (await res.json()).error;
+  return { ok: false, message, created: false, edited: null };
 }
 
 export default function Boards({ loaderData: { boards, edit }, actionData }: Route.ComponentProps) {
@@ -100,10 +102,9 @@ export default function Boards({ loaderData: { boards, edit }, actionData }: Rou
         {boards.length === 0 && <p className="text-sm text-muted-foreground">暂无版块</p>}
         <ul className="divide-y">
           {boards.map((b, i) =>
-            b.slug === edit ? (
+            b.slug === edit && b.slug !== actionData?.edited ? (
               <li key={b.slug} className="py-4">
-                {/* Posts to the bare page, so saving also leaves edit mode. */}
-                <Form method="post" action="/admin/boards">
+                <Form method="post">
                   <input type="hidden" name="slug" value={b.slug} />
                   <BoardFields board={b} />
                   <div className="mt-4 flex items-center gap-2">
@@ -195,7 +196,7 @@ export default function Boards({ loaderData: { boards, edit }, actionData }: Rou
         </ul>
       </Section>
 
-      <Form method="post" action="/admin/boards" ref={createForm}>
+      <Form method="post" ref={createForm}>
         <Section title="新建版块" description="新版块排在最后">
           <Field
             label="地址"

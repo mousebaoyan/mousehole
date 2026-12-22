@@ -109,7 +109,7 @@ const SHOWN: Record<Item["type"], { icon: typeof Reply; headline: (n: Item) => s
   boost: {
     icon: Rocket,
     headline: (n) =>
-      `${n.count > 1 ? `${whoOf(n)} 等 ${n.count} 人` : whoOf(n)} 给你留了短评：${n.data.body}`,
+      `${n.count > 1 ? `${whoOf(n)} 等 ${n.count} 人` : whoOf(n)} 给你留了短评${n.data.body ? `：${n.data.body}` : ""}`,
   },
   watching: {
     icon: BellRing,
@@ -171,7 +171,7 @@ export default function Notifications({ loaderData }: Route.ComponentProps) {
           ))}
         </nav>
         <Form method="post" className="ml-auto">
-          <Button variant="ghost" size="sm" disabled={navigation.state !== "idle"}>
+          <Button type="submit" variant="ghost" size="sm" disabled={navigation.state !== "idle"}>
             <CheckCheck /> 全部标为已读
           </Button>
         </Form>
@@ -251,7 +251,9 @@ function Row({ item: n, now }: { item: Item; now: number }) {
           {!read && <span className="sr-only">未读：</span>}
           {headline(n)}
         </Link>
-        {n.thread && <p className="mt-0.5 truncate text-meta font-medium">{n.thread.title}</p>}
+        {n.thread?.title && (
+          <p className="mt-0.5 truncate text-meta font-medium">{n.thread.title}</p>
+        )}
         {n.excerpt && (
           <p className="mt-0.5 truncate text-meta text-muted-foreground">{n.excerpt}</p>
         )}

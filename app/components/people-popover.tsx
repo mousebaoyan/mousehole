@@ -9,25 +9,26 @@ import { LoadingNote } from "~/components/loading-note";
 
 export type Person = { user: UserBrief; note: string | null };
 
-// A count that opens the list of people behind it, loaded as it opens; the list
-// lines up with the count's right edge, or its left one where it starts a row.
+// A count that opens the list of people behind it, loaded as it opens. The list lines up with the
+// count's right edge, or, for a count with too little room on either side on a phone, with the
+// left edge of the row it is in, which is `relative`.
 export function PeoplePopover({
   load,
   label,
   title,
-  align = "right",
+  align = "count",
 }: {
   load: () => Promise<Person[]>;
   label: string;
   title: string;
-  align?: "left" | "right";
+  align?: "count" | "row";
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   const list = useLoaded(load);
   useDismiss(open, () => setOpen(false), root);
   return (
-    <span ref={root} className="relative">
+    <span ref={root} className={cn(align === "count" && "relative")}>
       <button
         type="button"
         aria-expanded={open}
@@ -44,7 +45,7 @@ export function PeoplePopover({
         <ul
           className={cn(
             "absolute top-full z-30 mt-2 max-h-72 w-[min(18rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-xl border bg-popover py-1 text-sm text-popover-foreground shadow-lg animate-in fade-in zoom-in-95",
-            align === "left" ? "left-0" : "right-0",
+            align === "row" ? "left-0" : "right-0",
           )}
         >
           {!list.data && (

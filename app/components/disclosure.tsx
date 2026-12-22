@@ -181,7 +181,7 @@ export function Drawer({
           ref={dialog}
           aria-label={label}
           onClose={() => setOpen(false)}
-          className="m-0 h-dvh max-h-none w-dvw max-w-none bg-transparent p-0 text-foreground backdrop:bg-transparent"
+          className="m-0 size-full max-h-none max-w-none bg-transparent p-0 text-foreground backdrop:bg-transparent"
         >
           <button
             type="button"

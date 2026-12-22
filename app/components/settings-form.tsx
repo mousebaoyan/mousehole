@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Form, useBlocker, useNavigation } from "react-router";
+import { Form, useNavigation } from "react-router";
 import { Button } from "~/components/ui/button";
-import { chooseDialog } from "~/components/ui/dialog";
 import { toast } from "~/components/ui/toast";
-import { useUnloadGuard } from "~/unload-guard";
+import { useCloseGuard, useLeaveGuard } from "~/leave-guard";
 
 type Result = { ok: boolean; message: string };
 
@@ -15,6 +14,10 @@ function snapshot(form: HTMLFormElement) {
       typeof value === "string" ? value : value.name,
     ]),
   );
+}
+
+function anotherPage(from: string, to: string) {
+  return from !== to;
 }
 
 // A form of settings, posted to the page's action. Once something differs from what was saved, a
@@ -53,19 +56,8 @@ export function SettingsForm({
     if (result) toast(result.message);
   }, [result]);
 
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      dirty && currentLocation.pathname !== nextLocation.pathname,
-  );
-  useEffect(() => {
-    if (blocker.state !== "blocked") return;
-    void chooseDialog("有未保存的修改，离开后将丢失。", [
-      { value: "", label: "继续编辑", variant: "ghost" },
-      { value: "leave", label: "放弃修改并离开", variant: "destructive" },
-    ]).then((choice) => (choice === "leave" ? blocker.proceed() : blocker.reset()));
-  }, [blocker]);
-
-  useUnloadGuard(dirty);
+  useLeaveGuard(dirty, anotherPage);
+  useCloseGuard(dirty);
 
   return (
     <Form

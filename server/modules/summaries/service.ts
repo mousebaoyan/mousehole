@@ -6,6 +6,7 @@ import { AppError } from "../../platform/errors.ts";
 import { excerpt } from "../../platform/markdown.ts";
 import { getSettings } from "../../platform/settings.ts";
 import { recordAudit } from "../audit/service.ts";
+import { lockThreadIfThere } from "../threads/lock.ts";
 import { isPublic } from "../threads/visibility.ts";
 
 // AI summaries of busy threads, written by the bot plugin's LLM (design §8.18).
@@ -15,7 +16,9 @@ import { isPublic } from "../threads/visibility.ts";
 const MIN_REPLIES = 5;
 const MORE_REPLIES = 5;
 // A thread is summarized once its talk has stopped this long.
-const QUIET = sql`interval '1 hour'`;
+function isQuiet() {
+  return sql<boolean>`threads.last_post_at < now() - interval '1 hour'`;
+}
 // Characters of each floor the LLM is given.
 const FLOOR_TEXT = 1000;
 
@@ -37,7 +40,7 @@ export async function dueSummaries(limit: number) {
     .leftJoin("thread_summaries as s", "s.thread_id", "threads.id")
     .select(["threads.id as thread_id", "threads.reply_count as replies"])
     .where("threads.reply_count", ">=", MIN_REPLIES)
-    .where("threads.last_post_at", "<", sql<Date>`now() - ${QUIET}`)
+    .where(isQuiet())
     .where((eb) =>
       eb.or([
         eb("s.thread_id", "is", null),
@@ -116,16 +119,32 @@ export async function saveSummary(
   if (!(await getSettings()).site.summaries) {
     throw new AppError(403, "forbidden", "AI 总结没有打开");
   }
-  const thread = await summarizable()
-    .select("floor_count")
-    .where("id", "=", threadId)
-    .executeTakeFirst();
-  if (!thread) throw notFound();
   const floors = [...new Set(summary.points.flatMap((p) => p.floors))].toSorted((a, b) => a - b);
-  if (floors.some((f) => f < 1 || f > thread.floor_count)) {
-    throw new AppError(400, "invalid_request", "引用的楼层不在这个帖子里");
-  }
   await db.transaction().execute(async (trx) => {
+    const thread = await lockThreadIfThere(trx, threadId);
+    if (thread?.status !== "visible" || thread.kind === "lottery") throw notFound();
+    if (floors.some((f) => f < 1 || f > thread.floor_count)) {
+      throw new AppError(400, "invalid_request", "引用的楼层不在这个帖子里");
+    }
+    // Written from floors deleted or hidden while the LLM was at it, which it would bring back.
+    // Fewer replies than it was given tell of one gone, unless new ones came too, but then the
+    // thread is talking again and gets its summary once that stops.
+    const { cited, quiet } = await trx
+      .selectFrom("threads")
+      .select([
+        isQuiet().as("quiet"),
+        sql<number>`(SELECT count(*)::integer FROM posts WHERE thread_id = threads.id
+          AND floor = ANY(${floors}::integer[]) AND ${isPublic("posts")})`.as("cited"),
+      ])
+      .where("id", "=", threadId)
+      .executeTakeFirstOrThrow();
+    if (!quiet || cited < floors.length || thread.reply_count < summary.replies) {
+      throw new AppError(
+        409,
+        "summary_outdated",
+        "生成期间有新回复，或者有楼层被删除、隐藏，请重新生成",
+      );
+    }
     const saved = await trx
       .insertInto("thread_summaries")
       .values({

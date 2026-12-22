@@ -3,6 +3,7 @@ import {
   actorOf,
   createRouter,
   errorResponse,
+  Int,
   jsonBody,
   jsonResponse,
   unix,
@@ -47,7 +48,7 @@ const MemberRecordSchema = z.object({
 });
 
 const SyncBody = jsonBody(
-  z.object({ observed_at: ObservedAt, members: z.array(MemberRecordSchema).max(5000) }),
+  z.object({ observed_at: ObservedAt, members: z.array(MemberRecordSchema).min(1).max(5000) }),
 );
 
 const SyncCountsSchema = z
@@ -129,8 +130,8 @@ export const membersRoutes = createRouter()
           z.object({
             observed_at: ObservedAt,
             group_name: z.string().optional(),
-            member_count: z.number().int().nonnegative().optional(),
-            max_member_count: z.number().int().nonnegative().optional(),
+            member_count: Int.nonnegative().optional(),
+            max_member_count: Int.nonnegative().optional(),
           }),
         ),
       },

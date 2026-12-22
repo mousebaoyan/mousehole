@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import { reachOf } from "../../platform/access.ts";
 import {
   actorOf,
+  changesTo,
   createRouter,
   errorResponse,
   IdParam,
@@ -206,11 +207,7 @@ export const badgesRoutes = createRouter()
       request: {
         params: IdParam,
         body: jsonBody(
-          z.object({
-            name: NAME.optional(),
-            description: DESCRIPTION.optional(),
-            frame: EventFrame.optional(),
-          }),
+          changesTo(z.object({ name: NAME, description: DESCRIPTION, frame: EventFrame })),
         ),
       },
       responses: {

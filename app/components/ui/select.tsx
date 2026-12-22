@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
+import { useNavigation } from "react-router";
 import { cn } from "~/cn";
 import { Check, ChevronDown } from "~/components/icons";
 import {
@@ -64,6 +65,15 @@ export function Select({
     form.addEventListener("reset", reset);
     return () => form.removeEventListener("reset", reset);
   }, [defaultValue]);
+
+  // One that sends its form shows what the page says again once the answer is in: what was picked
+  // may have been refused, and Back goes past it.
+  const idle = useNavigation().state === "idle";
+  const [page, setPage] = useState({ idle, defaultValue });
+  if (page.idle !== idle || page.defaultValue !== defaultValue) {
+    setPage({ idle, defaultValue });
+    if (submitOnChange && idle) setOwn(defaultValue);
+  }
 
   // Like a menu: opening puts the focus on the chosen item, or in the search box.
   useEffect(() => {

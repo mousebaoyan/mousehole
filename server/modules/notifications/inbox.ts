@@ -3,6 +3,8 @@ import type { DB } from "../../../db/types.ts";
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { excerpt } from "../../platform/markdown.ts";
+import { readable } from "../boards/service.ts";
+import { opensTo } from "../threads/visibility.ts";
 import { userBriefs, writer } from "../users/service.ts";
 import { tellUnread } from "./live.ts";
 import { NOTIFICATION_TYPES, NOTIFICATIONS } from "./types.ts";
@@ -17,11 +19,28 @@ function badCursor(): never {
 
 // Newest first; a merged one moves up when it grows. The cursor is the last one's time in
 // microseconds and its ID.
-export async function listNotifications(userId: number, unreadOnly: boolean, cursor?: string) {
+export async function listNotifications(
+  userId: number,
+  reach: number,
+  unreadOnly: boolean,
+  cursor?: string,
+) {
+  // What they could open now: it may have been hidden or deleted since, or moved to a board out of
+  // their reach.
+  const titled = sql<boolean>`(boards.id IS NOT NULL AND ${opensTo("threads", userId)})`;
   let query = db
     .selectFrom("notifications")
     .leftJoin("threads", "threads.id", "notifications.thread_id")
     .leftJoin("posts", "posts.id", "notifications.post_id")
+    .leftJoin("boards", (join) =>
+      join.onRef("boards.id", "=", "threads.board_id").on(readable(reach)),
+    )
+    .leftJoin("boosts", (join) =>
+      join
+        .on("notifications.type", "=", "boost")
+        .onRef("boosts.post_id", "=", "notifications.post_id")
+        .onRef("boosts.user_id", "=", "notifications.actor_id"),
+    )
     .select([
       "notifications.id",
       "notifications.type",
@@ -29,6 +48,7 @@ export async function listNotifications(userId: number, unreadOnly: boolean, cur
       "notifications.actor_alias",
       "notifications.count",
       sql<Record<string, string>>`notifications.data`.as("data"),
+      "boosts.body as boost",
       "notifications.read_at",
       "notifications.created_at",
       sql<number>`(extract(epoch FROM notifications.created_at) * 1000000)::bigint`.as("micros"),
@@ -37,9 +57,8 @@ export async function listNotifications(userId: number, unreadOnly: boolean, cur
       "posts.id as post_id",
       "posts.floor",
       "posts.html",
-      "posts.author_id",
-      "posts.status",
-      "posts.deleted_at",
+      titled.as("titled"),
+      sql<boolean>`${titled} AND ${opensTo("posts", userId)}`.as("legible"),
     ])
     .where("notifications.user_id", "=", userId)
     .orderBy("notifications.created_at", "desc")
@@ -69,16 +88,13 @@ export async function listNotifications(userId: number, unreadOnly: boolean, cur
       actor: r.actor_id === null ? null : writer(user, r.actor_id, r.actor_alias),
       count: r.count,
       // Only about a level has neither.
-      thread: r.thread_id === null || r.title === null ? null : { id: r.thread_id, title: r.title },
+      thread:
+        r.thread_id === null || r.title === null
+          ? null
+          : { id: r.thread_id, title: r.titled ? r.title : "" },
       post: r.post_id === null || r.floor === null ? null : { id: r.post_id, floor: r.floor },
-      // Content waiting for review or hidden shows to its author only.
-      excerpt:
-        r.html !== null &&
-        r.deleted_at === null &&
-        (r.status === "visible" || r.author_id === userId)
-          ? excerpt(r.html, EXCERPT)
-          : "",
-      data: r.data,
+      excerpt: r.html !== null && r.legible ? excerpt(r.html, EXCERPT) : "",
+      data: r.boost !== null && r.legible ? { ...r.data, body: r.boost } : r.data,
       read: r.read_at !== null,
       created_at: r.created_at,
     })),
@@ -135,13 +151,43 @@ export async function markReadByFloors(
   if (marked.length > 0) await tellUnread(trx, [userId]);
 }
 
-// Notices of a thread merged into another (design §8.20) lead to the floors where they are now.
+// Notices of a thread merged into another (design §8.20) lead to the floors where they are now,
+// once those have their new numbers. Someone with unread ones merged by thread of both has them
+// become one, as if it had been one thread all along.
 export async function moveNotifications(trx: Transaction<DB>, threadId: number, intoId: number) {
+  const { rows: joined } = await sql<{ id: number; user_id: number }>`
+    UPDATE notifications kept
+    SET count = kept.count + gone.count,
+      post_id = (SELECT id FROM posts WHERE id IN (kept.post_id, gone.post_id)
+        ORDER BY floor LIMIT 1),
+      (actor_id, actor_alias, data, created_at) = (
+        SELECT actor_id, actor_alias, data, created_at FROM notifications
+        WHERE id IN (kept.id, gone.id) ORDER BY created_at DESC, id DESC LIMIT 1)
+    FROM notifications gone
+    WHERE gone.group_key = gone.type || ':' || ${threadId}::integer AND gone.thread_id = ${threadId}
+      AND gone.read_at IS NULL AND kept.user_id = gone.user_id AND kept.read_at IS NULL
+      AND kept.group_key = gone.type || ':' || ${intoId}::integer AND kept.thread_id = ${intoId}
+    RETURNING gone.id, gone.user_id`.execute(trx);
+  if (joined.length > 0) {
+    await trx
+      .deleteFrom("notifications")
+      .where(
+        "id",
+        "in",
+        joined.map((n) => n.id),
+      )
+      .execute();
+  }
   await trx
     .updateTable("notifications")
-    .set({ thread_id: intoId })
+    .set({
+      thread_id: intoId,
+      group_key: sql<string | null>`CASE group_key WHEN type || ':' || ${threadId}::integer
+        THEN type || ':' || ${intoId}::integer ELSE group_key END`,
+    })
     .where("thread_id", "=", threadId)
     .execute();
+  await tellUnread(trx, [...new Set(joined.map((n) => n.user_id))]);
 }
 
 // Read ones are kept half a year.

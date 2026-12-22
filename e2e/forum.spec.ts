@@ -16,6 +16,29 @@ async function signIn(page: Page, args: string[]) {
   await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 }
 
+// Two floors by someone else in a new board: the thread's ID and the opening floor's.
+async function threadWithTypos(qq: number, board: string) {
+  const db = new Client({ connectionString: SERVER_ENV.DATABASE_URL });
+  await db.connect();
+  const { rows } = await db.query<{ thread_id: number; id: number }>(
+    `WITH author AS (INSERT INTO users (qq, display_name) VALUES ($1, '写错字的人') RETURNING id),
+      board AS (INSERT INTO boards (slug, name) VALUES ($2, '网速慢') RETURNING id),
+      thread AS (
+        INSERT INTO threads (board_id, author_id, title, last_poster_id, floor_count)
+        SELECT board.id, author.id, '有错字的帖子', author.id, 2 FROM board, author
+        RETURNING id, author_id),
+      floors AS (
+        INSERT INTO posts (thread_id, floor, author_id, body, html)
+        SELECT id, floor, author_id, '错字 ' || floor, '<p>错字</p>'
+        FROM thread, generate_series(1, 2) floor
+        RETURNING thread_id, id, floor)
+    SELECT thread_id, id FROM floors WHERE floor = 1`,
+    [qq, board],
+  );
+  await db.end();
+  return rows[0];
+}
+
 test("站长设公告，管理员建版块、发帖再回复，从通知打开别人的回复，读完回到列表", async ({
   page,
 }) => {
@@ -241,22 +264,7 @@ test("在帖子里投票、回应、短评、收藏、关注和编辑，刷新�
 test("图片上传时接着写的标题和正文都在；没保存的编辑先问才换掉；编辑还没打开就改编辑别的楼层，或者离开了的，不再打开", async ({
   page,
 }) => {
-  const db = new Client({ connectionString: SERVER_ENV.DATABASE_URL });
-  await db.connect();
-  const { rows } = await db.query<{ thread_id: number; id: number }>(`
-    WITH author AS (INSERT INTO users (qq, display_name) VALUES (20003, '写错字的人') RETURNING id),
-      board AS (INSERT INTO boards (slug, name) VALUES ('slow', '网速慢') RETURNING id),
-      thread AS (
-        INSERT INTO threads (board_id, author_id, title, last_poster_id, floor_count)
-        SELECT board.id, author.id, '有错字的帖子', author.id, 2 FROM board, author
-        RETURNING id, author_id),
-      floors AS (
-        INSERT INTO posts (thread_id, floor, author_id, body, html)
-        SELECT id, floor, author_id, '错字 ' || floor, '<p>错字</p>'
-        FROM thread, generate_series(1, 2) floor
-        RETURNING thread_id, id, floor)
-    SELECT thread_id, id FROM floors WHERE floor = 1`);
-  await db.end();
+  const typos = await threadWithTypos(20003, "slow");
   await signIn(page, ["--qq", "10005"]);
 
   const uploaded = Promise.withResolvers<void>();
@@ -278,14 +286,21 @@ test("图片上传时接着写的标题和正文都在；没保存的编辑先�
   await page.getByLabel("标题").fill("传图时写的标题");
   await body.press("ControlOrMeta+End");
   await body.pressSequentially("和正文");
+  // A draft saved now would be without the images.
+  await page.getByRole("link", { name: "管理后台" }).click();
+  await expect(page.getByText("离开后将丢失")).toBeVisible();
+  await page.getByRole("button", { name: "继续编辑" }).click();
+  await page.getByRole("region", { name: "发帖" }).getByRole("button", { name: "关闭" }).click();
+  await page.getByRole("button", { name: "保存草稿" }).click();
+  await expect(page.getByText("图片上传中，请稍后重试")).toBeVisible();
   uploaded.resolve();
   await expect(body).toHaveValue("![左](/uploads/1.webp)\n![右](/uploads/2.webp)和正文");
   await expect(page.getByLabel("标题")).toHaveValue("传图时写的标题");
 
   // Tall enough for the floors to stay clear of the editor docked over the page.
   await page.setViewportSize({ width: 1280, height: 1200 });
-  await page.goto(`/t/${rows[0]?.thread_id}`);
-  const markdown = `**/api/v1/posts/${rows[0]?.id}?body=markdown`;
+  await page.goto(`/t/${typos.thread_id}`);
+  const markdown = `**/api/v1/posts/${typos.id}?body=markdown`;
   let answered = Promise.withResolvers<void>();
   const edit = async (floor: number) => {
     const card = page.locator(`#floor-${floor}`);
@@ -323,6 +338,10 @@ test("图片上传时接着写的标题和正文都在；没保存的编辑先�
   await expect(editor).toHaveValue("改好的 2");
   await edit(2);
   await expect(editor).toHaveValue("改好的 2");
+  await page.getByRole("link", { name: "管理后台" }).click();
+  await expect(page.getByText("离开后将丢失")).toBeVisible();
+  await page.getByRole("button", { name: "继续编辑" }).click();
+  await expect(editor).toHaveValue("改好的 2");
   await reply.click();
   await page.getByRole("button", { name: "放弃" }).click();
   await expect(page.getByLabel("回复内容")).toHaveValue("");
@@ -337,4 +356,71 @@ test("图片上传时接着写的标题和正文都在；没保存的编辑先�
     await page.waitForURL("/");
   });
   await expect(editor).toHaveCount(0);
+
+  // Signing out asks as well, and leaves nothing open for whoever comes next.
+  await page.goto(`/t/${typos.thread_id}`);
+  await edit(2);
+  await editor.fill("改好的 2");
+  await page.getByRole("button", { name: "我的账号" }).click();
+  await page.getByRole("button", { name: "退出" }).click();
+  await page.getByRole("button", { name: "放弃修改并离开" }).click();
+  await expect(page.getByRole("link", { name: "登录" })).toBeVisible();
+  await expect(editor).toHaveCount(0);
+});
+
+test("刚写的草稿，马上退出登录或者发布中关掉标签页，都还在", async ({ page, context }) => {
+  await signIn(page, ["--qq", "10001"]);
+  const { thread_id } = await threadWithTypos(20004, "left");
+  const drafting = async (tab: Page, text: string) => {
+    await tab.goto(`/t/${thread_id}`);
+    await tab.locator("#floor-1").getByRole("button", { name: "回复", exact: true }).click();
+    await tab.getByLabel("回复内容").fill(text);
+  };
+  await drafting(page, "退出前写的");
+  // Another link clicked while it is saved for the admin pages goes there instead.
+  const saving = Promise.withResolvers<void>();
+  await page.route("**/me/drafts/*", async (route) => {
+    await saving.promise;
+    await route.continue();
+  });
+  const save = page.waitForRequest("**/me/drafts/*");
+  await page.getByRole("link", { name: "管理后台" }).click();
+  await save;
+  await page.getByRole("link", { name: "通知" }).first().click();
+  await page.waitForURL("/notifications");
+  saving.resolve();
+  const writing = page.getByLabel("回复内容");
+  await expect(writing).toHaveValue("退出前写的");
+  await expect(writing).toBeEditable();
+  expect(new URL(page.url()).pathname).toBe("/notifications");
+
+  // Nothing can be written after what was saved for signing out.
+  const leaving = Promise.withResolvers<void>();
+  await page.route("**/logout*", async (route) => {
+    await leaving.promise;
+    await route.continue();
+  });
+  await writing.fill("退出前写的，又改了改");
+  await page.getByRole("button", { name: "我的账号" }).click();
+  const out = page.waitForRequest("**/logout*");
+  await page.getByRole("button", { name: "退出" }).click();
+  await out;
+  await expect(writing).not.toBeEditable();
+  leaving.resolve();
+  await expect(page.getByRole("link", { name: "登录" })).toBeVisible();
+  await signIn(page, ["--qq", "10001"]);
+  await page.goto("/drafts");
+  await expect(page.getByText("退出前写的，又改了改")).toBeVisible();
+
+  const tab = await context.newPage();
+  await drafting(tab, "发布中关掉的");
+  const posting = tab.waitForRequest(
+    (request) => request.method() === "POST" && request.url().endsWith("/posts"),
+  );
+  await tab.route("**/posts", () => new Promise(() => {}));
+  await tab.locator("footer").getByRole("button", { name: "回复" }).click();
+  await posting;
+  await tab.close();
+  await page.reload();
+  await expect(page.getByText("发布中关掉的")).toBeVisible();
 });

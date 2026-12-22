@@ -113,6 +113,18 @@ describe("我的内容不给访客看", () => {
     expect(seen.html).toContain("藏起来的回复");
   });
 
+  test("单独取这一层的短评和回应，访客也拿不到；成员照常", async () => {
+    const param = { id: String(ids.reply) };
+    const extras = async (who?: Who) => {
+      const boosts = await api.posts[":id"].boosts.$get({ param }, who);
+      const reactions = await api.posts[":id"].reactions.$get({ param, query: {} }, who);
+      if (!boosts.ok || !reactions.ok) throw new Error("not ok");
+      return [(await boosts.json()).items.length, (await reactions.json()).items.length];
+    };
+    expect(await extras()).toEqual([0, 0]);
+    expect(await extras(other)).toEqual([1, 1]);
+  });
+
   test("访客看个人主页只有名字和头像；关掉开关后恢复公开", async () => {
     const profile = async (who?: Who) => {
       const res = await api.users[":user"].$get({ param: { user: String(shyId) } }, who);

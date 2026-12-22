@@ -44,7 +44,8 @@ export default function ForumLayout({
   loaderData: { me, unread, banner, drafts },
 }: Route.ComponentProps) {
   return (
-    <ComposerProvider drafts={drafts}>
+    // Someone signing in or out starts with nothing open.
+    <ComposerProvider key={me?.id} drafts={drafts}>
       <SiteHeader me={me} unread={unread} />
       {banner && (
         <p className="bg-brand/10 px-4 py-2 text-center text-meta text-brand-strong">{banner}</p>

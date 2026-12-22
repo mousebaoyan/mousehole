@@ -141,8 +141,9 @@ function FloorTimeline({ floors, onJump }: { floors: Floors; onJump?: () => void
       >
         {floors.first}
       </button>
-      <div className="relative h-[min(16rem,40svh)]">
-        {/* Vertical, so the first floor is at the top. Invisible: the handle below draws it. */}
+      <div className="relative h-[min(16rem,40vh)] overflow-hidden">
+        {/* Turned to have the first floor at the top: browsers before 2024 have no vertical ones.
+            So the up and down keys are turned here too. Invisible: the handle below draws it. */}
         <input
           type="range"
           min={1}
@@ -152,8 +153,14 @@ function FloorTimeline({ floors, onJump }: { floors: Floors; onJump?: () => void
           aria-valuetext={`第 ${shown} 楼，共 ${total} 楼`}
           onChange={(e) => setDragging(e.currentTarget.valueAsNumber)}
           onPointerUp={release}
+          onKeyDown={(e) => {
+            const by = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+            if (by === 0) return;
+            e.preventDefault();
+            setDragging(Math.min(Math.max(shown + by, 1), total));
+          }}
           onKeyUp={release}
-          className="peer absolute inset-0 size-full cursor-pointer opacity-0 [writing-mode:vertical-lr]"
+          className="peer absolute top-0 left-40 m-0 h-40 w-[min(16rem,40vh)] origin-top-left cursor-pointer touch-none opacity-0 [transform:rotate(90deg)]"
         />
         <div className="pointer-events-none absolute inset-y-0 left-1 w-0.5 rounded-full bg-border" />
         <div

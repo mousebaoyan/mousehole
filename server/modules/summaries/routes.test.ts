@@ -162,6 +162,39 @@ describe("AI 总结", () => {
     expect((await summaryOf(id)).summary).toBeNull();
   });
 
+  test("生成期间楼层被隐藏或者又有人回复，写好的总结不收", async () => {
+    await turn(true);
+    const id = await quietThread(6);
+    const hide = async (floor: number) => {
+      const post = await db
+        .selectFrom("posts")
+        .select("id")
+        .where("thread_id", "=", id)
+        .where("floor", "=", floor)
+        .executeTakeFirstOrThrow();
+      const param = { id: String(post.id) };
+      await api.posts[":id"].$patch({ param, json: { status: "hidden" } }, moderator);
+    };
+    await hide(3);
+    const cited = await push(id, [2, 3], 6);
+    expect(cited.status).toBe(409);
+    expect(await cited.json()).toMatchObject({ error: { code: "summary_outdated" } });
+    // Not cited, but it was written from it too.
+    expect((await push(id, [2], 6)).status).toBe(409);
+    // Another reply makes up the count, but the thread is talking again.
+    await api.threads[":id"].posts.$post(
+      { param: { id: String(id) }, json: { content: { markdown: "又一条" } } },
+      replier,
+    );
+    expect((await push(id, [2], 6)).status).toBe(409);
+    await db
+      .updateTable("threads")
+      .set({ last_post_at: new Date(Date.now() - 2 * 3_600_000) })
+      .where("id", "=", id)
+      .execute();
+    expect((await push(id, [2], 6)).status).toBe(204);
+  });
+
   test("版主关闭后不显示、不派活，推送返回 409；恢复后再派", async () => {
     await turn(true);
     const id = await quietThread(5);

@@ -2,13 +2,14 @@ import { z } from "@hono/zod-openapi";
 import { reachOf, GUEST } from "../../platform/access.ts";
 import {
   actorOf,
+  type Asking,
+  changesTo,
   createRouter,
   errorResponse,
   IdParam,
   Int,
   jsonBody,
   jsonResponse,
-  type Asking,
 } from "../../platform/http.ts";
 import { createRoute, may } from "../../platform/route.ts";
 import {
@@ -244,7 +245,7 @@ export const boardsRoutes = createRouter()
       path: "/tags/{id}",
       summary: "修改标签的名字或类别，只改带了的字段",
       description: "新名字已有标签在用时返回 `409 tag_exists`",
-      request: { params: IdParam, body: jsonBody(TagFields.partial()) },
+      request: { params: IdParam, body: jsonBody(changesTo(TagFields)) },
       responses: {
         200: tagResponse,
         403: errorResponse("不是版主"),

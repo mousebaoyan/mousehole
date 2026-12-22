@@ -13,7 +13,7 @@ import {
   pageOf,
   unix,
 } from "../../platform/http.ts";
-import { createRoute, may, only } from "../../platform/route.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { getSettings as getSiteSettings } from "../../platform/settings.ts";
 import { SITE_NAME, STAFF, MEMBER_STATUSES, ROLES, reaches } from "../../platform/site.ts";
 import { countUserBadges } from "../badges/service.ts";
@@ -217,7 +217,7 @@ export async function settingsJson(userId: number) {
 
 export const usersRoutes = createRouter()
   .openapi(
-    createRoute(may.read, {
+    createRoute(may.member, {
       method: "get",
       path: "/users",
       summary: "找成员，编辑器的 @ 补全用",
@@ -230,6 +230,7 @@ export const usersRoutes = createRouter()
           z.object({ items: z.array(UserBriefSchema.extend({ qq: z.number() })) }),
         ),
         401: errorResponse("没有登录"),
+        403: errorResponse("不是成员"),
       },
     }),
     async (c) => {
@@ -238,7 +239,7 @@ export const usersRoutes = createRouter()
   )
   // Before /users/{user}, which would take "search" for a user.
   .openapi(
-    createRoute(only("成员", may.read), {
+    createRoute(may.member, {
       method: "get",
       path: "/users/search",
       summary: "搜索页找人",
@@ -278,8 +279,6 @@ export const usersRoutes = createRouter()
       },
     }),
     async (c) => {
-      const { viewer } = c.var;
-      if (!isMember(viewer, c.var.token)) throw new AppError(403, "forbidden", "仅成员可查看");
       const { q, cursor } = c.req.valid("query");
       return c.json(await findUsers(q, cursor), 200);
     },
@@ -501,12 +500,14 @@ export const usersRoutes = createRouter()
             .number()
             .int()
             .min(1)
+            .max(36_500)
             .optional()
             .meta({ description: "最近 N 天内访问过" }),
           unseen_for: z.coerce
             .number()
             .int()
             .min(1)
+            .max(36_500)
             .optional()
             .meta({ description: "N 天以上没访问，包括从没访问过的" }),
           sort: z.enum(MEMBER_SORTS).default("created_at"),

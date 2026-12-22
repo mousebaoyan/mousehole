@@ -20,7 +20,7 @@
 表：`users`、`qq_groups`、`group_members`。
 
 - **成员资格**：在任意一个启用的群里（`left_at IS NULL`）为 `member`，否则为 `frozen`。这个人的群成员记录变化、或者群的启用状态变化时重算。没有任何群成员记录的账号（站长、本地用首次部署命令建的管理员、创建 token 时新建的 bot 账号）保持创建时的状态。重算只写有变化的账号；冻结、恢复和角色变化写入审计日志。
-- **同步时间**：`qq_groups` 的 `full_synced_at`、`delta_synced_at`、`info_synced_at` 记的是最近一次生效推送的 `observed_at`（插件读到数据的时间），不是收到的时间。早于 `full_synced_at` 的推送一律忽略：那次全量已经反映了之前的变化，所以没变化的成员行不用每次改写 `observed_at`。同一个群的推送在事务里锁住群这一行，依次处理。
+- **同步时间**：`qq_groups` 的 `full_synced_at`、`delta_synced_at`、`info_synced_at` 记的是最近一次生效推送的 `observed_at`（插件读到数据的时间），不是收到的时间。早于 `full_synced_at` 的推送一律忽略：那次全量已经反映了之前的变化，所以全量里没变化的成员行不用改写 `observed_at`；增量里的每次都写。成员资格、角色和显示名看的是一个人所在的全部群和自己起的名字，所以推送、改群的设置、改名和改角色都先锁住全部群的行，一次只处理一个。
 - **角色**：未锁定角色的用户，在任一启用的群里是群主或群管理员的为 `admin`，其余为 `user`，`moderator` 只能手动指定；冻结后变回 `user`。机器人（`is_robot`）同步为 `bot`。
 - **站长**（[总体设计 §6.4](design.md#64-角色与权限)）：`role` 为 `owner` 的账号，最多一个（部分唯一索引 `users_owner`），由首次部署命令创建。只有它的 `qq` 为空（`CHECK ((qq IS NULL) = (role = 'owner'))`），所以不收通知和邮件、没有 QQ 头像，也不自动升降级；按 QQ 号或用户 ID 找成员时排除它。
 - **显示名**：取主群的群名片；不在主群时，取其他启用群里最早加入的那个，入群时间不知道的排在最后，再一样的取群号小的。专属头衔、资料卡上的群名片、群龄和最近发言也取自这个群。
@@ -65,10 +65,11 @@
 
 - 帖子里的每一层都是 `posts` 的一行，主楼是 `floor = 1` 的那层，没有楼中楼。`reply_to_id` 记回复的是同一帖子里的哪一层，`reply_count` 冗余有几条回复它，和发帖在同一个事务里更新。
 - 列表里的参与者：楼主加最近 20 层里最近回复的 4 个人。列表查询时按 `posts_floor` 倒着取，每个帖子最多读 20 行，不另存。
-- 发楼层：在同一个事务里先 `UPDATE threads SET floor_count = floor_count + 1 ... RETURNING floor_count` 分配楼层号，再插入回复，并更新计数和最后回复。这条 UPDATE 会锁住帖子行，同一帖子的并发回复因此按顺序拿到楼层号。
+- 改帖子和里面的东西，凡是看帖子或楼层现在的状态的（楼层、投票、抽奖、表情回应、短评、写总结、修改建议）：事务一开始用 `threads/lock.ts` 的 `lockThread` 锁住帖子这一行，按锁住时的状态判断能不能改（对某一层做的，锁住后再看一眼这一层还在不在），再动楼层和别的表。同一个帖子的改动因此依次进行，不会按过时的状态写入，也不会互相等成死锁。
+- 发楼层：在同一个事务里 `UPDATE threads SET floor_count = floor_count + 1 ... RETURNING floor_count` 分配楼层号，再插入回复，并更新计数和最后回复。
 - 审核状态：`threads.status`、`posts.status` 取 `visible`（公开）、`pending`（待审核）、`hidden`（已隐藏），主楼跟着帖子。不公开的回复只占一小部分，另有部分索引 `posts_moderated`，后台的内容页和概览从这里读。楼层号在发的时候就分配，待审核和隐藏的楼层也占着号。
 - 计数只算公开的内容：内容公开时（直接发布，或者通过、恢复）加进帖子、版块、标签和作者的计数，隐藏时减掉，删除时只减公开的。帖子不公开期间，它里面回复的增减只动帖子和作者的回复数，版块的回复数在帖子公开、隐藏时整体加减。
-- 删除只设 `deleted_at`，楼层号保留，页面显示"该楼已删除"，指向某一楼的链接不会错位。删除回复时帖子的回复数、被回复那层的 `reply_count`、版块和作者的回复数都减一；删除帖子时版块、标签和作者的帖子数减一，版块的回复数减去这个帖子的回复数。
+- 删除只设 `deleted_at`，楼层号保留，页面显示"该楼已删除"，指向某一楼的链接不会错位。帖子的 `last_post_at`、`last_poster_id` 总是公开的楼层里最后写的那一层的：晚通过审核、补收或恢复的回复按写的时间算，删除或隐藏最后一层时退回前一层的。删除回复时帖子的回复数、被回复那层的 `reply_count`、版块和作者的回复数都减一；删除帖子时版块、标签和作者的帖子数减一，版块的回复数减去这个帖子的回复数。
 - 编辑：`UPDATE posts ... RETURNING edit_count, old.body` 一步拿到新的版本号和旧正文，再插入 `post_revisions`，并发编辑不会撞号。改标题也算主楼的一次编辑，旧标题存在 `post_revisions.title`。
 - 正文：`body` 是 Markdown 原文，`html` 是渲染好的，`render_version` 记 `html` 出自哪一版渲染器（`markdown.ts` 的 `RENDER_VERSION`）。渲染规则一变就把常量加一，启动时把版本更旧的楼层分批重新渲染、重建索引；更新时带上"版本仍然更旧"的条件，期间被编辑过的楼层不会被盖掉。
 - "最新发布"排序直接按 `id DESC` 走主键，不用单独建索引。热门从最近 7 天的帖子开始找，走部分索引 `threads_recent`。
@@ -77,14 +78,14 @@
 - 列表翻页的游标是最后一个帖子的 `last_post_at`（微秒，JavaScript 的 Date 只到毫秒）和 ID，"最新发布"是 ID，收藏列表是 `thread_users.bookmarked_at`（微秒）和 ID。
 - 热门：最近 7 天发布的帖子按 `(回复数 × 2 + 赞数 + 浏览数 / 20 + 1) / (发布至今的小时数 + 2)^1.5` 排序，取前 500 个，在内存里存 10 分钟；读列表时再按可见范围和筛选条件过滤。
 - 浏览数在内存里累计，每分钟批量写一次；同一个人（登录用户按 ID，访客按 IP）一分钟内只算一次，bot 的请求不算。
-- 匿名（[总体设计 §8.12](design.md#812-匿名)）：`threads.author_anonymous`、`threads.anonymous_replies` 是发帖时的两个开关，`posts.anonymous`、`boosts.anonymous` 在写入时按"楼主看前者、别人看后者"定下；只开楼主匿名时，别人的回复按每条自己选的，回复的草稿把这个选择记在 `drafts.author_anonymous`。`thread_aliases` 记每个人在一个帖子里的编号，第一次匿名写入时分配：锁住帖子那一行，取已有的最大编号加一，楼主匿名时是 1 号。读的时候 left join `thread_aliases`（只在 `anonymous` 为真时连上），有编号的显示成"匿名鼠 N"。通知的 `actor_alias` 是触发的人匿名时的编号。`author_id`、`user_id` 照常记真实的人。
+- 匿名（[总体设计 §8.12](design.md#812-匿名)）：`threads.author_anonymous`、`threads.anonymous_replies` 是发帖时的两个开关，`posts.anonymous`、`boosts.anonymous` 在写入时按"楼主看前者、别人看后者"定下；只开楼主匿名时，别人的回复按每条自己选的，回复的草稿把这个选择记在 `drafts.author_anonymous`。`thread_aliases` 记每个人在一个帖子里的编号，第一次匿名写入时分配：帖子这时已经锁住，取已有的最大编号加一，楼主匿名时是 1 号。读的时候 left join `thread_aliases`（只在 `anonymous` 为真时连上），有编号的显示成"匿名鼠 N"。通知的 `actor_alias` 是触发的人匿名时的编号。`author_id`、`user_id` 照常记真实的人。
 - 草稿（[总体设计 §8.2](design.md#82-正文)）存在 `drafts`，每人每个帖子一行，`thread_id` 为 `NULL` 的是发帖的那份，唯一约束用 `NULLS NOT DISTINCT`，所以发帖的也只有一份。整份覆盖保存；选的版块删掉后 `board_id` 置空，草稿的其余部分留着，只有帖子挡得住删除版块。发帖、回复时在同一个事务里删掉对应的草稿（bot 代发的不删）。`updated_at` 超过 180 天的每天清理，走 `drafts_updated`。写了一半的投票、抽奖和保研定位整个存在 `drafts.poll`、`drafts.lottery`、`drafts.positioning`（jsonb），`kind` 为编辑器里选的类型（保研定位是 `positioning`，发出去是投票帖），只在发帖时按接口校验。
-- 投票（[总体设计 §8.11](design.md#811-投票)）：`threads.kind = 'poll'` 的帖子在 `polls` 里有一行，和帖子在同一个事务里建，`poll_options` 按 `position` 排。`polls.closes_at` 是截止时间，`closed_at` 是提前结束的时间，二者有一个到了就算结束。分行投票（总体设计 §8.11）的各行存在 `polls.rows`（`text[]`，普通投票为 `NULL`），每行各有一组 `poll_options`，`row` 是第几行（普通投票都是 0），同一行内按 `position` 排；`polls.preset` 是生成它的预设，目前只有保研定位 `positioning`（总体设计 §8.14），普通投票为 `NULL`；保研定位每行最后一个选项"不清楚"（`position` 为 5）是弃权，不计入结果。每人每个选项一行 `poll_votes`，改票是删掉自己的再插入新的；`poll_options.vote_count` 和 `polls.voter_count` 冗余计数，投票时先锁住 `polls` 那一行，同一个投票的票按顺序计。取自己投了什么走 `poll_votes_voter`。
-- 修改建议（[总体设计 §6.6](design.md#66-等级)）：`thread_suggestions` 每条一行，`title`、`board_id`、`tag_ids`（`integer[]`）为 `NULL` 的是没建议改的。标签按 ID 记，改了名照样适用，删掉或合并掉的同意时略过；建议的版块删掉后 `board_id` 置空。`status` 取 `open`（待处理）、`accepted`、`rejected`，处理时写 `handler_id`、`handled_at`。部分唯一索引 `thread_suggestions_open` 保证同一个人对同一个帖子只有一条待处理的，帖子页按它取待处理的建议。同意时先锁住这一行，确认还是 `open`，再在同一个事务里改帖子。
+- 投票（[总体设计 §8.11](design.md#811-投票)）：`threads.kind = 'poll'` 的帖子在 `polls` 里有一行，和帖子在同一个事务里建，`poll_options` 按 `position` 排。`polls.closes_at` 是截止时间，`closed_at` 是提前结束的时间，二者有一个到了就算结束。分行投票（总体设计 §8.11）的各行存在 `polls.rows`（`text[]`，普通投票为 `NULL`），每行各有一组 `poll_options`，`row` 是第几行（普通投票都是 0），同一行内按 `position` 排；`polls.preset` 是生成它的预设，目前只有保研定位 `positioning`（总体设计 §8.14），普通投票为 `NULL`；保研定位每行最后一个选项"不清楚"（`position` 为 5）是弃权，不计入结果。每人每个选项一行 `poll_votes`，改票是删掉自己的再插入新的；`via` 记从哪投的（`web`、`bot`、`agent`），数据页的活跃用户按它只算网页上投的；`poll_options.vote_count` 和 `polls.voter_count` 冗余计数，投票时帖子已经锁住，同一个投票的票按顺序计。取自己投了什么走 `poll_votes_voter`。
+- 修改建议（[总体设计 §6.6](design.md#66-等级)）：`thread_suggestions` 每条一行，`title`、`board_id`、`tag_ids`（`integer[]`）为 `NULL` 的是没建议改的。标签按 ID 记，改了名照样适用，删掉或合并掉的同意时略过；建议的版块删掉后 `board_id` 置空。`status` 取 `open`（待处理）、`accepted`、`rejected`，处理时写 `handler_id`、`handled_at`。部分唯一索引 `thread_suggestions_open` 保证同一个人对同一个帖子只有一条待处理的，帖子页按它取待处理的建议。同意时先锁住帖子，确认这一条还是 `open`，再在同一个事务里改帖子。
 - AI 总结（[总体设计 §8.18](design.md#818-ai-总结)）：每个帖子最多一行 `thread_summaries`，由 `summaries` 模块写。`lead` 和 `points`（jsonb，`[{ text, floors }]`）是插件写的总结，`floors` 冗余出全部引用的楼层号，`replies` 是写的时候的回复数，用来判断要不要重写。版主关闭时只留一行 `disabled = true`、`lead` 为 `NULL`。删除或隐藏楼层时在同一个事务里删掉引用了这一层的总结（`floors` 包含它，`disabled` 为假）。
 - 悬赏（[总体设计 §8.19](design.md#819-悬赏)）：`threads.bounty_at` 是开始悬赏的时间，每小时从最近 3 天发的帖子里（走 `threads_recent`）找出该悬赏的写上；悬赏 3 天，截止时间按它算。结算时从 `threads_bounty` 找悬赏过的帖子。
 - 合并（[总体设计 §8.20](design.md#820-合并帖子)）：在一个事务里按 ID 从小到大锁住两个帖子的行，把被并帖的楼层、`qq_message_links`、`thread_users`、`notifications`、`drafts` 改到留下的帖子，重排楼层号，重算两边的计数，被并帖设上 `deleted_at`。重排楼层号时主楼排第一，其余按 `(created_at, id)` 排，先编成新号的负数再一起取反，避开 `posts_floor` 唯一索引的冲突；`read_floors` 按新旧楼层号的对照换算，被并帖主楼的检索数据去掉标题重建，被并帖的 `thread_tags` 删掉，AI 总结删掉。`thread_merges` 每个被并帖一行：`thread_id` 和 `post_ids`（`integer[]`，第 N 个是原来第 N 楼的楼层 ID；楼层号从 1 连续编，删除的也占号）。打开被并帖的旧地址时，按 `post_ids` 取出原来那一楼，跳到它现在所在的帖子和楼层，留下的帖子后来又被并走、重排过也对得上；超出的楼层号跳到原来的主楼。谁合并的记在操作日志里。重排楼层号单独做时也是同样的步骤。
-- 抽奖（[总体设计 §8.13](design.md#813-抽奖)）：`threads.kind = 'lottery'` 的帖子在 `lotteries` 里有一行，和帖子在同一个事务里建。`prizes` 是按顺序排的奖项（jsonb，`[{ name, winners }]`），发出后不改。`seed` 是建抽奖时生成的 32 个随机字节（十六进制），开奖前不出现在任何接口和日志里；`seed_hash` 是它的 SHA-256，一开始就公布。点按钮参与的每人一行 `lottery_entries`；回复参与的开奖前现查回复（公开、没删、楼层号大于 1、不晚于 `draws_at`），开奖时才写进 `lottery_entries`。每分钟查一次到点的抽奖（走 `lotteries_due`），逐个在事务里锁住那一行开奖：先删掉开奖时不符合条件的参与者，这时 `lottery_entries` 就是参与开奖的全部人，再按 `SHA-256(seed:用户 ID)` 排序，依次给前面的人填上 `prize`（中的是第几个奖项），最后写 `drawn_at`。取消写 `cancelled_at`，之后不再开奖。
+- 抽奖（[总体设计 §8.13](design.md#813-抽奖)）：`threads.kind = 'lottery'` 的帖子在 `lotteries` 里有一行，和帖子在同一个事务里建。`prizes` 是按顺序排的奖项（jsonb，`[{ name, winners }]`），发出后不改。`seed` 是建抽奖时生成的 32 个随机字节（十六进制），开奖前不出现在任何接口和日志里；`seed_hash` 是它的 SHA-256，一开始就公布。点按钮参与的每人一行 `lottery_entries`；回复参与的开奖前现查回复（公开、没删、楼层号大于 1、不晚于 `draws_at`），开奖时才写进 `lottery_entries`。每分钟查一次到点的抽奖（走 `lotteries_due`），逐个在事务里锁住帖子开奖：先删掉开奖时不符合条件的参与者，这时 `lottery_entries` 就是参与开奖的全部人，再按 `SHA-256(seed:用户 ID)` 排序，依次给前面的人填上 `prize`（中的是第几个奖项），最后写 `drawn_at`。取消写 `cancelled_at`，之后不再开奖。
 
 ## 互动与通知
 
@@ -100,7 +101,7 @@
 - 个人主页的名单（[总体设计 §9](design.md#9-页面)）：赞过按 `reactions_user`（`user_id, created_at`）倒序取；关系名单分别走 `user_follows` 的主键和 `user_follows_followee`、`endorsements` 的主键和 `endorsements_endorser`，都按 `created_at` 倒序、用偏移翻页。`users.relations_public` 关掉时，别人看不到这几项，这个人也不出现在别人的名单和概要里。概要的两份名单现算：按楼层作者或回应的人分组数表情回应，不算匿名楼层。
 - 通知的 `type`：`reply`、`thread_reply`、`mention`、`like`、`boost`、`watching`、`following`、`solved`、`moderation`、`level`、`lottery`、`badge`、`sponsor`，含义见[接口清单](endpoints.md#notification)的通知对象。都和触发它的写入在同一个事务里插入。
 - 一条新楼层只给每人一条通知，按先后取第一个适用的：被回复的那一层的作者（`reply`）；@到的人（`mention`）；没指定楼层时是楼主（`thread_reply`）；关注这个帖子的人（`watching`）。新帖通知 @到的人和作者的粉丝（`following`）。从群里收录来的帖子和楼层（`via` 为 `qq`）不产生通知。
-- 合并通知：`like:{楼层 ID}`、`boost:{楼层 ID}`、`thread_reply:{帖子 ID}`、`watching:{帖子 ID}` 是 `group_key`，未读期间再次触发只更新触发者、次数、`data` 和时间，不新增行；`post_id` 留着第一次的，点进去从最早没看的那层开始。
+- 合并通知：`like:{楼层 ID}`、`boost:{楼层 ID}`、`thread_reply:{帖子 ID}`、`watching:{帖子 ID}` 是 `group_key`，未读期间再次触发只更新触发者、次数、`data` 和时间，不新增行；`post_id` 留着第一次的，点进去从最早没看的那层开始。合并帖子时按帖子分组的键跟着换；同一个人在两边都有没读的，合成一条，次数相加，留最早的那层和最近的触发者。短评的正文不存进 `data`，读的时候取 `boosts` 里现在的，短评删掉了就不带。
 - 不通知：自己做的事、冻结的账号、把这个帖子设为 `muted` 的人、在 `users.notify_prefs` 里关掉了这类站内通知的人。`notify_prefs` 形如 `{ "like": { "site": false, "email": true } }`，站内通知没写的按开着算，邮件没写的按站长设的默认值（`settings` 的 `notify`，形如 `{ "email": { "thread_reply": "on", "like": "never" }, "unactivated": false }`，没写的类型用代码里的默认）；站长设为 `never` 的类型不管怎么写都不发邮件。`users.notify_email` 是邮件提醒的总开关，关掉时哪类都不发邮件，`notify_prefs` 里的设置留着。`activated_at` 为空的人只在 `notify.unactivated` 为 `true` 时收到邮件，每周来信也一样。
 - 要发的邮件（`mail_queue`：收件地址、标题、纯文本正文 `body`、HTML 正文 `html`，提醒和每周来信还有退订链接 `unsubscribe`，也作为 `List-Unsubscribe` 邮件头发出）和通知在同一个事务里写入，并 `NOTIFY mousehole_mail`；事务提交后，进程按 `id` 顺序取出到了 `next_at` 的来发，发出去就删掉。发不出去的 `attempts` 加一，`next_at` 往后推（[总体设计 §8.6](design.md#86-通知与实时)），试满 5 次的删掉；每分钟再取一次，放了一天的删掉不发。
 - 已读超过 180 天的通知每天清理。
@@ -121,7 +122,7 @@
 - 被读（[总体设计 §8.15](design.md#815-影响力每周邮件和周榜)）：阅读上报时已经算出新读的楼层（并入前后区间集合之差），在同一个事务里按作者分组，不算自己的、匿名的、不公开的楼层，把次数累加到每个作者的 `user_reads`（每人每天一行，按北京时间）。`user_reads` 用来算最近 7 天和每周邮件，超过 55 天的每天清理，次数并进 `users.older_reads`；被读的总次数是两者之和。上报时不改作者的 `users` 行：读者自己那一行也要改，两个人同时读对方的楼层会互相等对方的锁。
 - 帮到的人：`users.people_reached` 是读过这个人至少一层的人数，每小时给今天有 `user_reads` 的人重算：按 `thread_users_thread` 取出他发过楼层的帖子的读者，`read_floors @> floor` 的去重计数。
 - 每周来信每小时看一次到没到时间（周一 9 点），`job_runs` 的 `weekly_letters` 记这周发过了；`users.weekly_email` 是成员自己的开关。
-- `job_runs` 记不能重复、要接着上次做的定时任务做到了哪里（每周来信、鼠币结算），由 `platform/schedule.ts` 的 `recordRun` 在任务的事务里写入。每天一次的任务也各有一行，记上次跑完的时间，满一天才再跑。
+- `job_runs` 记不能重复、要接着上次做的定时任务做到了哪里（每周来信、鼠币结算、数据汇总），由 `platform/schedule.ts` 的 `recordRun` 在任务的事务里写入。每天一次的任务也各有一行，记上次跑完的时间，满一天才再跑。
 - 每周来信和周榜现算，每周各一次：赞看 `reactions.created_at`，采纳看 `posts.accepted_at`，新帖新回复看 `created_at`，被读看 `user_reads`，读帖子的人数看 `thread_users.last_read_at` 落在这一周里的行，徽章看 `user_badges.granted_at`。
 
 ## 个性化
@@ -164,7 +165,7 @@
 - 每张图存两个文件：`data/uploads/{哈希前两位}/{哈希}.webp` 是大图（长边不超过 2048px），同目录的 `{哈希}-960.webp` 是正文里显示的一档（宽度不超过 960px）；动图只存大图。地址里带内容哈希，可以永久缓存。
 - 动图（`uploads.animated`）保留每一帧，只存大图。`width`、`height` 是大图的尺寸，页面上的尺寸按 960 宽等比算出来，写进渲染好的 HTML。
 - 发帖和编辑时，正文里用到的图片记进 `post_uploads`（编辑时先删后加）。
-- 上传后 24 小时内没有被任何 `post_uploads` 引用的图片，每天清理，文件一起删掉。
+- 上传后 24 小时内没有被任何 `post_uploads` 引用、也不在草稿和编辑记录正文里的图片，每天清理，文件一起删掉。
 - 头像统一转成 96px，缓存在 `data/avatars/{用户ID}.webp`，不进数据库，只用 `users.avatar_version` 控制刷新：地址是 `/avatars/{用户ID}.webp?v={版本}`，可以永久缓存；版本为 0 表示还没拉到。自己上传的头像也存在这里，`users.avatar_custom` 为真，刷新任务跳过它。
 - 刷新任务每小时跑一次，只拉文件已经满 23 小时（或者还没有文件）的，一个接一个地拉，每个头像大约一天拉一次，新成员一小时内就有头像。拉到的图片和现有文件逐字节比较，变了才写入并给 `avatar_version` 加一，没变只更新文件时间；拉取失败的下一小时再试。
 
@@ -211,8 +212,8 @@
 
 表：`active_days`、`daily_stats`、`visits`、`mail_log`、`search_terms`。后台的数据页（[总体设计 §10.1](design.md#101-数据)）用。
 
-- `active_days` 每人每天（北京时间）一行，`site` 是这天来过论坛，`qq` 是这天在群里活跃，留 400 天。由 `stats` 模块写：`user_days` 记一天的几处一起记，登录、会话续期、阅读上报和网页上的发帖、回复、表情回应、短评是 `site`，经 bot 来的（群里收录和代发）是 `qq`；成员同步里 `last_sent_at` 往后移的人，给移到的那天记 `qq`。写入用 `ON CONFLICT DO UPDATE … WHERE`，这天已经记过同一种的不再写。不并进 `user_days`：那里的一行就是访问了一天，等级、签到和连续访问都看它，群里说话不算。
-- `daily_stats` 每天一行，一直留着：`members`、`activated` 是成员数和已激活数（不算 bot 和站长）；`guests`、`guest_views`、`member_views` 由 `visits` 汇总，当天同一个 IP 和 User-Agent 上有人登录过的那行不算访客；`read_seconds`、`posts_read` 由 `user_days` 汇总；`page_bytes`、`api_bytes`、`image_bytes`、`asset_bytes` 是发出的页面、接口、图片和静态文件的字节数。每小时重算今天和昨天的汇总，成员数只写今天的，所以过去每天的是那天最后一次的值；字节数每分钟累加。开始记录以前的天，这些列为 `NULL`。
+- `active_days` 每人每天（北京时间）一行，`site` 是这天来过论坛，`qq` 是这天在群里活跃，留 400 天。由 `stats` 模块写：`user_days` 记一天的几处一起记，登录、会话续期、阅读上报和网页上的发帖、回复、表情回应、短评是 `site`，经 bot 来的（群里收录和代发）是 `qq`；成员同步里 `last_sent_at` 往后移的人，给移到的那天记 `qq`。写入用 `ON CONFLICT DO UPDATE … WHERE`，这天已经记过同一种的不再写。记一个人的一天时先锁住 `users` 里他那一行，和登录、阅读上报的顺序一样，同时记也不会互相等成死锁。不并进 `user_days`：那里的一行就是访问了一天，等级、签到和连续访问都看它，群里说话不算。
+- `daily_stats` 每天一行，一直留着：`members`、`activated` 是成员数和已激活数（不算 bot 和站长）；`guests`、`guest_views`、`member_views` 由 `visits` 汇总，当天同一个 IP 和 User-Agent 上有人登录过的那行不算访客；`read_seconds`、`posts_read` 由 `user_days` 汇总；`page_bytes`、`api_bytes`、`image_bytes`、`asset_bytes` 是发出的页面、接口、图片和静态文件的字节数。每小时重算今天、昨天和上次汇总以来各天的汇总（上次是什么时候记在 `job_runs` 的 `daily_stats`），成员数只写今天的，所以过去每天的是那天最后一次的值；字节数每分钟累加。开始记录以前的天，这些列为 `NULL`。
 - `visits` 每天每个"IP + User-Agent"一行，`user_id` 为空的是访客，登录了的另记一行（唯一约束 `NULLS NOT DISTINCT`）。`user_agent` 截到 500 字，`views` 是浏览数，`referrer` 是这天第一次从别的网站来时的域名，`landing` 是这天第一个打开的页面的路径。在进程内累计，每分钟写一次，记到写入时的那天，和浏览数一样。成员的行留 400 天，访客的留 90 天。成员主页上的访问记录走 `visits_user`（`user_id, day DESC`），同一个 IP 上的账号走 `visits_ip`（`ip, day DESC`）。
 - `mail_log` 每封邮件一行，留 400 天：`kind` 是通知类型、`weekly`、`login`（验证码）或 `test`；`sent_at` 发出去的时间，`dropped_at` 丢掉的时间，`opened_at`、`clicked_at` 第一次打开、点击的时间，数据页按 `created_at` 分天。提醒和每周来信和 `mail_queue` 的那一行在同一个事务里写，`mail_queue.mail_id` 指向它；验证码和测试邮件不排队，发完记一行。由发邮件的 `platform/mail.ts` 写。
 - `search_terms` 每天每个词一行，留 400 天：`term` 是去掉首尾空白、合并中间空白、转成小写后的搜索词，最多 100 字；`searches` 搜了几人次，`empty` 其中没有结果的几次。同一个人（用户 ID，访客按 IP）一天内搜同一个词只算第一次：这天谁搜过哪个词只记在进程内，不存库。只记网页上搜的第一页，不算 bot、站长和爬虫，由 `search` 模块写。

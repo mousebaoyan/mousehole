@@ -6,8 +6,9 @@ import { recordAudit } from "../audit/service.ts";
 import { notifyOnPost } from "../notifications/service.ts";
 import { countAnswers } from "./counters.ts";
 import { threadSolved } from "./events.ts";
+import { lockThread } from "./lock.ts";
 import { assertAllowed, threadRules } from "./rights.ts";
-import { getThread } from "./service.ts";
+import { assertVisible, getThread } from "./service.ts";
 
 // The asker, or a moderator, accepts the floors that answered a question, as many as answered
 // it (design §8.1), or takes one back. Each writer accepted hears of it.
@@ -19,9 +20,10 @@ export async function setAnswer(
   postId: number,
   accepted: boolean,
 ) {
-  const thread = await getThread(threadId, reader);
-  assertAllowed(threadRules.accept({ viewer, staff: reader.staff }, thread));
+  await assertVisible(threadId, reader);
   await db.transaction().execute(async (trx) => {
+    const thread = await lockThread(trx, threadId);
+    assertAllowed(threadRules.accept({ viewer, staff: reader.staff }, thread));
     const answer = await trx
       .updateTable("posts")
       // Accepting again keeps when and by whom it was first accepted.

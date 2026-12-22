@@ -39,7 +39,10 @@ async function member(role: "user" | "moderator" = "user", level = 1) {
   return { id, qq, who: as(await login(id)) };
 }
 
-async function thread(who: Who, json: { kind?: "question" | "poll" } = {}) {
+async function thread(
+  who: Who,
+  { anonymous, ...json }: { kind?: "question" | "poll"; anonymous?: boolean } = {},
+) {
   const res = await api.threads.$post(
     {
       json: {
@@ -47,7 +50,7 @@ async function thread(who: Who, json: { kind?: "question" | "poll" } = {}) {
         title: "活跃用户的帖子",
         content: { markdown: "正文" },
         ...json,
-        poll: json.kind === "poll" ? { options: ["去", "不去"] } : undefined,
+        poll: json.kind === "poll" ? { options: ["去", "不去"], anonymous } : undefined,
       },
     },
     who,
@@ -63,6 +66,20 @@ async function reply(who: Who, threadId: number, more = {}) {
   );
   if (!res.ok) throw new Error(`status ${res.status}: ${await res.text()}`);
   return (await res.json()).id;
+}
+
+function react(post: number, who: Who, more = {}) {
+  return api.posts[":id"].reaction.$put(
+    { param: { id: String(post) }, json: { emoji: "heart", ...more } },
+    who,
+  );
+}
+
+function boost(post: number, who: Who, more = {}) {
+  return api.posts[":id"].boost.$put(
+    { param: { id: String(post) }, json: { body: "学到了", ...more } },
+    who,
+  );
 }
 
 async function listed(query: {
@@ -96,31 +113,30 @@ describe("活跃用户", () => {
     const collected = await reply(viaBot(writer.qq), question, archived());
     await reply(viaBot(writer.qq), question);
     // The fan: a like and a boost on the site, a vote; and through the bot, from the group.
-    const react = (post: number, who: Who, more = {}) =>
-      api.posts[":id"].reaction.$put(
-        { param: { id: String(post) }, json: { emoji: "heart", ...more } },
-        who,
-      );
-    const boost = (post: number, who: Who, more = {}) =>
-      api.posts[":id"].boost.$put(
-        { param: { id: String(post) }, json: { body: "学到了", ...more } },
-        who,
-      );
     expect((await react(liked, fan.who)).status).toBe(204);
     expect((await react(hidden, fan.who)).status).toBe(204);
     expect((await react(collected, viaBot(fan.qq), archived())).status).toBe(204);
     expect((await boost(liked, fan.who)).status).toBe(200);
     expect((await boost(collected, viaBot(fan.qq), archived())).status).toBe(200);
-    const options = await db
-      .selectFrom("poll_options")
-      .select("id")
-      .where("thread_id", "=", poll)
-      .execute();
-    const vote = await api.threads[":id"].poll.vote.$put(
-      { param: { id: String(poll) }, json: { options: [options[0].id] } },
-      fan.who,
-    );
-    expect(vote.status).toBe(200);
+    // The writer votes too, but through the bot, and in an anonymous poll.
+    const secret = await thread(moderator.who, { kind: "poll", anonymous: true });
+    for (const [id, who] of [
+      [poll, fan.who],
+      [poll, viaBot(writer.qq)],
+      [secret, writer.who],
+    ] as const) {
+      const option = await db
+        .selectFrom("poll_options")
+        .select("id")
+        .where("thread_id", "=", id)
+        .limit(1)
+        .executeTakeFirstOrThrow();
+      const vote = await api.threads[":id"].poll.vote.$put(
+        { param: { id: String(id) }, json: { options: [option.id] } },
+        who,
+      );
+      expect(vote.status).toBe(200);
+    }
     // A moderator who replied the most.
     let theirs = 0;
     for (let i = 0; i < 4; i++) theirs = await reply(moderator.who, question);

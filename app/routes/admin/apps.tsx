@@ -28,6 +28,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   return { apps: (await res.json()).items, edit };
 }
 
+function refused({ error }: { error: { message: string } }) {
+  return { ok: false, message: error.message, secret: null, edited: null };
+}
+
 export async function action({ request, context }: Route.ActionArgs) {
   const field = await readForm(request);
   const api = context.get(apiContext).admin.apps;
@@ -40,26 +44,30 @@ export async function action({ request, context }: Route.ActionArgs) {
   });
   if (intent === "create") {
     const res = await api.$post({ json: fields() });
-    if (!res.ok) return { ok: false, message: (await res.json()).error.message, secret: null };
+    if (!res.ok) return refused(await res.json());
     const { client_id, client_secret } = await res.json();
-    return { ok: true, message: "已登记", secret: { client_id, client_secret } };
+    return { ok: true, message: "已登记", secret: { client_id, client_secret }, edited: null };
   }
   if (intent === "secret") {
     const res = await api[":id"].secret.$post({ param });
-    if (!res.ok) return { ok: false, message: (await res.json()).error.message, secret: null };
+    if (!res.ok) return refused(await res.json());
     const { client_secret } = await res.json();
     return {
       ok: true,
       message: "已换密钥",
       secret: { client_id: field("client_id"), client_secret },
+      edited: null,
     };
   }
   const res = await api[":id"].$patch({
     param,
     json: intent === "update" ? fields() : { disabled: intent === "disable" },
   });
-  if (res.ok) return { ok: true, message: "已保存", secret: null };
-  return { ok: false, message: (await res.json()).error.message, secret: null };
+  if (res.ok) {
+    const edited = intent === "update" ? Number(param.id) : null;
+    return { ok: true, message: "已保存", secret: null, edited };
+  }
+  return refused(await res.json());
 }
 
 type App = Route.ComponentProps["loaderData"]["apps"][number];
@@ -82,10 +90,9 @@ export default function Apps({ loaderData: { apps, edit }, actionData }: Route.C
         {apps.length === 0 && <p className="text-sm text-muted-foreground">暂无应用</p>}
         <ul className="divide-y">
           {apps.map((app) =>
-            app.id === edit ? (
+            app.id === edit && app.id !== actionData?.edited ? (
               <li key={app.id} className="py-4">
-                {/* Posts to the bare page, so saving also leaves edit mode. */}
-                <Form method="post" action="/admin/apps">
+                <Form method="post">
                   <input type="hidden" name="id" value={app.id} />
                   <AppFields app={app} />
                   <div className="mt-4 flex items-center gap-2">

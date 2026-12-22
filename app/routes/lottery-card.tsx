@@ -88,7 +88,7 @@ export function LotteryCard({
         </p>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-meta text-muted-foreground">
+      <div className="relative mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-meta text-muted-foreground">
         {open && lottery.entry === "button" && canEnter && leveled && !lottery.entered && (
           <Button size="sm" disabled={busy} onClick={enter}>
             参与抽奖
@@ -114,7 +114,7 @@ export function LotteryCard({
             }}
             label={`${lottery.entry_count} 人参与`}
             title={`${lottery.entry_count} 人参与，查看名单`}
-            align="left"
+            align="row"
           />
         ) : (
           <span className="tabular-nums">{lottery.entry_count} 人参与</span>

@@ -78,11 +78,13 @@ export function keepsL4(recent: Recent) {
   return meets(recent, L4_NEEDS);
 }
 
-// The highest level the numbers earn, up to L4; L5 is only given by admins.
-export function earnedLevel(totals: Totals, recent: Recent) {
-  const level = NEEDS.findIndex((needs) => !meets(totals, needs));
-  if (level >= 0) return level;
-  return keepsL4(recent) ? 4 : NEEDS.length;
+// The highest level the numbers earn for someone at this one, up to L4; L5 is only given by admins.
+// What the levels up to theirs need isn't asked for again: L1–L3 are kept, though a count behind
+// them may fall, as when threads are merged.
+export function earnedLevel(level: number, totals: Totals, recent: Recent) {
+  let earned = level;
+  while (earned < NEEDS.length && meets(totals, NEEDS[earned])) earned++;
+  return earned === NEEDS.length && keepsL4(recent) ? 4 : earned;
 }
 
 function listed<Key extends keyof Totals | keyof Recent>(

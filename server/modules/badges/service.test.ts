@@ -321,7 +321,7 @@ describe("徽章", () => {
     expect((await wear("medal")).status).toBe(200);
   });
 
-  test("访客看不到设了不给访客看的人的徽章，也看不到自己进不去的版块里的楼层", async () => {
+  test("访客看不到设了不给访客看的人的徽章，也看不到自己进不去的版块里的和隐藏了的楼层", async () => {
     const member = await person();
     const inner = await reply(member.who, await thread(admin.who, "inner"));
     const open = await reply(member.who, await thread(admin.who));
@@ -342,6 +342,9 @@ describe("徽章", () => {
         ?.posts.map((p) => p.post_id)
         .toSorted((x, y) => x - y),
     ).toEqual([inner, open].toSorted((x, y) => x - y));
+
+    await db.updateTable("posts").set({ status: "hidden" }).where("id", "=", open).execute();
+    expect(nice(await list())).toMatchObject({ count: 2, posts: [] });
 
     await api.me.$patch({ json: { hide_from_guests: true } }, member.who);
     expect(await list()).toEqual([]);

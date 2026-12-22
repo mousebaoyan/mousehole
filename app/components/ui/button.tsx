@@ -29,8 +29,10 @@ function buttonVariants({ variant = "default", size = "default", className }: Lo
 }
 
 // A plain <button>: it is on every page, and Base UI's Button would add ~14KB gzip of
-// shared code for focus features we don't use.
+// shared code for focus features we don't use. Unlike a plain one it sends the form around it
+// only when told to.
 function Button({
+  type = "button",
   className,
   variant,
   size,
@@ -38,6 +40,7 @@ function Button({
 }: React.ComponentProps<"button"> & Omit<Looks, "className">) {
   return (
     <button
+      type={type}
       data-slot="button"
       className={buttonVariants({ variant, size, className })}
       {...props}

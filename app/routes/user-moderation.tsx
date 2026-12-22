@@ -32,6 +32,7 @@ export function ModerationButtons({
       <Form method="post" className="mt-3">
         <input type="hidden" name="intent" value="lift" />
         <Button
+          type="submit"
           variant="outline"
           size="sm"
           disabled={restriction.type === "ban" && !admin}
