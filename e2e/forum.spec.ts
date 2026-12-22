@@ -323,6 +323,10 @@ test("图片上传时接着写的标题和正文都在；没保存的编辑先�
   await expect(editor).toHaveValue("改好的 2");
   await edit(2);
   await expect(editor).toHaveValue("改好的 2");
+  await page.getByRole("link", { name: "管理后台" }).click();
+  await expect(page.getByText("离开后将丢失")).toBeVisible();
+  await page.getByRole("button", { name: "继续编辑" }).click();
+  await expect(editor).toHaveValue("改好的 2");
   await reply.click();
   await page.getByRole("button", { name: "放弃" }).click();
   await expect(page.getByLabel("回复内容")).toHaveValue("");
@@ -336,5 +340,15 @@ test("图片上传时接着写的标题和正文都在；没保存的编辑先�
     await page.getByRole("link", { name: "全部帖子" }).click();
     await page.waitForURL("/");
   });
+  await expect(editor).toHaveCount(0);
+
+  // Signing out asks as well, and leaves nothing open for whoever comes next.
+  await page.goto(`/t/${rows[0]?.thread_id}`);
+  await edit(2);
+  await editor.fill("改好的 2");
+  await page.getByRole("button", { name: "我的账号" }).click();
+  await page.getByRole("button", { name: "退出" }).click();
+  await page.getByRole("button", { name: "放弃修改并离开" }).click();
+  await expect(page.getByRole("link", { name: "登录" })).toBeVisible();
   await expect(editor).toHaveCount(0);
 });

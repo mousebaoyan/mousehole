@@ -25,7 +25,7 @@ import { Button } from "~/components/ui/button";
 import { chooseDialog, confirmDialog } from "~/components/ui/dialog";
 import { useMe } from "~/forum";
 import { useHydrated } from "~/hydrated";
-import { useUnloadGuard } from "~/unload-guard";
+import { useLeaveGuard } from "~/leave-guard";
 
 // The drafts on the server as the forum layout lists them.
 type DraftList = { thread: ThreadRef | null }[];
@@ -43,6 +43,11 @@ function writingKey(target: ComposerTarget) {
 // An edit not saved yet, which is lost once something else takes its place.
 function unsavedEdit({ target, content }: Writing) {
   return target.mode === "edit" && content.text !== target.post.markdown;
+}
+
+// The pages without the composer, and signing out, after which nothing can be saved.
+function outsideForum(_from: string, to: string) {
+  return /^\/(admin|login|logout)\b/.test(to);
 }
 
 async function mayDrop(writing: Writing) {
@@ -209,7 +214,7 @@ export function ComposerProvider({
     change({ ...now.writing, content: { ...content, text } });
   }
 
-  useUnloadGuard(writing !== null && unsavedEdit(writing));
+  useLeaveGuard(writing !== null && unsavedEdit(writing), outsideForum);
   useEffect(() => {
     const leaving = () => flush(true);
     addEventListener("pagehide", leaving);
