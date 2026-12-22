@@ -108,12 +108,9 @@ export async function publishPost(
     .where("posts.id", "=", postId)
     .executeTakeFirstOrThrow();
   const replyTo = await countReply(trx, post, 1);
-  // New to everyone now. An archived floor is as old as its messages, and one shown again as old
-  // as it was, maybe older than the thread's last activity.
-  const at =
-    announce && post.via !== "qq"
-      ? sql<Date>`now()`
-      : sql<Date>`(SELECT created_at FROM posts WHERE id = ${postId})`;
+  // When it was written, however late it is approved, archived or shown again, so that the last
+  // activity is always the newest floor's.
+  const at = sql<Date>`(SELECT created_at FROM posts WHERE id = ${postId})`;
   await trx
     .updateTable("threads")
     .set({ last_post_at: at, last_poster_id: post.author_id })
@@ -161,8 +158,6 @@ export async function withdrawPost(
     .where("posts.id", "=", postId)
     .executeTakeFirstOrThrow();
   await countReply(trx, post, -1);
-  // Theirs being the last activity, that goes back to the newest floor left. By whose it was, not
-  // when they wrote it: a reply approved late counts from its approval.
   await sql`
     UPDATE threads SET last_post_at = last.created_at, last_poster_id = last.author_id
     FROM (
@@ -170,9 +165,7 @@ export async function withdrawPost(
       WHERE thread_id = ${post.thread_id} AND ${isPublic("posts")}
       ORDER BY created_at DESC, id DESC LIMIT 1
     ) last
-    WHERE threads.id = ${post.thread_id}
-      AND threads.last_poster_id = ${post.author_id}
-      AND last.created_at < threads.last_post_at`.execute(trx);
+    WHERE threads.id = ${post.thread_id} AND last.created_at < threads.last_post_at`.execute(trx);
   await dropCitingSummary(trx, post.thread_id, post.floor);
   await postDeleted(trx, postId, byId, reason);
 }

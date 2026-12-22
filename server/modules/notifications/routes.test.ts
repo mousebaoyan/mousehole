@@ -105,6 +105,23 @@ describe("通知", () => {
     expect(await shown()).toEqual(["等通知的帖子", "只给看得到的人看"]);
   });
 
+  test("别人的帖子隐藏后，里面自己那一层的通知也不带内容；楼主照样看得到", async () => {
+    const [writer, guest] = [await person(), await person()];
+    const t = await thread(writer.who);
+    const post = await reply(guest.who, t.id, "在别人的帖子里说的");
+    const param = { id: String(post) };
+    await api.posts[":id"].boost.$put({ param, json: { body: "说得好" } }, writer.who);
+    await db.updateTable("threads").set({ status: "hidden" }).where("id", "=", t.id).execute();
+    const told = async (who: Who) => {
+      const res = await api.notifications.$get({ query: {} }, who);
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      const [n] = (await res.json()).items;
+      return [n.thread?.title, n.excerpt, n.data];
+    };
+    expect(await told(guest.who)).toEqual(["", "", {}]);
+    expect(await told(writer.who)).toEqual(["等通知的帖子", "在别人的帖子里说的", {}]);
+  });
+
   test("回复、@、关注的帖子有新楼层：每人只收到一条，自己做的不通知；新楼层按帖子合并", async () => {
     const watcher = await person();
     const t = await thread(author.who);

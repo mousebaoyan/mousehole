@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Form, useNavigation } from "react-router";
 import { Button } from "~/components/ui/button";
 import { toast } from "~/components/ui/toast";
-import { useLeaveGuard } from "~/leave-guard";
+import { useCloseGuard, useLeaveGuard } from "~/leave-guard";
 
 type Result = { ok: boolean; message: string };
 
@@ -57,6 +57,7 @@ export function SettingsForm({
   }, [result]);
 
   useLeaveGuard(dirty, anotherPage);
+  useCloseGuard(dirty);
 
   return (
     <Form

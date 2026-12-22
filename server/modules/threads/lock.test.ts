@@ -152,22 +152,17 @@ describe("同时改一个帖子", () => {
     expect(res.status).toBe(404);
   });
 
-  test.each<[string, (t: Thread) => Promise<{ status: number }>]>([
-    [
-      "点赞",
-      (t) => api.posts[":id"].reaction.$put({ param: t.reply, json: { emoji: "heart" } }, author),
-    ],
-    [
-      "留短评",
-      (t) => api.posts[":id"].boost.$put({ param: t.reply, json: { body: "好" } }, author),
-    ],
-  ])("%s时那一层刚被删掉或隐藏：返回 404", async (_, write) => {
-    const [deleted, hidden] = [await newThread(), await newThread()];
-    const drop = () => api.posts[":id"].$delete({ param: deleted.reply }, other);
-    expect((await onThread(deleted, drop, () => write(deleted))).status).toBe(404);
-    const hide = () =>
-      api.posts[":id"].$patch({ param: hidden.reply, json: { status: "hidden" } }, moderator);
-    expect((await onThread(hidden, hide, () => write(hidden))).status).toBe(404);
+  test("那一层刚被删掉或隐藏时点赞、留短评：返回 404", async () => {
+    const thread = await newThread();
+    const drop = () => api.posts[":id"].$delete({ param: thread.reply }, other);
+    const like = () =>
+      api.posts[":id"].reaction.$put({ param: thread.reply, json: { emoji: "heart" } }, author);
+    expect((await onThread(thread, drop, like)).status).toBe(404);
+
+    const { reply: param, ...another } = await newThread();
+    const hide = () => api.posts[":id"].$patch({ param, json: { status: "hidden" } }, moderator);
+    const boost = () => api.posts[":id"].boost.$put({ param, json: { body: "好" } }, author);
+    expect((await onThread({ reply: param, ...another }, hide, boost)).status).toBe(404);
   });
 
   test("到了开奖时间，帖子刚被隐藏：先不开，恢复后再开", async () => {
@@ -190,6 +185,28 @@ describe("同时改一个帖子", () => {
     expect((await show("visible")).status).toBe(200);
     await drawDue();
     expect(await drawnAt()).not.toBeNull();
+  });
+
+  test("今天第一次活跃就回复，同时上报在读同一个帖子：都成功", async () => {
+    const thread = await newThread();
+    const { id } = await createUser();
+    const reader = as(await login(id));
+    await db.deleteFrom("active_days").where("user_id", "=", id).execute();
+    const replying = async () => {
+      const json = { content: { markdown: "边读边回" } };
+      const res = await api.threads[":id"].posts.$post({ param: thread.param, json }, reader);
+      expect(res.status).toBe(201);
+    };
+    const res = await inTurn(
+      sql`SELECT id FROM users WHERE id = ${id} FOR NO KEY UPDATE`,
+      replying,
+      () =>
+        api.threads[":id"].read.$post(
+          { param: thread.param, json: { floors: [[1, 2]], seconds: 10 } },
+          reader,
+        ),
+    );
+    expect(res.status).toBe(204);
   });
 
   test("同一个人同时点两次赞只算一次", async () => {

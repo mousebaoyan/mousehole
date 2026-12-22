@@ -14,16 +14,16 @@ const RETRY_AFTER_MS = 15_000;
 const KEPT_ALIVE_BYTES = 60_000;
 
 // Takes drafts to the server one request after another, so that what was written last is what
-// stays there. One that couldn't be saved is kept unless something came after it, and tried again
-// when the network was why. `told` hears how saving goes, `stored` of each draft now on the
-// server, or gone from it.
+// stays there. One that couldn't be saved, or deleted, is kept unless something came after it, and
+// tried again when the network was why. `told` hears how saving goes, `stored` of each draft now
+// on the server, or gone from it.
 export function draftSaver(told: (state: SaveState) => void, stored: (draft: Draft) => void) {
-  // As the server has them, in JSON.
+  // As the server has them, in JSON; empty until it has answered.
   const known = new Map<string, string>();
+  // The last one written, until its turn comes.
   let waiting: Draft | null = null;
-  let newest: Draft | null = null;
   let sending: { draft: Draft; abort: AbortController } | null = null;
-  let last = Promise.resolve(true);
+  let last = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function later(ms: number) {
@@ -31,11 +31,11 @@ export function draftSaver(told: (state: SaveState) => void, stored: (draft: Dra
     timer = setTimeout(() => void flush(), ms);
   }
 
-  // Whether the server has it so.
   async function send(draft: Draft, closing: boolean) {
     const { key, body } = draft;
     const json = JSON.stringify(body);
-    if (known.get(key) === json) return true;
+    if (body ? known.get(key) === json : !known.has(key)) return;
+    known.set(key, "");
     const abort = new AbortController();
     sending = { draft, abort };
     told(body && "saving");
@@ -45,7 +45,7 @@ export function draftSaver(told: (state: SaveState) => void, stored: (draft: Dra
     const res = body
       ? await browserApi.me.drafts[":key"].$put({ param, json: body }, options)
       : await browserApi.me.drafts[":key"].$delete({ param }, options);
-    if (abort.signal.aborted) return false;
+    if (abort.signal.aborted) return;
     sending = null;
     // Nothing to delete is as good as deleted.
     const done = res.ok || (!body && res.status === 404);
@@ -53,25 +53,24 @@ export function draftSaver(told: (state: SaveState) => void, stored: (draft: Dra
       if (body) known.set(key, json);
       else known.delete(key);
       stored(draft);
-    } else if (body && !waiting && draft === newest) {
+    } else if (!waiting) {
       waiting = draft;
       if ((await res.json()).error.code === "unreachable") later(RETRY_AFTER_MS);
     }
-    told(body && (done ? "saved" : "failed"));
-    return done;
+    told(done ? body && "saved" : "failed");
   }
 
-  function enqueue(draft: Draft) {
-    clearTimeout(timer);
+  async function sendNext(before: Promise<void>) {
+    await before;
+    const next = waiting;
     waiting = null;
-    newest = draft;
-    last = last.then(() => send(draft, false));
-    return last;
+    if (next) await send(next, false);
   }
 
   // Sends what is waiting; whether nothing is left unsaved after it.
   async function flush() {
-    if (waiting) void enqueue(waiting);
+    clearTimeout(timer);
+    last = sendNext(last);
     await last;
     return waiting === null;
   }
@@ -83,8 +82,12 @@ export function draftSaver(told: (state: SaveState) => void, stored: (draft: Dra
   }
 
   // Whether it is gone from the server.
-  function remove(key: string) {
-    return enqueue({ key, thread: null, body: null });
+  async function remove(key: string) {
+    waiting = { key, thread: null, body: null };
+    const gone = await flush();
+    clearTimeout(timer);
+    waiting = null;
+    return gone;
   }
 
   // What was read from the server.
@@ -99,19 +102,15 @@ export function draftSaver(told: (state: SaveState) => void, stored: (draft: Dra
     if (!next) return;
     sending?.abort.abort();
     waiting = null;
-    newest = next;
     last = send(next, true);
   }
 
-  // Posting ends the draft on the server. Nothing saved may get there after it, so what is under
-  // way goes first, and what waits is saved only if the post is refused.
+  // Posting ends the draft on the server. It is saved in full first, for a page closed before the
+  // post is there, and nothing saved may get there after it.
   async function post<T>(key: string, request: () => Promise<T>) {
-    const held = waiting;
-    waiting = null;
+    await flush();
     clearTimeout(timer);
-    await last;
-    clearTimeout(timer);
-    const unsaved = held ?? waiting;
+    const unsaved = waiting;
     waiting = null;
     let posted = false;
     try {
@@ -120,7 +119,10 @@ export function draftSaver(told: (state: SaveState) => void, stored: (draft: Dra
       known.delete(key);
       return answer;
     } finally {
-      if (!posted && unsaved) void enqueue(unsaved);
+      if (!posted && unsaved) {
+        waiting = unsaved;
+        void flush();
+      }
     }
   }
 

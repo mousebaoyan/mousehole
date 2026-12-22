@@ -29,7 +29,7 @@ import { chooseDialog, confirmDialog } from "~/components/ui/dialog";
 import { toast } from "~/components/ui/toast";
 import { useMe } from "~/forum";
 import { useHydrated } from "~/hydrated";
-import { useLeaveGuard } from "~/leave-guard";
+import { outsideForum, useCloseGuard, useLeaveGuard } from "~/leave-guard";
 
 // The drafts on the server as the forum layout lists them.
 type DraftList = { thread: ThreadRef | null }[];
@@ -47,11 +47,6 @@ function writingKey(target: ComposerTarget) {
 // An edit not saved yet, which is lost once something else takes its place.
 function unsavedEdit({ target, content }: Writing) {
   return target.mode === "edit" && content.text !== target.post.markdown;
-}
-
-// The pages without the composer, and signing out, after which nothing can be saved.
-function outsideForum(_from: string, to: string) {
-  return /^\/(admin|login|logout)\b/.test(to);
 }
 
 async function mayDrop(writing: Writing) {
@@ -194,7 +189,10 @@ export function ComposerProvider({
     change({ ...now.writing, content: { ...content, text } });
   }
 
-  useLeaveGuard(writing !== null && (unsavedEdit(writing) || saveState === "failed"), outsideForum);
+  // An edit is only saved by submitting it, a draft by itself.
+  const editing = writing !== null && unsavedEdit(writing);
+  useLeaveGuard(writing !== null, outsideForum, async () => !editing && flushed());
+  useCloseGuard(editing || (writing !== null && saveState === "failed"));
   useEffect(() => {
     addEventListener("pagehide", saver.leave);
     return () => {
@@ -246,11 +244,16 @@ export function ComposerProvider({
     if (!collapsed) focus();
   }
 
-  // Nothing else is opened, and nothing closed, over what couldn't be saved.
-  async function savedAll() {
+  async function flushed() {
     setHeld(true);
     const saved = await saver.flush();
     setHeld(false);
+    return saved;
+  }
+
+  // Nothing else is opened, and nothing closed, over what couldn't be saved.
+  async function savedAll() {
+    const saved = await flushed();
     if (!saved) toast("草稿保存失败，请稍后重试");
     return saved;
   }
@@ -354,9 +357,7 @@ export function ComposerProvider({
         setHeld(false);
         if (!gone && drafts.keys.has(draft.key)) toast("草稿没有删掉，请稍后在草稿页放弃");
       }
-    } else if (draft && !restoring) {
-      void saver.flush();
-    }
+    } else if (draft && !restoring && !(await savedAll())) return;
     setRestoring(null);
     setWriting(null);
   }

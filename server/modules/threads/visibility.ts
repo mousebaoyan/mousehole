@@ -10,6 +10,12 @@ export function isPublic(table: string) {
     AND ${sql.ref(`${table}.deleted_at`)} IS NULL)`;
 }
 
+// Public, or their own that is hidden or waits for review.
+export function opensTo(table: string, userId: number) {
+  return sql<boolean>`((${sql.ref(`${table}.status`)} = 'visible'
+    OR ${sql.ref(`${table}.author_id`)} = ${userId}) AND ${sql.ref(`${table}.deleted_at`)} IS NULL)`;
+}
+
 // A public floor in a public thread.
 export function isShown(post: string, thread: string) {
   return sql<boolean>`(${isPublic(post)} AND ${isPublic(thread)})`;

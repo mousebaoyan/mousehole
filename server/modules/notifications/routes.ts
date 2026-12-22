@@ -40,7 +40,7 @@ const NotificationSchema = z
       .meta({ description: "这一层正文的前 80 个字；删掉、隐藏了或者看不了了是空字符串" }),
     data: z.record(z.string(), z.string()).meta({
       description:
-        "like 带最近的 emoji；boost 带最近的短评 body，短评删掉了就没有；moderation 带 action（approve 通过、reject 不通过、hide 隐藏、unhide 恢复、merge 并进了别的帖子，thread 是留下的帖子）和 reason；suggestion 带 kind（new 有人建议修改我的帖子，accepted、rejected 我的建议被同意或未被同意，applied 版主照建议修改了我的帖子）；level 带 level；lottery 带 result（won 中奖、lost 没中、drawn 自己发起的开奖了、cancelled 取消了），中奖的还带 prize，奖项名；badge 带 badge_id 和 name；sponsor 带 action（pending 有人登记了，发给收款人；confirmed 确认或补录了、rejected 没收到，发给赞助的人）、amount（以分记）和没收到的 reason",
+        "like 带最近的 emoji；boost 带最近的短评 body，短评删掉了或者看不了了就没有；moderation 带 action（approve 通过、reject 不通过、hide 隐藏、unhide 恢复、merge 并进了别的帖子，thread 是留下的帖子）和 reason；suggestion 带 kind（new 有人建议修改我的帖子，accepted、rejected 我的建议被同意或未被同意，applied 版主照建议修改了我的帖子）；level 带 level；lottery 带 result（won 中奖、lost 没中、drawn 自己发起的开奖了、cancelled 取消了），中奖的还带 prize，奖项名；badge 带 badge_id 和 name；sponsor 带 action（pending 有人登记了，发给收款人；confirmed 确认或补录了、rejected 没收到，发给赞助的人）、amount（以分记）和没收到的 reason",
     }),
     read: z.boolean(),
     created_at: z.number(),

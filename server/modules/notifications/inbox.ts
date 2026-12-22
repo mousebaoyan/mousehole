@@ -4,7 +4,7 @@ import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { excerpt } from "../../platform/markdown.ts";
 import { readable } from "../boards/service.ts";
-import { isShown } from "../threads/visibility.ts";
+import { opensTo } from "../threads/visibility.ts";
 import { userBriefs, writer } from "../users/service.ts";
 import { tellUnread } from "./live.ts";
 import { NOTIFICATION_TYPES, NOTIFICATIONS } from "./types.ts";
@@ -25,6 +25,9 @@ export async function listNotifications(
   unreadOnly: boolean,
   cursor?: string,
 ) {
+  // What they could open now: it may have been hidden or deleted since, or moved to a board out of
+  // their reach.
+  const titled = sql<boolean>`(boards.id IS NOT NULL AND ${opensTo("threads", userId)})`;
   let query = db
     .selectFrom("notifications")
     .leftJoin("threads", "threads.id", "notifications.thread_id")
@@ -54,13 +57,8 @@ export async function listNotifications(
       "posts.id as post_id",
       "posts.floor",
       "posts.html",
-      // What they could open now: it may have been deleted since, or moved to a board out of their
-      // reach, and what is hidden shows to its author alone.
-      sql<boolean>`boards.id IS NOT NULL AND threads.deleted_at IS NULL
-        AND (threads.status = 'visible' OR threads.author_id = ${userId})`.as("titled"),
-      sql<boolean>`boards.id IS NOT NULL AND threads.deleted_at IS NULL
-        AND posts.deleted_at IS NULL
-        AND (${isShown("posts", "threads")} OR posts.author_id = ${userId})`.as("legible"),
+      titled.as("titled"),
+      sql<boolean>`${titled} AND ${opensTo("posts", userId)}`.as("legible"),
     ])
     .where("notifications.user_id", "=", userId)
     .orderBy("notifications.created_at", "desc")

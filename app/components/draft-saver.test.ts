@@ -119,7 +119,7 @@ describe("保存草稿", () => {
     expect(requests).toHaveLength(4);
   });
 
-  test("发布等在路上的保存先到，之后不再保存；没发成功时把后写的存上", async () => {
+  test("发布前先把草稿存全，之后不再保存；没存上也照发，发不成时再补存", async () => {
     const { saver, write } = start();
     write("第一版");
     await typingStops();
@@ -131,14 +131,22 @@ describe("保存草稿", () => {
     await settle();
     expect(post).not.toHaveBeenCalled();
     await requests[0].answer();
+    expect(post).not.toHaveBeenCalled();
+    await requests[1].answer();
     await posting;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(server.has("new")).toBe(false);
+    expect(requests).toHaveLength(2);
 
     write("第三版");
-    await expect(saver.post("new", () => Promise.reject(new Error("refused")))).rejects.toThrow();
+    const refused = expect(
+      saver.post("new", () => Promise.reject(new Error("refused"))),
+    ).rejects.toThrow();
     await settle();
-    await requests[1].answer();
+    await requests[2].answer("cut");
+    await refused;
+    await settle();
+    await requests[3].answer();
     expect(server.get("new")).toBe("第三版");
   });
 
@@ -153,11 +161,48 @@ describe("保存草稿", () => {
     expect(await removing).toBe(true);
   });
 
-  test("关页面时在路上的和没存的合成一次发出去", async () => {
+  test("清空的草稿删掉才算存好；从没存过的不用删", async () => {
+    const { saver, states, write } = start();
+    write("写了又清空");
+    write("");
+    expect(await saver.flush()).toBe(true);
+    expect(requests).toHaveLength(0);
+
+    write("存过的");
+    await typingStops();
+    await requests[0].answer();
+    write("");
+    const closing = saver.flush();
+    await settle();
+    await requests[1].answer("cut");
+    expect(await closing).toBe(false);
+    expect(states.at(-1)).toBe("failed");
+    await vi.advanceTimersByTimeAsync(15_000);
+    await requests[2].answer();
+    expect(server.has("new")).toBe(false);
+  });
+
+  test("没等到回音的不当作存好了：改回原来的内容也要再存一次", async () => {
+    const { write } = start();
+    write("原来的");
+    await typingStops();
+    await requests[0].answer();
+    write("改过的");
+    await typingStops();
+    server.set("new", "改过的");
+    await requests[1].answer("cut");
+    write("原来的");
+    await typingStops();
+    await requests[2].answer();
+    expect(server.get("new")).toBe("原来的");
+  });
+
+  test("关页面时在路上的、排着的和没存的合成一次发出去", async () => {
     const { saver, write } = start();
     write("第一版");
     await typingStops();
     write("第二版");
+    await typingStops();
     saver.leave();
     await settle();
     expect(requests.map((r) => r.body)).toEqual(["第一版", "第二版"]);

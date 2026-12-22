@@ -291,7 +291,6 @@ export async function createPost(
   const id = await db.transaction().execute(async (trx) => {
     assertAllowed(threadRules.reply({ viewer, staff: false }, await lockThread(trx, threadId)));
     if (actor.via === "web") await discardDraft(trx, viewer.id, threadId);
-    await countActive(trx, actor, at);
     if (replyTo !== undefined) {
       const target = await trx
         .selectFrom("posts")
@@ -330,7 +329,9 @@ export async function createPost(
     if (anonymous) await aliasIn(trx, threadId, viewer.id);
     await linkUploads(trx, post.id, images);
     if (input.source) await linkSource(trx, input.source, threadId, post.id);
+    // In the order reading writes them, or the two at once would wait for each other.
     await addReadFloors(trx, viewer.id, threadId, [[numbered.floor_count, numbered.floor_count]]);
+    await countActive(trx, actor, at);
     await indexPost(trx, post.id);
     if (status === "visible") await publishPost(trx, post.id, { mentions });
     else await contentPending(trx, post.id);
