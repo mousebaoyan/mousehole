@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { data, redirect, useLocation, useNavigate } from "react-router";
+import { data, redirect, useNavigate } from "react-router";
 import { ArrowDown, Reply } from "~/components/icons";
 import { apiContext, apiError } from "../api.server.ts";
 import type { UserBrief } from "~/api-types";
@@ -89,10 +89,10 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 export default function Thread({ loaderData }: Route.ComponentProps) {
   // Out here, so what was read carries over the page's fresh starts.
   const read = useReading(loaderData.thread.id, loaderData.thread.read_floors);
-  // Each load starts afresh: a jump to a floor that isn't on the page, or a change to one, which
-  // may come within the second the page was opened.
-  const { key } = useLocation();
-  return <ThreadPage key={`${key}:${loaderData.now}`} {...loaderData} read={read} />;
+  // Each load starts afresh: a jump to a floor that isn't on the page, or a change to one.
+  const [load, setLoad] = useState({ data: loaderData, nth: 1 });
+  if (load.data !== loaderData) setLoad({ data: loaderData, nth: load.nth + 1 });
+  return <ThreadPage key={load.nth} {...loaderData} read={read} />;
 }
 
 // `read` is null for guests, whose reading isn't tracked.
