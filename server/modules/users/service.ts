@@ -6,6 +6,8 @@ import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { avatarUrl } from "./avatars.ts";
 import { frameMoves, FRAMES, type Look, SHOWN_BADGES } from "./customization.ts";
+import { TODAY } from "../../platform/beijing.ts";
+import { isAnswer, isCredited } from "../threads/visibility.ts";
 
 // For the bootstrap command: the owner sets the site up before any group is synced (design
 // §10). There is one, with no QQ number.
@@ -226,7 +228,7 @@ export async function getUser(ref: UserRef, viewerId: number | null) {
       "users.people_reached",
       sql<number>`(SELECT coalesce(sum(reads), 0)::integer FROM user_reads
         WHERE user_reads.user_id = users.id
-          AND day > (now() AT TIME ZONE 'Asia/Shanghai')::date - 7)`.as("reads_week"),
+          AND day > ${TODAY} - 7)`.as("reads_week"),
       sql<number>`(SELECT count(*)::integer FROM thread_users
         WHERE thread_users.user_id = users.id AND last_read_at IS NOT NULL)`.as("threads_read"),
       sql<number>`(SELECT count(*)::integer FROM user_follows
@@ -237,10 +239,8 @@ export async function getUser(ref: UserRef, viewerId: number | null) {
         WHERE endorsements.user_id = users.id)`.as("endorsements"),
       sql<number>`(SELECT count(*)::integer FROM posts
         JOIN threads ON threads.id = posts.thread_id
-        WHERE posts.author_id = users.id AND posts.accepted_at IS NOT NULL
-          AND posts.author_id <> threads.author_id AND posts.accepted_by <> posts.author_id
-          AND posts.status = 'visible' AND posts.deleted_at IS NULL AND NOT posts.anonymous
-          AND threads.status = 'visible' AND threads.deleted_at IS NULL)`.as("solved"),
+        WHERE posts.author_id = users.id AND ${isAnswer("posts", "threads")}
+          AND ${isCredited("posts", "threads")})`.as("solved"),
       sql<number>`(SELECT count(DISTINCT badge_id)::integer FROM user_badges
         WHERE user_badges.user_id = users.id)`.as("badge_count"),
       sql<boolean>`EXISTS (SELECT 1 FROM user_follows

@@ -6,6 +6,7 @@ import { AppError } from "../../platform/errors.ts";
 import { excerpt } from "../../platform/markdown.ts";
 import { getSettings } from "../../platform/settings.ts";
 import { recordAudit } from "../audit/service.ts";
+import { isPublic } from "../threads/visibility.ts";
 
 // AI summaries of busy threads, written by the bot plugin's LLM (design §8.18).
 
@@ -26,11 +27,7 @@ function notFound() {
 
 // Public threads that can have one; lotteries are only people taking part.
 function summarizable() {
-  return db
-    .selectFrom("threads")
-    .where("threads.deleted_at", "is", null)
-    .where("threads.status", "=", "visible")
-    .where("threads.kind", "<>", "lottery");
+  return db.selectFrom("threads").where(isPublic("threads")).where("threads.kind", "<>", "lottery");
 }
 
 // The latest active first, once quiet; none while summaries are off.
@@ -87,8 +84,7 @@ export async function summarySource(threadId: number, reach: number) {
     .selectFrom("posts")
     .select(["floor", "author_id", "html", "like_count", "accepted_at"])
     .where("thread_id", "=", threadId)
-    .where("status", "=", "visible")
-    .where("deleted_at", "is", null)
+    .where(isPublic("posts"))
     .orderBy("floor")
     .execute();
   return {
@@ -198,8 +194,7 @@ export async function setSummaryDisabled(actor: Actor, threadId: number, disable
 // Some floor of the thread is by someone who keeps theirs from guests (design §8.10), who then
 // aren't shown its summary.
 const KEPT_FROM_GUESTS = sql<boolean>`EXISTS (SELECT 1 FROM posts JOIN users ON users.id = posts.author_id
-  WHERE posts.thread_id = thread_summaries.thread_id AND posts.status = 'visible'
-    AND posts.deleted_at IS NULL AND users.hide_from_guests)`;
+  WHERE posts.thread_id = thread_summaries.thread_id AND ${isPublic("posts")} AND users.hide_from_guests)`;
 
 // For a thread's page: its summary, unless summaries are off, or the reader is a guest kept from
 // it. Moderators also learn whether it was turned off.

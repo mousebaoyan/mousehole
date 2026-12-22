@@ -5,6 +5,7 @@ import { GUEST, type Actor } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
+import { isPublic } from "../threads/visibility.ts";
 
 const BOARD = [
   "id",
@@ -257,7 +258,7 @@ export async function mergeTag(actor: Actor, id: number, into: number) {
       UPDATE tags SET thread_count = (
         SELECT count(*) FROM thread_tags JOIN threads ON threads.id = thread_tags.thread_id
         WHERE thread_tags.tag_id = tags.id
-          AND threads.deleted_at IS NULL AND threads.status = 'visible')
+          AND ${isPublic("threads")})
       WHERE id = ${into}`.execute(trx);
 
     await recordAudit(trx, actor, {

@@ -17,6 +17,7 @@ import { whyUnmergeable } from "./merge-rules.ts";
 import { countThread } from "./counters.ts";
 import { getThread } from "./service.ts";
 import { saveThreadChange } from "./editing.ts";
+import { isPublic } from "./visibility.ts";
 
 // A moderator merges one thread into another (design §8.20): its floors join the other's, all
 // numbered anew by when they were posted, and it is gone, its old address leading to where its
@@ -118,7 +119,7 @@ export async function mergeThread(
       )
       .where("id", "<>", opening)
       .where("reply_to_id", "is", null)
-      .returning(sql<boolean>`status = 'visible' AND deleted_at IS NULL`.as("counted"))
+      .returning(isPublic("posts").as("counted"))
       .execute();
     await trx
       .updateTable("posts")

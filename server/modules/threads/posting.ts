@@ -31,6 +31,7 @@ import {
   getThread,
   levelRequired,
 } from "./service.ts";
+import { dayStart, TODAY } from "../../platform/beijing.ts";
 
 // Longest Markdown a post may have.
 export const MAX_BODY = 30_000;
@@ -116,7 +117,7 @@ export async function assertWithinL0(
     .where("deleted_at", "is", null)
     .where("via", "<>", "qq")
     .where("floor", kind === "thread" ? "=" : ">", 1)
-    .where("created_at", ">=", sql<Date>`date_trunc('day', now(), 'Asia/Shanghai')`)
+    .where("created_at", ">=", dayStart(TODAY))
     .executeTakeFirstOrThrow();
   if (today.count >= L0_PER_DAY[kind]) {
     const what = kind === "thread" ? "个帖子" : "条回复";
@@ -130,19 +131,18 @@ export const AGENT_PER_DAY = { thread: 5, reply: 30 };
 
 async function assertWithinAgentLimit(actor: Actor, kind: "thread" | "reply") {
   if (actor.via !== "agent") return;
-  const dayStart = sql<Date>`date_trunc('day', now(), 'Asia/Shanghai')`;
   const today = await db
     .selectFrom("posts")
     .select([
       sql<number>`count(*)::integer`.as("count"),
-      sql<number>`ceil(extract(epoch FROM ${dayStart} + interval '1 day' - now()))::integer`.as(
+      sql<number>`ceil(extract(epoch FROM ${dayStart(TODAY)} + interval '1 day' - now()))::integer`.as(
         "left",
       ),
     ])
     .where("author_id", "=", actor.userId)
     .where("via", "=", "agent")
     .where("floor", kind === "thread" ? "=" : ">", 1)
-    .where("created_at", ">=", dayStart)
+    .where("created_at", ">=", dayStart(TODAY))
     .executeTakeFirstOrThrow();
   if (today.count < AGENT_PER_DAY[kind]) return;
   const what = kind === "thread" ? "个帖子" : "条回复";

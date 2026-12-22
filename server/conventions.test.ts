@@ -40,3 +40,24 @@ test("代码里的错误码都写进了 api.md", () => {
   expect(codes).toContain("internal_error");
   expect([...codes].filter((code) => !new RegExp(`\\b${code}\\b`).test(api))).toEqual([]);
 });
+
+test("公开、被采纳和北京时间的写法只在各自的文件里", () => {
+  const rules = [
+    {
+      home: "modules/threads/visibility.ts",
+      pattern:
+        /status(?:"\), "=", "|", "=", "| = ')visible["']\)?\s*(?:AND|\.where\()\s*[\w."]*deleted_at/,
+    },
+    {
+      home: "modules/threads/visibility.ts",
+      pattern:
+        /deleted_at(?:", "is", null\)\s*\.where\("| IS NULL\s+AND )[\w.]*status(?:", "=", "| = ')visible/,
+    },
+    { home: "modules/threads/visibility.ts", pattern: /accepted_by\S*\s*(?:<>|", "<>")/ },
+    { home: "platform/beijing.ts", pattern: /Asia\/Shanghai/ },
+  ];
+  for (const { home, pattern } of rules) {
+    const files = sources.filter(({ text }) => pattern.test(text)).map(({ file }) => file);
+    expect(files.filter((file) => file !== home)).toEqual([]);
+  }
+});

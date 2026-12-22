@@ -18,6 +18,7 @@ import {
   userBriefs,
   writer,
 } from "../users/service.ts";
+import { isShown } from "../threads/visibility.ts";
 
 // ---- Mutes and bans; see design §6.4. Moderators mute, admins also ban; only ordinary members
 // can be either, so staff are demoted first.
@@ -345,10 +346,7 @@ function flaggedFloors() {
     .selectFrom("archive_flags")
     .innerJoin("posts", "posts.id", "archive_flags.post_id")
     .innerJoin("threads", "threads.id", "posts.thread_id")
-    .where("posts.deleted_at", "is", null)
-    .where("posts.status", "=", "visible")
-    .where("threads.deleted_at", "is", null)
-    .where("threads.status", "=", "visible");
+    .where(isShown("posts", "threads"));
 }
 
 // For moderators: the most flagged first, then the latest flagged.

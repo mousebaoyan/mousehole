@@ -13,21 +13,22 @@ import {
   type Recent,
   type Totals,
 } from "./rules.ts";
+import { TODAY } from "../../platform/beijing.ts";
+import { isPublic } from "../threads/visibility.ts";
 
 // Levels go up as people are active and, for L4, down again; see design §6.6.
 
 const DAY_MS = 86_400_000;
 const SINCE = sql<Date>`now() - make_interval(days => ${RECENT_DAYS})`;
 // The last RECENT_DAYS days in Beijing time, today included.
-const FIRST_DAY = sql<Date>`(now() AT TIME ZONE 'Asia/Shanghai')::date - ${RECENT_DAYS - 1}::integer`;
+const FIRST_DAY = sql<Date>`${TODAY} - ${RECENT_DAYS - 1}::integer`;
 
 // Other people's public threads someone replied in publicly, each counted once.
 function threadsReplied(recent: boolean) {
   return sql<number>`(SELECT count(DISTINCT posts.thread_id)::integer FROM posts
     JOIN threads ON threads.id = posts.thread_id
-    WHERE posts.author_id = users.id AND posts.floor > 1 AND posts.status = 'visible'
-      AND posts.deleted_at IS NULL AND threads.author_id <> users.id
-      AND threads.status = 'visible' AND threads.deleted_at IS NULL
+    WHERE posts.author_id = users.id AND posts.floor > 1 AND ${isPublic("posts")} AND threads.author_id <> users.id
+      AND ${isPublic("threads")}
       ${recent ? sql`AND posts.created_at > ${SINCE}` : sql``})`;
 }
 
@@ -119,7 +120,7 @@ export async function promoteActive() {
   const active = db
     .selectFrom("user_days")
     .select("user_id")
-    .where("day", ">=", sql<Date>`(now() AT TIME ZONE 'Asia/Shanghai')::date - 1`);
+    .where("day", ">=", sql<Date>`${TODAY} - 1`);
   const rows = await automatic()
     .where("users.id", "in", active)
     .where("users.level", "<", 4)

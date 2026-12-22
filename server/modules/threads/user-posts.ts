@@ -4,6 +4,7 @@ import { excerpt } from "../../platform/markdown.ts";
 import { shownToGuests } from "../users/service.ts";
 import { PAGE_SIZE } from "./lists.ts";
 import { EXCERPT, visibleThreads } from "./service.ts";
+import { isAnswer, isPublic } from "./visibility.ts";
 
 // Someone's replies, newest first, with the thread each is in, or only their answers accepted in
 // other people's questions; the cursor is the last one's ID.
@@ -27,13 +28,8 @@ export async function listUserPosts(
     .where("posts.anonymous", "=", false)
     .$if(reach === GUEST, (qb) => qb.where(shownToGuests("posts.author_id")))
     .where("posts.floor", ">", 1)
-    .where("posts.status", "=", "visible")
-    .where("posts.deleted_at", "is", null)
-    .$if(solved, (qb) =>
-      qb
-        .where("posts.accepted_at", "is not", null)
-        .whereRef("posts.author_id", "<>", "threads.author_id"),
-    )
+    .where(isPublic("posts"))
+    .$if(solved, (qb) => qb.where(isAnswer("posts", "threads")))
     .orderBy("posts.id", "desc")
     .limit(PAGE_SIZE);
   if (cursor !== undefined) query = query.where("posts.id", "<", cursor);
@@ -49,8 +45,7 @@ export async function listUserPosts(
 function readableFloors(reach: number) {
   return visibleThreads(reach)
     .innerJoin("posts", "posts.thread_id", "threads.id")
-    .where("posts.status", "=", "visible")
-    .where("posts.deleted_at", "is", null);
+    .where(isPublic("posts"));
 }
 
 const TOP_POSTS = 5;

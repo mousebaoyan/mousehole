@@ -6,6 +6,8 @@ import { checkIn } from "../coins/service.ts";
 import { recordEvent } from "../events/service.ts";
 import { RECENT_DAYS } from "../levels/rules.ts";
 import { recordActive } from "../stats/recording.ts";
+import { dayOf, TODAY } from "../../platform/beijing.ts";
+import { isPublic } from "../threads/visibility.ts";
 
 // A day someone was active, in Beijing time: they visited, read, or had content synced from the
 // groups, on the day it was said there. Returns 1 for the first of a day, which counts as a day
@@ -18,7 +20,7 @@ async function recordDay(
   read: { posts: number; seconds: number } = { posts: 0, seconds: 0 },
   at = sql<Date>`now()`,
 ) {
-  const day = sql<Date>`(${at} AT TIME ZONE 'Asia/Shanghai')::date`;
+  const day = dayOf(at);
   await recordActive(trx, [userId], day, where);
   const first = await trx
     .insertInto("user_days")
@@ -129,7 +131,7 @@ export async function countReading(
 // Levels look back RECENT_DAYS and the weekly mail one week; a few more are kept so a day is never
 // cut short. The reads of the days cleared stay in their authors' totals.
 export async function clearOldDays() {
-  const before = sql<Date>`(now() AT TIME ZONE 'Asia/Shanghai')::date - ${RECENT_DAYS + 5}::integer`;
+  const before = sql<Date>`${TODAY} - ${RECENT_DAYS + 5}::integer`;
   await db.deleteFrom("user_days").where("day", "<", before).execute();
   await sql`
     WITH cleared AS (DELETE FROM user_reads WHERE day < ${before} RETURNING user_id, reads)
@@ -154,8 +156,7 @@ export async function countReadsReceived(
     .select(["author_id", sql<number>`count(*)::integer`.as("reads")])
     .where("thread_id", "=", threadId)
     .where(sql<boolean>`${floors}::int4multirange @> floor`)
-    .where("status", "=", "visible")
-    .where("deleted_at", "is", null)
+    .where(isPublic("posts"))
     .where("anonymous", "=", false)
     .where("author_id", "<>", readerId)
     .groupBy("author_id")
@@ -168,7 +169,7 @@ export async function countReadsReceived(
     .values(
       authors.map((a) => ({
         user_id: a.author_id,
-        day: sql<Date>`(now() AT TIME ZONE 'Asia/Shanghai')::date`,
+        day: TODAY,
         reads: a.reads,
       })),
     )
@@ -190,8 +191,8 @@ export async function recountPeopleReached() {
       JOIN thread_users ON thread_users.thread_id = posts.thread_id
         AND thread_users.read_floors @> posts.floor AND thread_users.user_id <> posts.author_id
       WHERE posts.author_id IN (SELECT user_id FROM user_reads
-          WHERE day = (now() AT TIME ZONE 'Asia/Shanghai')::date)
-        AND posts.status = 'visible' AND posts.deleted_at IS NULL AND NOT posts.anonymous
+          WHERE day = ${TODAY})
+        AND ${isPublic("posts")} AND NOT posts.anonymous
       GROUP BY posts.author_id
     ) reached
     WHERE users.id = reached.author_id AND users.people_reached <> reached.people`.execute(db);
@@ -250,8 +251,7 @@ export async function countThreadReplies(trx: Transaction<DB>, threadId: number,
         .select(["author_id", sql<number>`count(*)::integer`.as("replies")])
         .where("thread_id", "=", threadId)
         .where("floor", ">", 1)
-        .where("status", "=", "visible")
-        .where("deleted_at", "is", null)
+        .where(isPublic("posts"))
         .where("anonymous", "=", false)
         .groupBy("author_id")
         .as("r"),

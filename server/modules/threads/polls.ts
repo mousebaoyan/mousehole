@@ -6,6 +6,7 @@ import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { userBriefs } from "../users/service.ts";
+import { isPublic } from "./visibility.ts";
 
 // The poll under a poll thread's opening post; see design §8.11. Written with the thread, and
 // fixed from then on but for votes and closing.
@@ -267,8 +268,7 @@ export async function listNewPolls(since: Date, until: Date) {
     .select(["threads.id", "threads.title", "polls.voter_count"])
     .where("threads.created_at", ">=", since)
     .where("threads.created_at", "<", until)
-    .where("threads.deleted_at", "is", null)
-    .where("threads.status", "=", "visible")
+    .where(isPublic("threads"))
     .where("threads.locked", "=", false)
     .where("boards.read_level", "=", 0)
     .where("polls.closed_at", "is", null)

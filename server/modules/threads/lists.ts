@@ -5,6 +5,7 @@ import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { getBoard, getTagId } from "../boards/service.ts";
 import { needsLevelToRead, selectThreads, visibleThreads, withUsers } from "./service.ts";
+import { isPublic } from "./visibility.ts";
 
 export const PAGE_SIZE = 30;
 
@@ -32,8 +33,7 @@ async function hotIds() {
     .selectFrom("threads")
     .select("id")
     .where("created_at", ">", sql<Date>`now() - interval '7 days'`)
-    .where("deleted_at", "is", null)
-    .where("status", "=", "visible")
+    .where(isPublic("threads"))
     .orderBy(
       sql`(reply_count * 2 + like_count + view_count / 20.0 + 1)
         / power(extract(epoch FROM now() - created_at) / 3600 + 2, 1.5)`,

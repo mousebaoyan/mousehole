@@ -21,6 +21,8 @@ import {
   levelPower,
   postNotFound,
 } from "./service.ts";
+import { isPublic } from "./visibility.ts";
+import { dayStart, TODAY } from "../../platform/beijing.ts";
 
 // Review: see design §8.4. In a board reviewed before publishing, what anyone but a
 // moderator posts waits as pending. Content becoming visible is counted, indexed and told of;
@@ -186,8 +188,7 @@ export async function holdReported(trx: Transaction<DB>, postId: number, reporte
     .updateTable("posts")
     .set({ status: "hidden" })
     .where("id", "=", postId)
-    .where("status", "=", "visible")
-    .where("deleted_at", "is", null)
+    .where(isPublic("posts"))
     .returning("id")
     .executeTakeFirst();
   if (held) await withdrawPost(trx, postId, reporterId, "被举报，等待版主处理");
@@ -361,17 +362,14 @@ export async function listModerated(status: "pending" | "hidden", cursor: number
 
 // For the admin overview: what was published today, Beijing time, and what waits for review.
 export async function contentStats() {
-  const today = sql<Date>`date_trunc('day', now() AT TIME ZONE 'Asia/Shanghai')
-    AT TIME ZONE 'Asia/Shanghai'`;
   const published = await db
     .selectFrom("posts")
     .select([
       sql<number>`count(*) FILTER (WHERE floor = 1)::integer`.as("threads"),
       sql<number>`count(*) FILTER (WHERE floor > 1)::integer`.as("posts"),
     ])
-    .where("created_at", ">=", today)
-    .where("status", "=", "visible")
-    .where("deleted_at", "is", null)
+    .where("created_at", ">=", dayStart(TODAY))
+    .where(isPublic("posts"))
     .executeTakeFirstOrThrow();
   const { pending } = await db
     .selectFrom("posts")

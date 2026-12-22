@@ -10,6 +10,7 @@ import { shownToGuests, userBriefs, writer } from "../users/service.ts";
 import { replyAnonymity } from "./anonymity.ts";
 import { getLottery } from "./lotteries.ts";
 import { getPoll } from "./polls.ts";
+import { isPublic } from "./visibility.ts";
 
 export const FLOOR_BATCH = 20;
 // Characters of a reply shown where it is listed away from its thread.
@@ -98,8 +99,7 @@ export function selectThreads(from: ReturnType<typeof openableThreads>, userId: 
       SELECT coalesce(array_agg(author_id ORDER BY last_floor DESC), '{}') FROM (
         SELECT author_id, max(floor) AS last_floor FROM (
           SELECT author_id, floor FROM posts
-          WHERE posts.thread_id = threads.id AND posts.status = 'visible'
-            AND posts.deleted_at IS NULL AND NOT posts.anonymous
+          WHERE posts.thread_id = threads.id AND ${isPublic("posts")} AND NOT posts.anonymous
           ORDER BY floor DESC LIMIT 20
         ) recent
         WHERE author_id <> threads.author_id

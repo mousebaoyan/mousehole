@@ -19,6 +19,7 @@ import { RECENT_DAYS } from "../levels/rules.ts";
 import { daysOf, METHOD_NAMES, tierName, type Method } from "../sponsors/rules.ts";
 import { anonymousBrief } from "../users/service.ts";
 import { NOTIFICATION_LABELS, type NotificationType } from "./types.ts";
+import { isAnswer, isCredited, isPublic } from "../threads/visibility.ts";
 
 // What reminder emails say (design §8.6); service.ts decides who gets them.
 
@@ -183,19 +184,14 @@ function aboutFloor(trx: Transaction<DB>, notice: Notice) {
         JOIN tags ON tags.id = thread_tags.tag_id
         WHERE thread_tags.thread_id = threads.id ORDER BY tags.id)`.as("tags"),
       sql<number>`(SELECT count(DISTINCT p.author_id)::integer FROM posts p
-        WHERE p.thread_id = threads.id AND p.status = 'visible' AND p.deleted_at IS NULL)`.as(
-        "participants",
-      ),
+        WHERE p.thread_id = threads.id AND ${isPublic("p")})`.as("participants"),
       "users.display_name as actor_name",
       "users.level as actor_level",
       "author.thread_count as author_threads",
       "author.people_reached as author_reached",
       sql<number>`(SELECT count(*)::integer FROM posts p JOIN threads t ON t.id = p.thread_id
-        WHERE p.author_id = author.id AND p.accepted_at IS NOT NULL AND p.author_id <> t.author_id
-          AND p.accepted_by <> p.author_id
-          AND p.status = 'visible'
-          AND p.deleted_at IS NULL AND NOT p.anonymous
-          AND t.status = 'visible' AND t.deleted_at IS NULL)`.as("author_accepted"),
+        WHERE p.author_id = author.id AND ${isAnswer("p", "t")}
+          AND ${isCredited("p", "t")})`.as("author_accepted"),
     ])
     .where("posts.id", "=", notice.postId)
     .executeTakeFirstOrThrow();

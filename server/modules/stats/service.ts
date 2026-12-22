@@ -1,7 +1,9 @@
 import { type RawBuilder, sql } from "kysely";
 import { db } from "../../platform/db.ts";
 import { deviceSummary } from "../auth/device.ts";
-import { daysAgo, GUEST, PEOPLE, type Sent, startOf, TODAY } from "./recording.ts";
+import { daysAgo, GUEST, PEOPLE, type Sent, startOf } from "./recording.ts";
+import { dayOf, dayStart, TODAY } from "../../platform/beijing.ts";
+import { isPublic, isShown } from "../threads/visibility.ts";
 
 // The admin's stats (design §10.1), summed up over a range of days.
 
@@ -21,7 +23,7 @@ async function series(range: Range) {
   const since = startOf(2 * range);
   // Joins to and departures from the enabled groups, each group counted on its own.
   const groupChanges = (column: "joined_at" | "left_at") => sql`
-    SELECT (${sql.ref(column)} AT TIME ZONE 'Asia/Shanghai')::date AS day, count(*) AS n
+    SELECT ${dayOf(sql.ref(column))} AS day, count(*) AS n
     FROM group_members
     JOIN qq_groups ON qq_groups.id = group_members.group_id AND qq_groups.enabled
     JOIN users ON users.id = group_members.user_id
@@ -55,12 +57,12 @@ async function series(range: Range) {
       WHERE a.day >= ${first} AND ${PEOPLE}
       GROUP BY a.day
     ), activations AS (
-      SELECT (activated_at AT TIME ZONE 'Asia/Shanghai')::date AS day, count(*) AS n
+      SELECT ${dayOf(sql.ref("activated_at"))} AS day, count(*) AS n
       FROM users WHERE activated_at >= ${since} AND ${PEOPLE}
       GROUP BY 1
     ), joins AS (${groupChanges("joined_at")}), leaves AS (${groupChanges("left_at")}),
     logins AS (
-      SELECT (a.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,
+      SELECT ${dayOf(sql.ref("a.created_at"))} AS day,
         count(*) FILTER (WHERE a.data->>'method' = 'code') AS code,
         count(*) FILTER (WHERE a.data->>'method' = 'link') AS link,
         count(*) FILTER (WHERE a.data->>'method' = 'email') AS email
@@ -160,10 +162,9 @@ async function retention() {
     w8: number | null;
   }>`
     WITH cohort AS (
-      SELECT users.id, date_trunc('week', activated_at AT TIME ZONE 'Asia/Shanghai')::date AS week
+      SELECT users.id, date_trunc('week', ${dayOf(sql.ref("activated_at"))}::timestamp)::date AS week
       FROM users
-      WHERE activated_at >= (date_trunc('week', now() AT TIME ZONE 'Asia/Shanghai')
-          - interval '11 weeks') AT TIME ZONE 'Asia/Shanghai'
+      WHERE activated_at >= ${dayStart(sql<Date>`date_trunc('week', ${TODAY}::timestamp) - interval '11 weeks'`)}
         AND ${PEOPLE}
     )
     SELECT week::text AS week, count(*)::integer AS size,
@@ -280,8 +281,7 @@ function noContent(): Content {
 }
 
 // Shown and not deleted, in a thread that is too.
-export const PUBLIC = sql<boolean>`p.status = 'visible' AND p.deleted_at IS NULL
-  AND t.status = 'visible' AND t.deleted_at IS NULL`;
+export const PUBLIC = isShown("p", "t");
 
 // Each day of the range and the one before it that had any.
 async function content(range: Range) {
@@ -295,14 +295,14 @@ async function content(range: Range) {
     SELECT day::text AS day, via, sum(threads)::integer AS threads,
       sum(replies)::integer AS replies, sum(reactions)::integer AS reactions
     FROM (
-      SELECT (p.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day, p.via,
+      SELECT ${dayOf(sql.ref("p.created_at"))} AS day, p.via,
         count(*) FILTER (WHERE p.floor = 1) AS threads,
         count(*) FILTER (WHERE p.floor > 1) AS replies, 0 AS reactions
       FROM posts p JOIN threads t ON t.id = p.thread_id
       WHERE p.created_at >= ${startOf(2 * range)} AND ${PUBLIC}
       GROUP BY 1, 2
       UNION ALL
-      SELECT (r.created_at AT TIME ZONE 'Asia/Shanghai')::date, r.via, 0, 0, count(*)
+      SELECT ${dayOf(sql.ref("r.created_at"))}, r.via, 0, 0, count(*)
       FROM reactions r JOIN posts p ON p.id = r.post_id JOIN threads t ON t.id = p.thread_id
       WHERE r.created_at >= ${startOf(2 * range)} AND ${PUBLIC}
       GROUP BY 1, 2
@@ -334,11 +334,10 @@ async function questions(range: Range) {
       SELECT t.created_at, t.accepted_count, (
         SELECT min(p.created_at) FROM posts p
         WHERE p.thread_id = t.id AND p.floor > 1 AND p.author_id <> t.author_id
-          AND p.created_at >= t.created_at AND p.status = 'visible' AND p.deleted_at IS NULL
+          AND p.created_at >= t.created_at AND ${isPublic("p")}
       ) AS answered_at
       FROM threads t JOIN posts o ON o.thread_id = t.id AND o.floor = 1
-      WHERE t.kind = 'question' AND o.via <> 'qq' AND t.status = 'visible'
-        AND t.deleted_at IS NULL AND t.created_at >= ${startOf(2 * range)}
+      WHERE t.kind = 'question' AND o.via <> 'qq' AND ${isPublic("t")} AND t.created_at >= ${startOf(2 * range)}
     ) q
     GROUP BY 1`.execute(db);
   const of = (recent: boolean): Questions => {

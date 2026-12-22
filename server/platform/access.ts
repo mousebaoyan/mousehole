@@ -1,5 +1,6 @@
 import { AppError } from "./errors.ts";
 import { BOT_NAME, STAFF } from "./site.ts";
+import { localTime } from "./beijing.ts";
 
 // A mute or ban in force; see design §6.4. One whose time is up no longer counts.
 export type Restriction = { type: "mute" | "ban"; until: Date | null } | null;
@@ -149,9 +150,7 @@ export function reachOf(viewer: Viewer | null, token: Token | null) {
 export function assertNotMuted(viewer: Viewer) {
   const r = viewer.restriction;
   if (r?.type !== "mute") return;
-  const until = r.until
-    ? `，到 ${r.until.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })} 解除`
-    : "";
+  const until = r.until ? `，到 ${localTime(r.until)} 解除` : "";
   throw new AppError(403, "muted", `你已被禁言${until}`);
 }
 

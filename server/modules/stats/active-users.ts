@@ -2,6 +2,7 @@ import { sql } from "kysely";
 import { db } from "../../platform/db.ts";
 import { daysAgo, PEOPLE, startOf } from "./recording.ts";
 import { PUBLIC, type Range } from "./service.ts";
+import { isAnswer } from "../threads/visibility.ts";
 
 // Active users: who did the most on the forum itself over the range (design §10.1). Nothing
 // archived from the groups or left through the bot counts, nor anything anonymous, which would
@@ -47,7 +48,7 @@ export async function activeUsers(range: Range, sort: UserSort, staff: boolean) 
       LEFT JOIN (
         SELECT p.author_id, count(*)::integer AS accepted
         FROM posts p JOIN threads t ON t.id = p.thread_id
-        WHERE p.accepted_at >= ${since} AND p.accepted_by <> p.author_id AND ${WRITTEN}
+        WHERE p.accepted_at >= ${since} AND ${isAnswer("p", "t")} AND ${WRITTEN}
         GROUP BY p.author_id
       ) a ON a.author_id = users.id
       LEFT JOIN (

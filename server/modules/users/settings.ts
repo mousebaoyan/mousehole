@@ -21,6 +21,7 @@ import {
   unlockedFrames,
 } from "./customization.ts";
 import { findUserId, userNotFound } from "./service.ts";
+import { isPublic } from "../threads/visibility.ts";
 
 // One's own settings: see design §6.1 and §9.
 
@@ -65,7 +66,7 @@ export async function getSettings(userId: number) {
       sql<{ id: number; title: string }[]>`(SELECT coalesce(json_agg(json_build_object(
           'id', t.id, 'title', t.title) ORDER BY array_position(users.pins, t.id)), '[]')
         FROM threads t
-        WHERE t.id = ANY(users.pins) AND t.deleted_at IS NULL AND t.status = 'visible')`.as("pins"),
+        WHERE t.id = ANY(users.pins) AND ${isPublic("t")})`.as("pins"),
       "showcase",
       "weekly_email",
       sql<
@@ -244,8 +245,7 @@ async function assertPinnable(trx: Transaction<DB>, userId: number, threadIds: n
     .where("id", "=", sql<number>`any(${threadIds}::integer[])`)
     .where("author_id", "=", userId)
     .where("author_anonymous", "=", false)
-    .where("deleted_at", "is", null)
-    .where("status", "=", "visible")
+    .where(isPublic("threads"))
     .executeTakeFirstOrThrow();
   if (pinnable !== threadIds.length) {
     throw new AppError(400, "thread_not_pinnable", "代表作只能选自己公开发布的帖子");

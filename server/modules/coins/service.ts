@@ -12,6 +12,8 @@ import {
   PER_LIKER,
   type Period,
 } from "./rules.ts";
+import { dayOf, dayStart, TODAY } from "../../platform/beijing.ts";
+import { isAnswer, isCredited } from "../threads/visibility.ts";
 
 // Coins (design §8.17): earned for coming by, for others' reactions, for accepted answers and for
 // answering bounties, and spent on questions and moving looks. Other modules call in within their own transactions; this
@@ -21,7 +23,6 @@ const PAGE = 50;
 const BOARD_SIZE = 50;
 const SETTLED = "coins";
 
-const TODAY = sql<Date>`(now() AT TIME ZONE 'Asia/Shanghai')::date`;
 // Who earns: members, not bots nor the owner, as u.
 const EARNER = sql`u.member_status = 'member' AND u.role NOT IN ('bot', 'owner')`;
 
@@ -74,7 +75,7 @@ export async function spendCoins(
 export async function settleCoins() {
   const { rows } = await sql<{ day: string }>`
     SELECT d::date::text AS day FROM generate_series(
-      coalesce((SELECT (ran_at AT TIME ZONE 'Asia/Shanghai')::date + 1 FROM job_runs
+      coalesce((SELECT ${dayOf(sql.ref("ran_at"))} + 1 FROM job_runs
         WHERE name = ${SETTLED}), ${TODAY} - 1),
       ${TODAY} - 1, interval '1 day') d`.execute(db);
   for (const { day } of rows) await settleDay(day);
@@ -87,12 +88,11 @@ export async function settleCoins() {
 // answer accepted by its own author, the asker or a moderator, marks the question solved and earns
 // nothing (design §8.1).
 async function settleDay(day: string) {
-  const start = sql<Date>`(${day}::date::timestamp AT TIME ZONE 'Asia/Shanghai')`;
+  const start = dayStart(sql<Date>`${day}::date`);
   const end = sql<Date>`${start} + interval '1 day'`;
-  const shown = sql`p.status = 'visible' AND p.deleted_at IS NULL AND NOT p.anonymous
-    AND t.status = 'visible' AND t.deleted_at IS NULL`;
+  const shown = isCredited("p", "t");
   const accepted = sql`p.accepted_at >= ${start} AND p.accepted_at < ${end}
-    AND p.accepted_by <> p.author_id`;
+    AND ${isAnswer("p", "t")}`;
   await db.transaction().execute(async (trx) => {
     await sql`
       WITH earned AS (
@@ -107,7 +107,7 @@ async function settleDay(day: string) {
         UNION ALL
         SELECT DISTINCT p.author_id, 'accepted', ${ACCEPTED}::integer, NULL::integer
         FROM posts p JOIN threads t ON t.id = p.thread_id
-        WHERE ${accepted} AND ${shown} AND p.author_id <> t.author_id
+        WHERE ${accepted} AND ${shown}
         UNION ALL
         SELECT * FROM (
           SELECT DISTINCT ON (p.author_id) p.author_id, 'bounty',

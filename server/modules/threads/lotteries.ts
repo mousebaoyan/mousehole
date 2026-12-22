@@ -9,6 +9,7 @@ import { recordAudit } from "../audit/service.ts";
 import { notifyLottery } from "../notifications/service.ts";
 import { userBriefs } from "../users/service.ts";
 import { lotteryDrawn } from "./events.ts";
+import { isPublic } from "./visibility.ts";
 
 // The lottery under a lottery thread's opening post; see design §8.13. Written with the thread and
 // fixed from then on; the forum draws it at its time, in an order anyone can check.
@@ -96,8 +97,7 @@ function repliers(lottery: Pick<Row, "thread_id" | "draws_at">) {
     .select(["author_id", sql<Date>`min(created_at)`.as("created_at")])
     .where("thread_id", "=", lottery.thread_id)
     .where("floor", ">", 1)
-    .where("status", "=", "visible")
-    .where("deleted_at", "is", null)
+    .where(isPublic("posts"))
     .where("created_at", "<=", lottery.draws_at)
     .groupBy("author_id");
 }
@@ -295,8 +295,7 @@ export async function drawDue() {
     .where("lotteries.drawn_at", "is", null)
     .where("lotteries.cancelled_at", "is", null)
     .where("lotteries.draws_at", "<=", sql<Date>`now()`)
-    .where("threads.deleted_at", "is", null)
-    .where("threads.status", "=", "visible")
+    .where(isPublic("threads"))
     .execute();
   for (const { thread_id } of due) await draw(thread_id);
 }
