@@ -41,21 +41,18 @@ import { ReviewItems, type Review } from "./review-items.tsx";
 
 // `parent` is the floor this one replies to when it is on the page; otherwise it is fetched when
 // the reader opens it. The floors that reply to this one are fetched the same way.
-// `manage` holds what the reader may do to this floor besides replying: edit it, delete it,
-// read its edit history, delete the whole thread from its opening post, remove other
-// people's boosts, accept it as the answer, review it. `unread` is left out for guests, whose
-// reading isn't tracked; `onReply` for a thread that isn't public yet. `landed` is whether the page
-// was opened at this floor.
+// `removable` is whether the reader may delete it, the opening post with its thread. `unread` is
+// left out for guests, whose reading isn't tracked; `onReply` when the thread takes no replies.
+// `landed` is whether the page was opened at this floor.
 export function PostCard({
   post,
   threadId,
   op,
-  accepted,
   unread,
   landed,
   now,
   parent,
-  manage,
+  removable,
   self,
   card,
   onReply,
@@ -68,20 +65,11 @@ export function PostCard({
   post: PostItem;
   threadId: number;
   op: boolean;
-  accepted: boolean;
   unread: boolean | undefined;
   landed: boolean;
   now: number;
   parent: PostItem | undefined;
-  manage: {
-    edit: boolean;
-    remove: boolean;
-    history: boolean;
-    deleteThread: boolean;
-    moderate: boolean;
-    accept: boolean;
-    review: boolean;
-  };
+  removable: boolean;
   self: Self;
   // A poll's or lottery's card, under its opening post.
   card: ReactNode;
@@ -115,10 +103,11 @@ export function PostCard({
   const reaction = useReaction(post, threadId);
   const boosts = useBoosts(post, threadId, self);
   const own = isMine(post.author, me, self.alias);
-  // A hidden floor can't be accepted, only taken back. The asker accepting their own reply only
-  // marks the question solved, so that is tucked in the menu; a moderator's own reply in someone
-  // else's question gets the button like anyone's (design §8.1).
-  const acceptable = manage.accept && (accepted || post.status === "visible");
+  const { accepted } = post;
+  // The asker accepting their own reply only marks the question solved, so that is tucked in the
+  // menu; a moderator's own reply in someone else's question gets the button like anyone's (design
+  // §8.1).
+  const acceptable = post.can.includes("accept");
   const askers = own && op;
   const shown = useShown();
   const author = shown(post.author);
@@ -283,7 +272,7 @@ export function PostCard({
             </span>
           )}
           {post.edited_at !== null &&
-            (manage.history ? (
+            (post.can.includes("history") ? (
               <button
                 type="button"
                 aria-label="编辑记录"
@@ -388,7 +377,7 @@ export function PostCard({
             >
               {(close) => (
                 <>
-                  {manage.edit && (
+                  {post.can.includes("edit") && (
                     <button
                       type="button"
                       className={menuItem}
@@ -413,10 +402,10 @@ export function PostCard({
                       <CircleCheck /> {accepted ? "取消采纳" : "采纳为答案"}
                     </button>
                   )}
-                  {manage.review && (
+                  {post.can.includes("review") && (
                     <ReviewItems status={post.status} close={close} onReview={onReview} />
                   )}
-                  {(post.floor === 1 ? manage.deleteThread : manage.remove) && (
+                  {removable && (
                     <button
                       type="button"
                       className={cn(menuItem, "text-destructive [&_svg]:text-destructive")}
@@ -457,7 +446,7 @@ export function PostCard({
                 key={"anonymous" in b.user ? `a${b.user.number}` : b.user.id}
                 boost={b}
                 threadId={threadId}
-                removable={manage.moderate && !isMine(b.user, me, self.alias)}
+                removable={post.can.includes("remove_boosts") && !isMine(b.user, me, self.alias)}
                 onReport={
                   me && !isMine(b.user, me, self.alias) && b.id !== null
                     ? reportBoost(b.id, b.body)
@@ -501,7 +490,7 @@ export function PostCard({
       {reporting && (
         <ReportDialog threadId={threadId} target={reporting} onClose={() => setReporting(null)} />
       )}
-      {post.edited_at !== null && manage.history && (
+      {post.edited_at !== null && post.can.includes("history") && (
         <HistoryDialog ref={history} floor={post.floor} revisions={historyFetcher.data} now={now} />
       )}
     </li>

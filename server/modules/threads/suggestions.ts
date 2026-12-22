@@ -4,10 +4,11 @@ import type { Actor, Reader, Viewer } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
-import { findTags, getBoard } from "../boards/service.ts";
+import { findTags, getBoard, postingRefusal } from "../boards/service.ts";
 import { notifySuggestion } from "../notifications/service.ts";
 import { userBriefs } from "../users/service.ts";
-import { assertMayChange, assertMayPost, getThread, levelPower } from "./service.ts";
+import { assertAllowed, threadRules } from "./rights.ts";
+import { getThread } from "./service.ts";
 import { saveThreadChange } from "./editing.ts";
 
 // L3 suggests a better title, board or tags for a thread by someone below them; its author or a
@@ -23,16 +24,13 @@ export async function suggestChange(
   input: { title?: string; board?: string; tags?: string[]; reason?: string },
 ) {
   const thread = await getThread(threadId, { reach, id: viewer.id, staff: false });
-  if ((await levelPower(viewer, thread.author_id, thread.author_anonymous)) < 3) {
-    throw new AppError(403, "forbidden", "L3 起才能建议修改等级比自己低的人的帖子");
-  }
-  if (thread.locked) throw new AppError(403, "thread_locked", "帖子已锁定");
+  assertAllowed(threadRules.suggest({ viewer, staff: false }, thread));
   // Only what would change.
   const board =
     input.board === undefined || input.board === thread.board_slug
       ? null
       : await getBoard(input.board, reach);
-  if (board) assertMayPost(viewer, board);
+  if (board) assertAllowed(postingRefusal(viewer, board));
   const title = input.title !== undefined && input.title !== thread.title ? input.title : null;
   const boardId = board?.id ?? null;
   const tags =
@@ -185,7 +183,7 @@ export async function decideSuggestion(
     .executeTakeFirst();
   if (!found) throw new AppError(404, "suggestion_not_found", "修改建议不存在");
   const thread = await getThread(found.thread_id, reader);
-  assertMayChange(reader.staff, viewer, thread.author_id, thread.locked);
+  assertAllowed(threadRules.decide({ viewer, staff: reader.staff }, thread));
 
   await db.transaction().execute(async (trx) => {
     const s = await trx

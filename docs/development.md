@@ -45,6 +45,7 @@ test/                   Vitest 的全局准备：测试用的数据库
 - 关页面时也要送达的请求（阅读记录）不走 action，由浏览器直接用 `fetch` 加 `keepalive: true` 调 `/api/v1`，页面卸载后请求照样发出。同源请求带着 Cookie 和 Origin，认证和 CSRF 检查照常。
 - **接口**（Hono + `@hono/zod-openapi`）：校验参数、认证和鉴权，然后调用服务、返回结果，不写业务逻辑。
 - **服务**：业务逻辑都在这里。一个业务动作一个函数，事务也在这里开。服务不碰 HTTP：不读请求头，不返回响应对象，参数是普通的值，出错就抛业务错误。
+- **谁能做什么**：帖子和楼层的规则都在 `threads/rights.ts`，一条规则一个函数，返回不行的原因或 `null`。服务用它拒绝，接口用同一条算出 `can`（自己能做的操作），页面只按 `can` 显示，不自己按角色和等级算；版块同理，看 `can_read` 和 `can_post`。
 - **数据库**：用 Kysely 访问，类型由 kysely-codegen 生成（`scripts/codegen.ts`）。取值固定的列，类型就是 CHECK 列出的那几个值；代码里的取值列表和它对不上时类型检查通不过。接口的响应也用 `z.enum` 列出取值，不写 `z.string()`，页面才能按值写全。
 - `platform` 不依赖任何业务模块，业务模块可以用 `platform`。
 - 页面只能引用业务模块里不查库的规则和类型（如 `coins/rules.ts`、`users/customization.ts`、`notifications/types.ts`）和 `platform/site.ts`，以及只在服务端的文件里要用的 `auth/routes.ts`、`platform/env.ts`、`platform/log.ts`；`platform` 不能引用业务模块。这两条由 oxlint 检查（`.oxlintrc.json` 的 `overrides`），页面要用新的纯规则文件时把它加进那里。这些文件会打进网页的脚本，所以它们自己也不能引用任何包，由 `server/conventions.test.ts` 检查。

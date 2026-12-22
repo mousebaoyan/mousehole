@@ -8,7 +8,7 @@ import { confirmDialog } from "~/components/ui/dialog";
 import { toast } from "~/components/ui/toast";
 import { UserAvatar } from "~/components/user-avatar";
 import { stamp } from "~/time";
-import { levelName } from "../../server/platform/site.ts";
+import { levelName, reaches, type Role } from "../../server/platform/site.ts";
 
 type Lottery = NonNullable<ThreadDetail["lottery"]>;
 
@@ -27,7 +27,7 @@ export function LotteryCard({
 }: {
   lottery: Lottery;
   threadId: number;
-  me: { id: number; level: number; staff: boolean } | null;
+  me: { id: number; level: number; role: Role } | null;
   canEnter: boolean;
   canCancel: boolean;
   now: number;
@@ -44,7 +44,7 @@ export function LotteryCard({
   const drawn = lottery.drawn_at !== null;
   const open = !drawn && !lottery.cancelled && lottery.draws_at > now;
   const won = me && lottery.prizes.find((p) => p.won_by?.some((u) => u.id === me.id));
-  const leveled = me !== null && (me.staff || me.level >= lottery.min_level);
+  const leveled = me !== null && reaches(me, lottery.min_level);
 
   return (
     <section aria-label="抽奖" className="mt-4 rounded-2xl border bg-secondary/30 p-4">

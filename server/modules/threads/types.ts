@@ -5,6 +5,37 @@ export type ThreadKind = (typeof THREAD_KINDS)[number];
 // Polls and lotteries take a level (design §6.6); 保研定位 is for everyone.
 export const KIND_LEVEL = 2;
 
+// What may be done to a thread and to a floor, as the API lists in `can`: rights.ts has the rules.
+// edit: its title and tags; suggest: a change to them for its author to decide on; feature: pin it
+// and mark it 精华; accept: on a thread, its replies as answers.
+export const THREAD_ACTIONS = [
+  "edit",
+  "suggest",
+  "decide",
+  "move",
+  "lock",
+  "feature",
+  "review",
+  "merge",
+  "delete",
+  "reply",
+  "accept",
+  "vote",
+  "close_poll",
+  "enter_lottery",
+  "cancel_lottery",
+] as const;
+export type ThreadAction = (typeof THREAD_ACTIONS)[number];
+export const POST_ACTIONS = [
+  "edit",
+  "delete",
+  "history",
+  "accept",
+  "review",
+  "remove_boosts",
+] as const;
+export type PostAction = (typeof POST_ACTIONS)[number];
+
 // Whether a thread or floor shows: to everyone, or to its author and moderators only while it waits
 // for review or is hidden (design §8.4).
 export const STATUSES = ["visible", "pending", "hidden"] as const;

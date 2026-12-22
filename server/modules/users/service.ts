@@ -403,6 +403,8 @@ export function anonymousBrief(number: number) {
 type UserBrief = ReturnType<Awaited<ReturnType<typeof userBriefs>>>;
 
 // Who wrote something, as shown: their number in the thread when they wrote it anonymously.
+export type Writer = ReturnType<typeof writer>;
+
 export function writer(user: (id: number) => UserBrief, id: number, alias: number | null) {
   return alias === null ? user(id) : anonymousBrief(alias);
 }

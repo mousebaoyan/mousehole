@@ -23,8 +23,7 @@ import { ThreadHeader } from "./thread-header.tsx";
 import { confirmDialog } from "~/components/ui/dialog";
 import { toast } from "~/components/ui/toast";
 import { browserApi } from "~/browser-api";
-import { isMine, levelPower, RevealContext, sameWriter } from "~/components/writer";
-import { STAFF } from "../../server/platform/site.ts";
+import { isMine, RevealContext, sameWriter } from "~/components/writer";
 
 // Floors come 20 at a time; see design §9.
 const BATCH = 20;
@@ -284,11 +283,9 @@ function ThreadPage({
   const openComposer = useComposer();
   const navigate = useNavigate();
   const me = useMe();
-  const staff = me !== null && STAFF.includes(me.role);
   // How the reader writes here (design §8.12).
   const myAlias = thread.my_alias ?? null;
   const authored = isMine(thread.author, me, myAlias);
-  const power = levelPower(thread.author, me);
   const self = {
     alias: myAlias,
     anonymous: authored ? thread.author_anonymous : thread.anonymous_replies,
@@ -394,17 +391,12 @@ function ThreadPage({
   }
 
   const target = { id: thread.id, title: thread.title, my_anonymity: thread.my_anonymity };
-  // Replies, and answers to accept, wait until the thread itself is public.
-  const published = thread.status === "visible";
-  const accept = thread.kind === "question" && published && (staff || (authored && !thread.locked));
+  // Guests are asked to log in once they press it.
+  const replying = me ? thread.can.includes("reply") : !thread.locked;
   const acceptHint =
-    accept &&
     authored &&
     thread.accepted_floors.length === 0 &&
-    posts.some(
-      (p) =>
-        p.floor > 1 && p.status === "visible" && !p.deleted && !sameWriter(p.author, thread.author),
-    );
+    posts.some((p) => p.can.includes("accept") && !sameWriter(p.author, thread.author));
   const floors: Floors = {
     posts,
     total: thread.floor_count,
@@ -423,13 +415,6 @@ function ThreadPage({
             thread={thread}
             current={current}
             now={now}
-            editable={
-              staff ||
-              (authored && !thread.locked) ||
-              (power >= 4 && (!thread.locked || power >= 5))
-            }
-            staff={staff}
-            power={power}
             acceptHint={acceptHint}
             reveal={
               me?.role === "admin" && anonymity
@@ -458,29 +443,15 @@ function ThreadPage({
                 post={post}
                 threadId={thread.id}
                 op={sameWriter(post.author, thread.author)}
-                accepted={post.accepted}
                 unread={read === null ? undefined : !read.has(post.floor)}
                 landed={post.floor === start}
                 now={now}
                 parent={posts.find((p) => p.id === post.reply_to?.id)}
                 self={self}
-                manage={{
-                  edit:
-                    staff ||
-                    (isMine(post.author, me, myAlias) && !thread.locked) ||
-                    levelPower(post.author, me) >= 5,
-                  remove: staff || (isMine(post.author, me, myAlias) && !thread.locked),
-                  history: staff || isMine(post.author, me, myAlias),
-                  deleteThread:
-                    staff ||
-                    (isMine(post.author, me, myAlias) &&
-                      !thread.locked &&
-                      thread.reply_count === 0),
-                  moderate: staff,
-                  accept: accept && post.floor > 1,
-                  // The opening post is reviewed with its thread, above.
-                  review: staff && published && post.floor > 1,
-                }}
+                // The opening post goes with its thread.
+                removable={
+                  post.floor === 1 ? thread.can.includes("delete") : post.can.includes("delete")
+                }
                 onJump={jump}
                 onEdit={(markdown) =>
                   openComposer({
@@ -520,23 +491,23 @@ function ThreadPage({
                     <PollCard
                       poll={thread.poll}
                       threadId={thread.id}
-                      canVote={me !== null && published && !thread.locked}
-                      canClose={staff || authored}
+                      canVote={thread.can.includes("vote")}
+                      canClose={thread.can.includes("close_poll")}
                       now={now}
                     />
                   ) : thread.lottery ? (
                     <LotteryCard
                       lottery={thread.lottery}
                       threadId={thread.id}
-                      me={me && { id: me.id, level: me.level, staff }}
-                      canEnter={me !== null && published && !thread.locked && !authored}
-                      canCancel={staff || authored}
+                      me={me}
+                      canEnter={thread.can.includes("enter_lottery")}
+                      canCancel={thread.can.includes("cancel_lottery")}
                       now={now}
                     />
                   ) : null
                 }
                 onReply={
-                  published
+                  replying
                     ? () =>
                         openComposer({
                           mode: "reply",
@@ -565,7 +536,7 @@ function ThreadPage({
 
           {/* Lined up with the avatars above. */}
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t px-3 pt-5 sm:px-4">
-            {published && (
+            {replying && (
               <Button
                 size="lg"
                 onClick={() => openComposer({ mode: "reply", thread: target, replyTo: null })}

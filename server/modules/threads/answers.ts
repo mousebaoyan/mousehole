@@ -6,7 +6,8 @@ import { recordAudit } from "../audit/service.ts";
 import { notifyOnPost } from "../notifications/service.ts";
 import { countAnswers } from "./counters.ts";
 import { threadSolved } from "./events.ts";
-import { assertMayChange, assertPublic, getThread } from "./service.ts";
+import { assertAllowed, threadRules } from "./rights.ts";
+import { getThread } from "./service.ts";
 
 // The asker, or a moderator, accepts the floors that answered a question, as many as answered
 // it (design §8.1), or takes one back. Each writer accepted hears of it.
@@ -19,11 +20,7 @@ export async function setAnswer(
   accepted: boolean,
 ) {
   const thread = await getThread(threadId, reader);
-  assertMayChange(reader.staff, viewer, thread.author_id, thread.locked);
-  assertPublic(thread);
-  if (thread.kind !== "question") {
-    throw new AppError(400, "invalid_request", "只有问答帖子能采纳答案");
-  }
+  assertAllowed(threadRules.accept({ viewer, staff: reader.staff }, thread));
   await db.transaction().execute(async (trx) => {
     const answer = await trx
       .updateTable("posts")

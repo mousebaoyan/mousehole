@@ -1,9 +1,8 @@
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
-import { type Actor, EVERY_BOARD, GUEST, type Reader, type Viewer } from "../../platform/access.ts";
+import { type Actor, EVERY_BOARD, GUEST, type Reader } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
-import { STAFF } from "../../platform/site.ts";
 import { recordAudit } from "../audit/service.ts";
 import { readable } from "../boards/service.ts";
 import { shownToGuests, userBriefs, writer } from "../users/service.ts";
@@ -11,7 +10,6 @@ import { replyAnonymity } from "./anonymity.ts";
 import { getLottery } from "./lotteries.ts";
 import { getPoll } from "./polls.ts";
 import { isPublic } from "./visibility.ts";
-import type { Status } from "./types.ts";
 
 export const FLOOR_BATCH = 20;
 // Characters of a reply shown where it is listed away from its thread.
@@ -23,10 +21,6 @@ export function threadNotFound() {
 
 export function postNotFound() {
   return new AppError(404, "post_not_found", "回复不存在");
-}
-
-export function forbidden(message: string) {
-  return new AppError(403, "forbidden", message);
 }
 
 export function levelRequired(message: string) {
@@ -261,7 +255,9 @@ function selectPosts(reader: Reader) {
 
 type PostRow = Awaited<ReturnType<ReturnType<typeof selectPosts>["execute"]>>[number];
 
-async function withPostUsers(rows: PostRow[]) {
+type Visible = Awaited<ReturnType<typeof assertVisible>>;
+
+async function withPostUsers(rows: PostRow[], thread: Visible) {
   const user = await userBriefs(
     rows.flatMap((r) =>
       r.target_author_id === null ? [r.author_id] : [r.author_id, r.target_author_id],
@@ -269,6 +265,7 @@ async function withPostUsers(rows: PostRow[]) {
   );
   return rows.map(({ target_id, target_floor, target_author_id, target_alias, ...post }) => ({
     ...post,
+    thread,
     author: writer(user, post.author_id, post.alias),
     reply_to:
       target_id === null || target_floor === null || target_author_id === null
@@ -286,6 +283,7 @@ export async function assertVisible(threadId: number, reader: Reader, floor = 1)
   const thread = await openableThreads(reader)
     .select([
       "threads.id",
+      "threads.kind",
       "threads.locked",
       "threads.board_id",
       "threads.floor_count",
@@ -337,7 +335,8 @@ export async function listPosts(
   reader: Reader,
   range: { after: number } | { before: number },
 ) {
-  await assertVisible(threadId, reader, "after" in range ? range.after + 1 : range.before - 1);
+  const floor = "after" in range ? range.after + 1 : range.before - 1;
+  const thread = await assertVisible(threadId, reader, floor);
   let query = selectPosts(reader).where("posts.thread_id", "=", threadId).limit(FLOOR_BATCH);
   query =
     "after" in range
@@ -345,14 +344,13 @@ export async function listPosts(
       : query.where("posts.floor", "<", range.before).orderBy("posts.floor", "desc");
   const rows = await query.execute();
   if ("before" in range) rows.reverse();
-  return withPostUsers(rows);
+  return withPostUsers(rows, thread);
 }
 
 export async function getPost(id: number, reader: Reader) {
   const row = await selectPosts(reader).where("posts.id", "=", id).executeTakeFirst();
   if (!row) throw postNotFound();
-  await assertVisible(row.thread_id, reader);
-  const [post] = await withPostUsers([row]);
+  const [post] = await withPostUsers([row], await assertVisible(row.thread_id, reader));
   return post;
 }
 
@@ -367,7 +365,7 @@ export async function listReplies(postId: number, reader: Reader, after: number)
     .orderBy("posts.floor")
     .limit(FLOOR_BATCH)
     .execute();
-  return withPostUsers(rows);
+  return withPostUsers(rows, post.thread);
 }
 
 // For admins: who each number in a thread is. Looking is logged.
@@ -394,43 +392,4 @@ export async function revealAliases(actor: Actor, threadId: number) {
   });
   const user = await userBriefs(rows.map((r) => r.user_id));
   return rows.map((r) => ({ number: r.number, user: user(r.user_id) }));
-}
-
-// ---- Who may post and change what
-
-// Starting threads in a board, or moving them there: some boards are for moderators, some want a
-// level, for reading them and for posting (design §8.1).
-export function assertMayPost(
-  viewer: Viewer,
-  board: { post_role: "user" | "moderator"; read_level: number; post_level: number },
-) {
-  if (STAFF.includes(viewer.role)) return;
-  if (board.post_role === "moderator") throw forbidden("这个版块只有版主能发帖");
-  const level = Math.max(board.read_level, board.post_level);
-  if (viewer.level < level) throw levelRequired(`这个版块 L${level} 起才能发帖`);
-}
-
-// The power a level gives over someone else's content, from L3 up: the viewer's level when the
-// writer is below it and not a moderator or admin, else 0. Nothing anonymous, whose writer's
-// level would show in what is allowed.
-export async function levelPower(viewer: Viewer, authorId: number, anonymous: boolean) {
-  if (viewer.level < 3 || anonymous || authorId === viewer.id) return 0;
-  const author = await db
-    .selectFrom("users")
-    .select(["level", "role"])
-    .where("id", "=", authorId)
-    .executeTakeFirstOrThrow();
-  return author.level < viewer.level && !STAFF.includes(author.role) ? viewer.level : 0;
-}
-
-// Authors change their own content; moderators anyone's. A locked thread is moderators' only.
-export function assertMayChange(staff: boolean, viewer: Viewer, authorId: number, locked: boolean) {
-  if (staff) return;
-  if (authorId !== viewer.id) throw forbidden("只能修改自己发的内容");
-  if (locked) throw new AppError(403, "thread_locked", "帖子已锁定");
-}
-
-// Replying, accepting an answer and reviewing a reply wait until the thread itself is public.
-export function assertPublic(thread: { status: Status }) {
-  if (thread.status !== "visible") throw forbidden("帖子待审核或已隐藏，暂不能进行此操作");
 }

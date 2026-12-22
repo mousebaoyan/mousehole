@@ -25,10 +25,11 @@
 
 // 版块。visibility：public 公开，members 仅成员；read_level：仅成员的版块还要几级才能看，0 不限；
 // post_role：谁能发帖，user 成员、moderator 版主；post_level：成员要几级才能发帖，0 不限；版主和管理员不受等级限制；
-// default_kind：发帖时默认的类型，discussion 讨论、question 问答；review_mode：after 先发后审，before 先审后发
+// default_kind：发帖时默认的类型，discussion 讨论、question 问答；review_mode：after 先发后审，before 先审后发；
+// can_read、can_post：自己的等级够不够看、能不能在这里发帖和把帖子移到这里
 { "id": 2, "slug": "qa", "name": "保研问答", "description": "定位、材料、流程等问题", "color": "#e07b53",
   "visibility": "public", "read_level": 0, "post_role": "user", "post_level": 0,
-  "default_kind": "question", "review_mode": "after", "thread_count": 1284 }
+  "default_kind": "question", "review_mode": "after", "thread_count": 1284, "can_read": true, "can_post": true }
 
 // 标签。kind：topic 话题、school 院校、major 方向
 { "id": 1, "name": "夏令营", "kind": "topic", "thread_count": 42 }
@@ -59,7 +60,9 @@
 // last_read_floor 是自己读过的最高一楼，没打开过为 0，只在登录时返回；帖子详情里还有 read_floors，是读过的楼层区间，例如 [[1, 20], [480, 495]]，
 // 以及 bookmarked（是否收藏）和 notify_level（关注级别，见 /threads/{id}/subscription），也只在登录时返回；
 // 帖子详情里的 poll 是投票帖的投票（见下面的「投票」），lottery 是抽奖帖的抽奖（见下面的「抽奖」），其他类型为 null；
-// status：visible 公开，pending 待审核，hidden 已隐藏，后两种只有作者和版主能看到；bounty_until 是悬赏的截止时间（总体设计 §8.19），没有悬赏或已经结束时为 null
+// status：visible 公开，pending 待审核，hidden 已隐藏，后两种只有作者和版主能看到；bounty_until 是悬赏的截止时间（总体设计 §8.19），没有悬赏或已经结束时为 null；
+// 帖子详情里的 can 是自己能对它做什么，按身份、等级和帖子的状态算，访客为空：edit 改标题和标签、suggest 建议修改、decide 处理修改建议、move 移动、lock 锁定、
+// feature 置顶和加精、review 审核和隐藏、merge 合并、delete 删除、reply 回复、accept 采纳、vote 投票、close_poll 结束投票、enter_lottery 参与抽奖、cancel_lottery 取消抽奖
 { "id": 42, "board": { "slug": "qa", "name": "保研问答", "color": "#e07b53" }, "kind": "question",
   "title": "rank 30% 能冲夏令营吗", "author": { … }, "posters": [ { … } ], "tags": ["夏令营"],
   "status": "visible", "pinned": 0, "featured": false, "locked": false, "solved": false, "bounty_until": null,
@@ -89,13 +92,14 @@
 // 楼层。正文只带 html 或 body 中的一个，见上面的「正文」；via 为 qq 的是从群聊收录的，
 // 只有它们带 my_archive_flag：自己有没有反馈它收录有误（总体设计 §6.5），访客为 false；
 // 删除的楼层 deleted 为 true，正文为空字符串；status 同帖子，主楼的跟着帖子；accepted 表示问答帖里被采纳为答案；
+// can 同帖子的，是自己能对这一层做什么：edit 编辑、delete 删除、history 看编辑记录、accept 采纳或取消、review 审核和隐藏、remove_boosts 移除别人的短评；
 // 作者设置了不给访客看时，访客拿到的 members_only 为 true，正文为空，没有表情和短评（总体设计 §8.10）
 { "id": 108, "thread_id": 42, "floor": 3, "reply_to": { "id": 105, "floor": 2, "author": { … } },
   "author": { … }, "html": "<p>…</p>", "via": "qq", "my_archive_flag": false, "deleted": false,
   "members_only": false, "status": "visible", "reactions": { "heart": 2, "+1": 1 }, "my_reaction": "heart",
   "reply_count": 1,
   "boosts": [ { "id": 31, "user": { … }, "body": "学到了", "created_at": 1760000100 } ],
-  "boost_count": 9, "my_boost": "已收藏", "accepted": false,
+  "boost_count": 9, "my_boost": "已收藏", "accepted": false, "can": ["accept"],
   "edited_at": null, "created_at": 1760000000 }
 
 // 通知。type：reply 回复了我的楼层，thread_reply 回复了我的帖子、没指定哪一层，mention @了我，like 赞了我的楼层，boost 给我的楼层留了短评，

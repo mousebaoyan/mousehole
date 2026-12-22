@@ -51,6 +51,7 @@ const PAGE_ONLY = new Set([
   "background",
   "background_opacity",
   "posters",
+  "can",
 ]);
 
 function trimmed(value: unknown): unknown {

@@ -2,7 +2,6 @@ import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import type { Actor, Reader, Viewer } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
-import { AppError } from "../../platform/errors.ts";
 import { excerpt, renderMarkdown } from "../../platform/markdown.ts";
 import { STAFF } from "../../platform/site.ts";
 import { recordAudit } from "../audit/service.ts";
@@ -12,18 +11,11 @@ import { showImages } from "../uploads/service.ts";
 import { userBriefs, writer } from "../users/service.ts";
 import { countReply, countThread } from "./counters.ts";
 import { postCreated, postDeleted, threadCreated, threadDeleted } from "./events.ts";
-import {
-  assertPublic,
-  assertVisible,
-  EXCERPT,
-  getPost,
-  getThread,
-  levelPower,
-  postNotFound,
-} from "./service.ts";
+import { EXCERPT, getPost, getThread, postNotFound } from "./service.ts";
 import { isPublic } from "./visibility.ts";
 import { dayStart, TODAY } from "../../platform/beijing.ts";
 import type { Status } from "./types.ts";
+import { assertAllowed, levelPower, postRules } from "./rights.ts";
 
 // Review: see design §8.4. In a board reviewed before publishing, what anyone but a
 // moderator posts waits as pending. Content becoming visible is counted, indexed and told of;
@@ -176,9 +168,8 @@ async function mentionsOf(body: string) {
 
 // An L4 reporting a floor by someone below them hides it until a moderator looks (design §6.6):
 // whether this report would. Not the opening post, which goes with its thread.
-export async function reportHolds(viewer: Viewer, post: Awaited<ReturnType<typeof getPost>>) {
-  if (post.floor === 1 || post.status !== "visible") return false;
-  return (await levelPower(viewer, post.author_id, "anonymous" in post.author)) >= 4;
+export function reportHolds(viewer: Viewer, post: Awaited<ReturnType<typeof getPost>>) {
+  return post.floor > 1 && post.status === "visible" && levelPower(viewer, post) >= 4;
 }
 
 // Whether it held it: one hidden or deleted meanwhile is left as it is.
@@ -276,10 +267,7 @@ export async function setPostStatus(
   const reader: Reader = { reach, id: viewer.id, staff: true };
   const post = await getPost(postId, reader);
   if (post.deleted_at !== null) throw postNotFound();
-  if (post.floor === 1) {
-    throw new AppError(400, "invalid_request", "主楼的状态随帖子变化，请修改帖子的状态");
-  }
-  assertPublic(await assertVisible(post.thread_id, reader));
+  assertAllowed(postRules.review({ viewer, staff: true }, post));
   await db.transaction().execute(async (trx) => {
     // As in setThreadStatus; deleted meanwhile, it is gone.
     const changed = await trx

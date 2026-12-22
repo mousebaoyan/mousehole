@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { reachOf } from "../../platform/access.ts";
+import { reachOf, GUEST } from "../../platform/access.ts";
 import {
   actorOf,
   authorize,
@@ -9,6 +9,7 @@ import {
   Int,
   jsonBody,
   jsonResponse,
+  type AppEnv,
 } from "../../platform/http.ts";
 import {
   createBoard,
@@ -21,7 +22,9 @@ import {
   mergeTag,
   updateBoard,
   updateTag,
+  postingRefusal,
 } from "./service.ts";
+import type { Context } from "hono";
 
 const Visibility = z.enum(["public", "members"]);
 const PostRole = z.enum(["user", "moderator"]);
@@ -47,6 +50,8 @@ const BoardSchema = z
       description: "after：先发后审；before：先审后发，版主以外的人发的内容通过审核才公开",
     }),
     thread_count: z.number(),
+    can_read: z.boolean().meta({ description: "自己的等级够不够看；列表里也有还看不了的版块" }),
+    can_post: z.boolean().meta({ description: "自己能不能在这里发帖、把帖子移到这里" }),
   })
   .openapi("Board");
 
@@ -86,6 +91,17 @@ const TagFields = z.object({
 
 const SlugParam = z.object({ slug: z.string() });
 
+// With what the visitor may do there.
+function boardJson(c: Context<AppEnv>, board: Awaited<ReturnType<typeof getBoard>>) {
+  const { viewer, token } = c.var;
+  const reach = reachOf(viewer, token);
+  return {
+    ...board,
+    can_read: reach === GUEST || board.read_level <= reach,
+    can_post: viewer !== null && postingRefusal(viewer, board) === null,
+  };
+}
+
 const boardResponse = jsonResponse("版块", BoardSchema);
 
 const tagResponse = jsonResponse("标签", TagSchema);
@@ -101,8 +117,8 @@ export const boardsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const items = await listBoards(reachOf(c.var.viewer, c.var.token));
-      return c.json({ items }, 200);
+      const boards = await listBoards(reachOf(c.var.viewer, c.var.token));
+      return c.json({ items: boards.map((b) => boardJson(c, b)) }, 200);
     },
   )
   .openapi(
@@ -115,7 +131,7 @@ export const boardsRoutes = createRouter()
     }),
     async (c) => {
       const board = await getBoard(c.req.valid("param").slug, reachOf(c.var.viewer, c.var.token));
-      return c.json(board, 200);
+      return c.json(boardJson(c, board), 200);
     },
   )
   .openapi(
@@ -141,7 +157,7 @@ export const boardsRoutes = createRouter()
     }),
     async (c) => {
       const viewer = authorize(c, "admin");
-      return c.json(await createBoard(actorOf(c, viewer), c.req.valid("json")), 201);
+      return c.json(boardJson(c, await createBoard(actorOf(c, viewer), c.req.valid("json"))), 201);
     },
   )
   .openapi(
@@ -164,7 +180,8 @@ export const boardsRoutes = createRouter()
     async (c) => {
       const viewer = authorize(c, "admin");
       const { slug } = c.req.valid("param");
-      return c.json(await updateBoard(actorOf(c, viewer), slug, c.req.valid("json")), 200);
+      const board = await updateBoard(actorOf(c, viewer), slug, c.req.valid("json"));
+      return c.json(boardJson(c, board), 200);
     },
   )
   .openapi(

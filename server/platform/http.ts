@@ -116,6 +116,11 @@ export function readerOf(c: Context<AppEnv>): Reader {
   return { reach: reachOf(viewer, token), id: viewer?.id ?? null, staff: can(c, "moderate") };
 }
 
+// The viewer as threads/rights.ts asks for them.
+export function whoIs(c: Context<AppEnv>, viewer: Viewer) {
+  return { viewer, staff: can(c, "moderate") };
+}
+
 // For signed-in people only: login devices, tokens, drafts.
 export function requireWeb(c: Context<AppEnv>) {
   if (c.var.token) throw new AppError(403, "forbidden", "只能在网页上操作");

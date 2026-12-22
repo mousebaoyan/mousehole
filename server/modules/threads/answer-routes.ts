@@ -6,6 +6,7 @@ import {
   errorResponse,
   IntParam,
   readerOf,
+  whoIs,
 } from "../../platform/http.ts";
 import { setAnswer } from "./answers.ts";
 import { threadDetailJson, threadResponse } from "./routes.ts";
@@ -31,7 +32,7 @@ export const answerRoutes = createRouter()
       const viewer = authorize(c, "act");
       const { id, post } = c.req.valid("param");
       const thread = await setAnswer(actorOf(c, viewer), viewer, readerOf(c), id, post, true);
-      return c.json(threadDetailJson(thread, true), 200);
+      return c.json(threadDetailJson(thread, whoIs(c, viewer)), 200);
     },
   )
   .openapi(
@@ -51,6 +52,6 @@ export const answerRoutes = createRouter()
       const viewer = authorize(c, "act");
       const { id, post } = c.req.valid("param");
       const thread = await setAnswer(actorOf(c, viewer), viewer, readerOf(c), id, post, false);
-      return c.json(threadDetailJson(thread, true), 200);
+      return c.json(threadDetailJson(thread, whoIs(c, viewer)), 200);
     },
   );

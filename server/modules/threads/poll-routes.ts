@@ -3,7 +3,6 @@ import {
   actorOf,
   authorize,
   authorizePosting,
-  can,
   createRouter,
   errorResponse,
   IdParam,
@@ -13,6 +12,7 @@ import {
   jsonResponse,
   readerOf,
   UnixSecondsParam,
+  whoIs,
 } from "../../platform/http.ts";
 import { UserBriefSchema } from "../users/schemas.ts";
 import { closePoll, getPoll, listNewPolls, listVoters, vote } from "./polls.ts";
@@ -41,7 +41,7 @@ export const pollRoutes = createRouter()
     async (c) => {
       const viewer = authorizePosting(c);
       const thread = await getThread(c.req.valid("param").id, readerOf(c));
-      await vote(actorOf(c, viewer), thread, c.req.valid("json").options);
+      await vote(actorOf(c, viewer), whoIs(c, viewer), thread, c.req.valid("json").options);
       return c.json(pollJson(await getPoll(thread.id, viewer.id)), 200);
     },
   )
@@ -60,7 +60,7 @@ export const pollRoutes = createRouter()
     async (c) => {
       const viewer = authorize(c, "act");
       const thread = await getThread(c.req.valid("param").id, readerOf(c));
-      await closePoll(actorOf(c, viewer), can(c, "moderate"), thread);
+      await closePoll(actorOf(c, viewer), whoIs(c, viewer), thread);
       return c.json(pollJson(await getPoll(thread.id, viewer.id)), 200);
     },
   )

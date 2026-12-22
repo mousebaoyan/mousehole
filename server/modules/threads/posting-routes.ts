@@ -13,6 +13,7 @@ import {
   jsonBody,
   jsonResponse,
   readerOf,
+  whoIs,
 } from "../../platform/http.ts";
 import { renderMarkdown } from "../../platform/markdown.ts";
 import { rateLimit } from "../../platform/rate-limit.ts";
@@ -251,7 +252,7 @@ export const postingRoutes = createRouter()
       limitBot(c);
       const reach = reachOf(viewer, c.var.token);
       const thread = await createThread(actorOf(c, viewer), viewer, reach, c.req.valid("json"));
-      return c.json(threadDetailJson(thread, true), 201);
+      return c.json(threadDetailJson(thread, whoIs(c, viewer)), 201);
     },
   )
   .openapi(
@@ -284,7 +285,10 @@ export const postingRoutes = createRouter()
         c.req.valid("param").id,
         c.req.valid("json"),
       );
-      return c.json(postJson(post, "html", await readerExtras(readerOf(c), [])), 201);
+      return c.json(
+        postJson(post, "html", whoIs(c, viewer), await readerExtras(readerOf(c), [])),
+        201,
+      );
     },
   )
   .openapi(
@@ -326,7 +330,7 @@ export const postingRoutes = createRouter()
         Object.keys(change).length === 0
           ? await getThread(id, readerOf(c))
           : await editThread(actorOf(c, viewer), viewer, readerOf(c), id, change);
-      return c.json(threadDetailJson(thread, true), 200);
+      return c.json(threadDetailJson(thread, whoIs(c, viewer)), 200);
     },
   )
   .openapi(
@@ -394,7 +398,10 @@ export const postingRoutes = createRouter()
         });
       }
       const post = await getPost(id, readerOf(c));
-      return c.json(postJson(post, "html", await readerExtras(readerOf(c), [post])), 200);
+      return c.json(
+        postJson(post, "html", whoIs(c, viewer), await readerExtras(readerOf(c), [post])),
+        200,
+      );
     },
   )
   .openapi(

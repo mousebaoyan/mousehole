@@ -17,8 +17,8 @@ import {
   NotebookPen,
 } from "~/components/icons";
 import { useDrafts } from "~/components/composer";
-import { useBoards, useMe, useTags, type Board } from "~/forum";
-import { MAIN_SITE, STAFF } from "../../server/platform/site.ts";
+import { useBoards, useMe, useTags } from "~/forum";
+import { MAIN_SITE } from "../../server/platform/site.ts";
 
 const item = ({ isActive }: { isActive: boolean }) =>
   cn(
@@ -53,9 +53,6 @@ export function ForumNav() {
   const drafts = useDrafts();
   const boards = useBoards();
   const [allTopics, setAllTopics] = useState(false);
-  const staff = me !== null && STAFF.includes(me.role);
-  // Out of reach until a level (design §6.6); the board's page says how to get there.
-  const locked = (b: Board) => me !== null && !staff && b.read_level > me.level;
   // Schools and majors are many; they stay in the list's tag filter. Tags come most used first.
   const topics = useTags().filter((t) => t.kind === "topic");
   return (
@@ -63,7 +60,7 @@ export function ForumNav() {
       <div className="flex flex-col gap-0.5">
         <NavLink to="/" end className={item}>
           <Home className="size-4" /> 全部帖子
-          <Count n={boards.filter((b) => !locked(b)).reduce((sum, b) => sum + b.thread_count, 0)} />
+          <Count n={boards.filter((b) => b.can_read).reduce((sum, b) => sum + b.thread_count, 0)} />
         </NavLink>
         <NavLink to="/frequent" className={item}>
           <MessageCircleQuestionMark className="size-4" /> 高频问题
@@ -95,12 +92,13 @@ export function ForumNav() {
           <NavLink key={b.slug} to={`/b/${b.slug}`} className={item}>
             <span className="ml-1 size-2 rounded-full" style={{ backgroundColor: b.color }} />
             <span className="ml-0.5 flex-1">{b.name}</span>
-            {locked(b) ? (
+            {b.can_read ? (
+              <Count n={b.thread_count} />
+            ) : (
+              // Out of reach until a level; the board's page says how to get there.
               <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
                 <Lock className="size-3" /> L{b.read_level}
               </span>
-            ) : (
-              <Count n={b.thread_count} />
             )}
           </NavLink>
         ))}

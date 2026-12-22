@@ -7,7 +7,8 @@ import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { userBriefs } from "../users/service.ts";
 import { isPublic } from "./visibility.ts";
-import type { PollSpec, Status } from "./types.ts";
+import type { PollSpec } from "./types.ts";
+import { assertAllowed, pollNotFound, threadRules, type ThreadState, type Who } from "./rights.ts";
 
 // The poll under a poll thread's opening post; see design §8.11. Written with the thread, and
 // fixed from then on but for votes and closing.
@@ -108,19 +109,12 @@ function invalid(message: string) {
 }
 
 // The thread as the reader opened it, already checked for whether they may see it.
-type Opened = { id: number; author_id: number; status: Status; locked: boolean };
-
-function pollNotFound() {
-  return new AppError(404, "poll_not_found", "这个帖子没有投票");
-}
+type Opened = ThreadState & { id: number };
 
 // Replaces the voter's choices; none takes their vote back. The poll's row is locked, so the
 // counts move one vote at a time.
-export async function vote(actor: Actor, thread: Opened, optionIds: number[]) {
-  if (thread.status !== "visible") {
-    throw new AppError(403, "forbidden", "帖子待审核或已隐藏，暂时不能投票");
-  }
-  if (thread.locked) throw new AppError(403, "thread_locked", "帖子已锁定");
+export async function vote(actor: Actor, who: Who, thread: Opened, optionIds: number[]) {
+  assertAllowed(threadRules.vote(who, thread));
   const chosen = [...new Set(optionIds)];
   await db.transaction().execute(async (trx) => {
     const poll = await trx
@@ -198,10 +192,8 @@ export async function vote(actor: Actor, thread: Opened, optionIds: number[]) {
 }
 
 // Before its time, by the author or a moderator; closing one that is over changes nothing.
-export async function closePoll(actor: Actor, moderator: boolean, thread: Opened) {
-  if (thread.author_id !== actor.userId && !moderator) {
-    throw new AppError(403, "forbidden", "只有楼主和版主能结束投票");
-  }
+export async function closePoll(actor: Actor, who: Who, thread: Opened) {
+  assertAllowed(threadRules.close_poll(who, thread));
   await db.transaction().execute(async (trx) => {
     const poll = await trx
       .selectFrom("polls")

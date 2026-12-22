@@ -15,6 +15,7 @@ import {
   readerOf,
   requireWeb,
   unix,
+  whoIs,
 } from "../../platform/http.ts";
 import { excerpt } from "../../platform/markdown.ts";
 import { liveStream } from "../../platform/sse.ts";
@@ -41,7 +42,8 @@ import {
 } from "./schemas.ts";
 import { getPost, getThread, listPosts, listReplies, revealAliases } from "./service.ts";
 import { threadSuggestions } from "./suggestions.ts";
-import { NOTIFY_LEVELS, STATUSES, VIAS } from "./types.ts";
+import { NOTIFY_LEVELS, STATUSES, VIAS, POST_ACTIONS, THREAD_ACTIONS } from "./types.ts";
+import { postCan, threadCan, type Who } from "./rights.ts";
 
 const ThreadDetailSchema = ThreadSchema.extend({
   url: z.string(),
@@ -73,6 +75,10 @@ const ThreadDetailSchema = ThreadSchema.extend({
   notify_level: z.enum(NOTIFY_LEVELS).optional().meta({
     description:
       "自己的关注级别：watching 每个新楼层都通知，normal 回复我、@我时通知，muted 都不通知；只在登录时有",
+  }),
+  can: z.array(z.enum(THREAD_ACTIONS)).meta({
+    description:
+      "自己能对帖子做什么，按身份、等级和帖子现在的状态算，访客为空：edit 改标题和标签，suggest 建议修改，decide 处理修改建议，move 移动版块，lock 锁定和解锁，feature 置顶和加精，review 审核和隐藏，merge 合并，delete 删除，reply 回复，accept 采纳回答，vote 投票，close_poll 结束投票，enter_lottery 参与抽奖（等级和是否开奖另看 lottery），cancel_lottery 取消抽奖。账号被禁言、冻结，或者 token 没有权限时仍会被拒绝",
   }),
   suggestions: z
     .array(SuggestionSchema)
@@ -117,6 +123,10 @@ const PostSchema = z
       description: "visible 公开；pending 待审核、hidden 已隐藏，这两种只有作者和版主看得到",
     }),
     accepted: z.boolean().meta({ description: "问答帖里被采纳为答案" }),
+    can: z.array(z.enum(POST_ACTIONS)).meta({
+      description:
+        "自己能对这一层做什么，算法同帖子的 can：edit 编辑，delete 删除（主楼随帖子删除），history 看编辑记录，accept 采纳或取消采纳，review 审核和隐藏，remove_boosts 移除别人的短评",
+    }),
     edited_at: z.number().nullable(),
     created_at: z.number(),
   })
@@ -170,9 +180,9 @@ export async function readerExtras(reader: Reader, posts: Post[]) {
 
 type Extras = Awaited<ReturnType<typeof readerExtras>>;
 
-export function threadDetailJson(t: Thread, signedIn: boolean) {
+export function threadDetailJson(t: Thread, who: Who | null) {
   return {
-    ...threadJson(t, signedIn),
+    ...threadJson(t, who !== null),
     url: `${env.PUBLIC_URL}/t/${t.id}`,
     accepted_floors: t.accepted_floors,
     excerpt: excerpt(t.opening_html, SHARE_EXCERPT),
@@ -182,7 +192,8 @@ export function threadDetailJson(t: Thread, signedIn: boolean) {
     my_anonymity: t.my_anonymity,
     poll: t.poll && pollJson(t.poll),
     lottery: t.lottery && lotteryJson(t.lottery),
-    ...(signedIn && {
+    can: threadCan(who, t),
+    ...(who && {
       my_alias: t.my_alias,
       read_floors: t.read_floors,
       bookmarked: t.bookmarked_at !== null,
@@ -192,7 +203,7 @@ export function threadDetailJson(t: Thread, signedIn: boolean) {
 }
 
 // Only one form of the body travels: the HTML for pages, the Markdown for editing and for bots.
-export function postJson(p: Post, form: "html" | "markdown", extras: Extras) {
+export function postJson(p: Post, form: "html" | "markdown", who: Who | null, extras: Extras) {
   const deleted = p.deleted_at !== null;
   const withheld = deleted || p.members_only;
   const text = withheld ? "" : form === "html" ? p.html : p.body;
@@ -216,6 +227,7 @@ export function postJson(p: Post, form: "html" | "markdown", extras: Extras) {
     members_only: p.members_only,
     status: p.status,
     accepted: p.accepted,
+    can: postCan(who, p),
     edited_at: p.edited_at && unix(p.edited_at),
     created_at: unix(p.created_at),
   };
@@ -291,7 +303,7 @@ export const threadsRoutes = createRouter()
       const summarized = await threadSummary(id, reader);
       return c.json(
         {
-          ...threadDetailJson(thread, viewer !== null),
+          ...threadDetailJson(thread, viewer && whoIs(c, viewer)),
           ...(decides && { suggestions: (await threadSuggestions(id)).map(suggestionJson) }),
           ...(summarized && {
             summary: summarized.summary && summaryJson(summarized.summary),
@@ -360,7 +372,8 @@ export const threadsRoutes = createRouter()
       const range = before === undefined ? { after: after ?? 0 } : { before };
       const posts = await listPosts(c.req.valid("param").id, readerOf(c), range);
       const extras = await readerExtras(readerOf(c), posts);
-      return c.json({ items: posts.map((p) => postJson(p, body, extras)) }, 200);
+      const who = c.var.viewer && whoIs(c, c.var.viewer);
+      return c.json({ items: posts.map((p) => postJson(p, body, who, extras)) }, 200);
     },
   )
   .openapi(
@@ -374,7 +387,11 @@ export const threadsRoutes = createRouter()
     async (c) => {
       const post = await getPost(c.req.valid("param").id, readerOf(c));
       const extras = await readerExtras(readerOf(c), [post]);
-      return c.json(postJson(post, c.req.valid("query").body, extras), 200);
+      const { viewer } = c.var;
+      return c.json(
+        postJson(post, c.req.valid("query").body, viewer && whoIs(c, viewer), extras),
+        200,
+      );
     },
   )
   .openapi(
@@ -395,7 +412,8 @@ export const threadsRoutes = createRouter()
       const { after, body } = c.req.valid("query");
       const replies = await listReplies(c.req.valid("param").id, readerOf(c), after);
       const extras = await readerExtras(readerOf(c), replies);
-      return c.json({ items: replies.map((p) => postJson(p, body, extras)) }, 200);
+      const who = c.var.viewer && whoIs(c, c.var.viewer);
+      return c.json({ items: replies.map((p) => postJson(p, body, who, extras)) }, 200);
     },
   )
   .openapi(

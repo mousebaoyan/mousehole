@@ -4,9 +4,9 @@ import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { log } from "../../platform/log.ts";
 import { excerpt, RENDER_VERSION, renderMarkdown } from "../../platform/markdown.ts";
-import { STAFF, reaches } from "../../platform/site.ts";
+import { reaches } from "../../platform/site.ts";
 import { recordAudit } from "../audit/service.ts";
-import { findTags, getBoard, setThreadTags } from "../boards/service.ts";
+import { findTags, getBoard, setThreadTags, postingRefusal } from "../boards/service.ts";
 import { QUESTION_COST } from "../coins/rules.ts";
 import { spendCoins } from "../coins/service.ts";
 import { discardDraft } from "../drafts/service.ts";
@@ -22,17 +22,10 @@ import { createLottery } from "./lotteries.ts";
 import { createPoll } from "./polls.ts";
 import { addReadFloors, readFloors } from "./reading.ts";
 import { publishPost, publishThread, statusFor } from "./review.ts";
-import {
-  aliasIn,
-  assertMayPost,
-  assertPublic,
-  assertVisible,
-  getPost,
-  getThread,
-  levelRequired,
-} from "./service.ts";
+import { aliasIn, assertVisible, getPost, getThread, levelRequired } from "./service.ts";
 import { dayStart, TODAY } from "../../platform/beijing.ts";
 import { type LotterySpec, type PollSpec, type ThreadKind, KIND_LEVEL } from "./types.ts";
+import { assertAllowed, threadRules } from "./rights.ts";
 
 // Longest Markdown a post may have.
 export const MAX_BODY = 30_000;
@@ -172,7 +165,7 @@ export async function createThread(
   const at = postedAt(actor, input.created_at);
   const board = await getBoard(input.board, reach);
   const anonymous = input.anonymous ?? false;
-  assertMayPost(viewer, board);
+  assertAllowed(postingRefusal(viewer, board));
   // 保研定位 is for newcomers above all (design §8.14).
   const leveled = input.lottery || (input.poll && input.poll.preset !== "positioning");
   if (leveled && !reaches(viewer, KIND_LEVEL)) {
@@ -274,16 +267,13 @@ export async function createPost(
   const reader: Reader = { reach, id: viewer.id, staff: false };
   const at = postedAt(actor, input.created_at);
   const thread = await assertVisible(threadId, reader);
-  assertPublic(thread);
+  assertAllowed(threadRules.reply({ viewer, staff: false }, thread));
   const anonymity = replyAnonymity(thread, viewer.id);
   if (input.anonymous !== undefined && anonymity !== "optional") {
     throw new AppError(400, "invalid_request", "这个帖子里不能自己选择是否匿名");
   }
   const anonymous =
     anonymity === "optional" ? (input.anonymous ?? false) : anonymity === "anonymous";
-  if (thread.locked && !STAFF.includes(viewer.role)) {
-    throw new AppError(403, "thread_locked", "帖子已锁定");
-  }
   if (input.source) await assertNotLinked(input.source, null);
   const { markdown, replyToId } = await resolveContent(
     viewer,

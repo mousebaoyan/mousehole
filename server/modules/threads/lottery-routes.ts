@@ -3,12 +3,12 @@ import {
   actorOf,
   authorize,
   authorizePosting,
-  can,
   createRouter,
   errorResponse,
   IdParam,
   jsonResponse,
   readerOf,
+  whoIs,
 } from "../../platform/http.ts";
 import { UserBriefSchema } from "../users/schemas.ts";
 import { cancelLottery, enter, getLottery, leave, listEntries } from "./lotteries.ts";
@@ -37,7 +37,7 @@ export const lotteryRoutes = createRouter()
     async (c) => {
       const viewer = authorizePosting(c);
       const thread = await getThread(c.req.valid("param").id, readerOf(c));
-      await enter(actorOf(c, viewer), viewer, thread);
+      await enter(actorOf(c, viewer), whoIs(c, viewer), thread);
       return c.json(lotteryJson(await getLottery(thread.id, viewer.id)), 200);
     },
   )
@@ -75,7 +75,7 @@ export const lotteryRoutes = createRouter()
     async (c) => {
       const viewer = authorize(c, "act");
       const thread = await getThread(c.req.valid("param").id, readerOf(c));
-      await cancelLottery(actorOf(c, viewer), can(c, "moderate"), thread);
+      await cancelLottery(actorOf(c, viewer), whoIs(c, viewer), thread);
       return c.json(lotteryJson(await getLottery(thread.id, viewer.id)), 200);
     },
   )
