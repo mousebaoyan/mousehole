@@ -1,3 +1,5 @@
+import type { MemberStatus, Role } from "../../platform/site.ts";
+
 // Membership rules without the database: merging pushed records and deriving an account's
 // standing from its group records. See docs/data-model.md, 成员与账号.
 
@@ -17,15 +19,15 @@ export type MemberRecord = {
   left_reason?: "leave" | "kick";
 };
 
-// A group_members row; `role` is one of GroupRole, kept as the column's type.
+// A group_members row.
 export type MemberRow = {
   card: string;
-  role: string;
+  role: GroupRole;
   title: string;
   joined_at: Date | null;
   last_sent_at: Date | null;
   left_at: Date | null;
-  left_reason: string | null;
+  left_reason: "leave" | "kick" | "unknown" | null;
   observed_at: Date;
 };
 
@@ -86,17 +88,17 @@ export function shouldHold(current: number, missing: number, heldLastTime: boole
 
 export type Account = {
   qq: number | null;
-  role: string;
+  role: Role;
   role_locked: boolean;
   custom_name: string | null;
   qq_nickname: string;
   display_name: string;
-  member_status: string;
+  member_status: MemberStatus;
 };
 
 export type Membership = {
   card: string;
-  role: string;
+  role: GroupRole;
   joined_at: Date | null;
   left_at: Date | null;
   enabled: boolean;

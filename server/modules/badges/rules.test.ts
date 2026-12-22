@@ -157,7 +157,7 @@ function lottery(threadId: number, drawn: boolean) {
     .execute();
 }
 
-function poll(threadId: number, preset: string | null) {
+function poll(threadId: number, preset: "positioning" | null) {
   return db.insertInto("polls").values({ thread_id: threadId, preset }).execute();
 }
 

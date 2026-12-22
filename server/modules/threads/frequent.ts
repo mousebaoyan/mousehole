@@ -2,6 +2,8 @@ import { sql } from "kysely";
 import { db } from "../../platform/db.ts";
 import { badCursor, inScope, PAGE_SIZE, scopeOf } from "./lists.ts";
 import { selectThreads, visibleThreads, withUsers } from "./service.ts";
+import { isPublic } from "./visibility.ts";
+import { dayOf } from "../../platform/beijing.ts";
 
 // Frequent questions (design §8.22): questions several people asked, on several Beijing days.
 // Asked again in a group, a question is collected into the thread it already has, as a floor that
@@ -27,7 +29,7 @@ let frequent: { ids: number[]; askers: number[] } = { ids: [], askers: [] };
 const ASKING =
   "[?？]|吗|嘛|呢|怎么|怎样|如何|哪|多少|几|什么|啥|能不能|可不可以|是不是|有没有|要不要|会不会|求";
 
-const beijingDay = (column: string) => sql`(${sql.ref(column)} AT TIME ZONE 'Asia/Shanghai')::date`;
+const askedOn = (table: string) => dayOf(sql.ref<Date>(`${table}.created_at`));
 const person = (table: string) =>
   sql`(${sql.ref(`${table}.author_id`)}, ${sql.ref(`${table}.anonymous`)})`;
 
@@ -41,8 +43,7 @@ export async function countFrequent() {
         .select(["posts.thread_id", "posts.author_id", "posts.anonymous", "posts.created_at"])
         .where("posts.floor", "=", 1)
         .where("threads.kind", "=", "question")
-        .where("threads.deleted_at", "is", null)
-        .where("threads.status", "=", "visible"),
+        .where(isPublic("threads")),
     )
     .with("asks", (qc) =>
       qc
@@ -55,10 +56,9 @@ export async function countFrequent() {
             .select(["again.thread_id", "again.author_id", "again.anonymous", "again.created_at"])
             .where("again.reply_to_id", "is", null)
             .where(person("again"), "<>", person("opening"))
-            .where(beijingDay("again.created_at"), "<>", beijingDay("opening.created_at"))
+            .where(askedOn("again"), "<>", askedOn("opening"))
             .where("again.body", "~", ASKING)
-            .where("again.deleted_at", "is", null)
-            .where("again.status", "=", "visible")
+            .where(isPublic("again"))
             .where((eb) =>
               eb.exists(
                 eb
@@ -67,8 +67,7 @@ export async function countFrequent() {
                   .whereRef("answer.reply_to_id", "=", "again.id")
                   .where(person("answer"), "<>", person("opening"))
                   .where(person("answer"), "<>", person("again"))
-                  .where("answer.deleted_at", "is", null)
-                  .where("answer.status", "=", "visible"),
+                  .where(isPublic("answer")),
               ),
             ),
         ),
@@ -77,7 +76,7 @@ export async function countFrequent() {
     .select(["asks.thread_id as id", askers.as("askers")])
     .groupBy("asks.thread_id")
     .having(askers, ">=", FREQUENT_MIN_ASKERS)
-    .having(sql`count(DISTINCT ${beijingDay("asks.created_at")})`, ">=", FREQUENT_MIN_DAYS)
+    .having(sql`count(DISTINCT ${askedOn("asks")})`, ">=", FREQUENT_MIN_DAYS)
     .having(
       sql`max(asks.created_at)`,
       ">",

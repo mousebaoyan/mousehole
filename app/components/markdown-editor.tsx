@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { useFetcher } from "react-router";
 import {
   AtSign,
   Bold,
@@ -21,9 +20,8 @@ import {
   Superscript,
   TriangleAlert,
 } from "~/components/icons";
-import type { loader as mentionLoader } from "~/routes/mention";
+import type { UserFound } from "~/api-types";
 import { cn } from "~/cn";
-import type { UserBrief } from "~/api-types";
 import { browserApi } from "~/browser-api";
 import { Dropdown, menuItem } from "~/components/disclosure";
 import { EmojiButton, insertEmoji } from "~/components/emoji-button";
@@ -202,6 +200,7 @@ function findMention(el: HTMLTextAreaElement, text: string, caret: number): Ment
 export function MarkdownEditor({
   value,
   onChange,
+  onReplace,
   onSubmit,
   label,
   textarea,
@@ -209,31 +208,36 @@ export function MarkdownEditor({
 }: {
   value: string;
   onChange: (value: string) => void;
+  // Replaces a part of the text as it is by then: more may have been typed since.
+  onReplace: (part: string, by: string) => void;
   onSubmit: () => void;
   label: string;
   textarea: RefObject<HTMLTextAreaElement | null>;
   className?: string;
 }) {
   const [previewing, setPreviewing] = useState(false);
-  const { submit, data } = useFetcher<{ html: string | null }>();
+  const [html, setHtml] = useState<string | null>(null);
   const [mention, setMention] = useState<Mention | null>(null);
   const [chosen, setChosen] = useState(0);
-  const people = useFetcher<typeof mentionLoader>();
-  const suggestions = mention?.query ? (people.data ?? []) : [];
+  const [people, setPeople] = useState<UserFound[]>([]);
+  const suggestions = mention?.query ? people : [];
   const fileInput = useRef<HTMLInputElement>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
-  // Rendered once typing pauses. Nothing here changes data, so nothing else reloads.
+  // Rendered by the server once typing pauses, exactly as it would be posted.
   useEffect(() => {
     if (!value.trim()) return undefined;
-    const timer = setTimeout(() => {
-      void submit(
-        { markdown: value },
-        { method: "post", action: "/preview", defaultShouldRevalidate: false },
-      );
+    let latest = true;
+    const timer = setTimeout(async () => {
+      const res = await browserApi.preview.$post({ json: { markdown: value } });
+      const rendered = res.ok ? (await res.json()).html : null;
+      if (latest) setHtml(rendered);
     }, 400);
-    return () => clearTimeout(timer);
-  }, [value, submit]);
+    return () => {
+      latest = false;
+      clearTimeout(timer);
+    };
+  }, [value]);
 
   // On a phone the text box grows with its text, so the composer scrolls as one rather than as a
   // box within a box, which a finger can't scroll out of. The browser brings the caret into view
@@ -254,12 +258,19 @@ export function MarkdownEditor({
 
   // Suggestions for the name after "@", once typing pauses.
   const query = mention?.query;
-  const { load } = people;
   useEffect(() => {
     if (!query) return undefined;
-    const timer = setTimeout(() => void load(`/mention?q=${encodeURIComponent(query)}`), 150);
-    return () => clearTimeout(timer);
-  }, [query, load]);
+    let latest = true;
+    const timer = setTimeout(async () => {
+      const res = await browserApi.users.$get({ query: { q: query } });
+      const found = res.ok ? (await res.json()).items : [];
+      if (latest) setPeople(found);
+    }, 150);
+    return () => {
+      latest = false;
+      clearTimeout(timer);
+    };
+  }, [query]);
 
   function change(text: string, caret: number) {
     onChange(text);
@@ -279,37 +290,36 @@ export function MarkdownEditor({
     });
   }
 
-  // Each image gets a placeholder at the caret, replaced by the image once it is uploaded. The
-  // text box holds the latest text, which may have changed while the image was on its way.
+  // Each image gets a placeholder at the caret, on a line of its own, replaced by the image once
+  // it is uploaded.
   async function upload(files: File[]) {
-    setUploadError(null);
-    for (const file of files) {
-      const el = textarea.current;
-      if (!el) return;
-      if (file.size > MAX_IMAGE) {
-        setUploadError(`${file.name} 超过 20MB`);
-        continue;
-      }
-      const caret = el.selectionEnd;
-      // On a line of its own.
-      const placeholder = `${caret === 0 || el.value[caret - 1] === "\n" ? "" : "\n"}![上传中：${file.name}…]()`;
-      change(
-        el.value.slice(0, caret) + placeholder + el.value.slice(caret),
-        caret + placeholder.length,
-      );
+    const el = textarea.current;
+    if (!el) return;
+    const tooLarge = files.find((file) => file.size > MAX_IMAGE);
+    setUploadError(tooLarge ? `${tooLarge.name} 超过 20MB` : null);
+    const images = files
+      .filter((file) => file.size <= MAX_IMAGE)
+      .map((file) => ({ file, placeholder: `![上传中：${file.name}…]()` }));
+    if (images.length === 0) return;
+    const caret = el.selectionEnd;
+    const inserted =
+      (caret === 0 || el.value[caret - 1] === "\n" ? "" : "\n") +
+      images.map((i) => i.placeholder).join("\n");
+    change(el.value.slice(0, caret) + inserted + el.value.slice(caret), caret + inserted.length);
+    for (const { file, placeholder } of images) {
       const res = await browserApi.uploads.$post({ form: { file } });
-      const alt = file.name.replace(/\.[^.]*$/, "").replaceAll(/[[\]]/g, "");
       if (res.ok) {
-        onChange(el.value.replace(placeholder, `![${alt}](${(await res.json()).url})`));
+        const alt = file.name.replace(/\.[^.]*$/, "").replaceAll(/[[\]]/g, "");
+        onReplace(placeholder, `![${alt}](${(await res.json()).url})`);
       } else {
-        onChange(el.value.replace(placeholder, ""));
+        onReplace(placeholder, "");
         setUploadError(`${file.name}：${(await res.json()).error.message}`);
       }
     }
   }
 
   // Brackets in a name would end the link text early.
-  function pick(user: UserBrief) {
+  function pick(user: UserFound) {
     const el = textarea.current;
     if (!el || !mention) return;
     const name = user.display_name.replaceAll(/[[\]]/g, "\\$&");
@@ -498,8 +508,8 @@ export function MarkdownEditor({
           </Button>
         </div>
         <div className="min-h-0 flex-1 bg-secondary/40 px-4 py-1 sm:overflow-y-auto sm:overscroll-contain">
-          {value.trim() && data?.html ? (
-            <div className={PROSE} dangerouslySetInnerHTML={{ __html: data.html }} />
+          {value.trim() && html ? (
+            <div className={PROSE} dangerouslySetInnerHTML={{ __html: html }} />
           ) : (
             <p className="py-2 text-body text-muted-foreground">预览</p>
           )}

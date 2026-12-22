@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type Ref } from "react";
-import { Link, useFetcher, useNavigate } from "react-router";
+import type { InferRequestType } from "hono/client";
+import { useRef, useState, type Ref } from "react";
+import { Link, useNavigate } from "react-router";
 import { cn } from "~/cn";
 import {
   ArrowRightLeft,
@@ -33,33 +34,32 @@ import { Select } from "~/components/ui/select";
 import { toast } from "~/components/ui/toast";
 import { usePostableBoards } from "~/forum";
 import { ago, stamp } from "~/time";
-import type { ThreadDetail } from "~/api-types";
+import type { Api, ThreadDetail } from "~/api-types";
+import { browserApi } from "~/browser-api";
+import { type Answer, answered, useSending } from "~/requests";
 import { ReviewItems } from "./review-items.tsx";
 import { SuggestionChanges } from "./suggestion-changes.tsx";
 import { ThreadSummary } from "./thread-summary.tsx";
 import { BOUNTY_ANSWER, BOUNTY_REPLY } from "../../server/modules/coins/rules.ts";
-import { whyUnmergeable } from "../../server/modules/threads/merge-rules.ts";
+import type { ThreadAction } from "../../server/modules/threads/types.ts";
 
-// The title and what is known about the thread. Its author can retitle and retag it; moderators
-// also pin, feature, lock, move and review it. `power` is what the reader's level gives them over
-// this thread: L3 suggests changes, L4 makes them and moves it, L5 also locks it (design §6.6).
-// Changes suggested for it wait under the title for its author and moderators.
+type Change = InferRequestType<Api["threads"][":id"]["$patch"]>["json"];
+
+// What the 管理 menu holds, for those who may do any of it.
+const MANAGING = new Set<ThreadAction>(["feature", "lock", "move", "review"]);
+
+// The title and what is known about the thread, with what the reader may do to it. Changes
+// suggested for it wait under the title for its author and moderators.
 export function ThreadHeader({
   thread,
   current,
   now,
-  editable,
-  staff,
-  power,
   acceptHint,
   reveal,
 }: {
   thread: ThreadDetail;
   current: number;
   now: number;
-  editable: boolean;
-  staff: boolean;
-  power: number;
   // Whether to tell the asker that the answers on the page can be accepted.
   acceptHint: boolean;
   // For admins in a thread with anonymous people: whether they are shown as who they are, and
@@ -67,43 +67,50 @@ export function ThreadHeader({
   reveal: { shown: boolean; toggle: () => void } | null;
 }) {
   const [editing, setEditing] = useState(false);
-  const save = useFetcher<{ ok: true; message?: string } | { ok: false; message: string }>();
+  const { busy, problem, send } = useSending();
   const navigate = useNavigate();
   const move = useRef<HTMLDialogElement>(null);
-  // L3 suggests what the author and those above would change themselves.
-  const suggesting = !editable && power === 3 && !thread.locked;
+  const may = (action: ThreadAction) => thread.can.includes(action);
+  // For those who may not change it themselves.
+  const suggesting = !may("edit") && may("suggest");
+
+  const api = browserApi.threads[":id"];
+  const param = { id: String(thread.id) };
 
   // The page opens again where the reader was, with the change in it.
-  useEffect(() => {
-    if (save.state !== "idle" || !save.data?.ok) return;
-    if (save.data.message) toast(save.data.message);
-    void navigate(`?floor=${current}`, { replace: true });
-  }, [save.state, save.data, navigate, current]);
-
-  function submit(intent: string, fields: Record<string, string | string[]>) {
-    const form = new FormData();
-    form.set("intent", intent);
-    for (const [name, value] of Object.entries(fields)) {
-      for (const v of [value].flat()) form.append(name, v);
-    }
-    void save.submit(form, { method: "post", defaultShouldRevalidate: false });
-  }
-  const change = (fields: Record<string, string | string[]>) => submit("edit-thread", fields);
+  const apply = (request: () => Promise<Answer>, said?: string) =>
+    void send(
+      () => answered(request()),
+      () => {
+        if (said) toast(said);
+        return navigate(`?floor=${current}`, { replace: true });
+      },
+    );
+  const change = (json: Change) => apply(() => api.$patch({ param, json }));
+  const decide = (id: number, status: "accepted" | "rejected") =>
+    apply(() =>
+      browserApi.suggestions[":id"].$patch({ param: { id: String(id) }, json: { status } }),
+    );
 
   return (
     <header className="px-1 pb-4">
       {editing && suggesting ? (
         <SuggestForm
           thread={thread}
-          busy={save.state !== "idle"}
-          onSave={(fields) => submit("suggest", fields)}
+          busy={busy}
+          onSave={(json) =>
+            apply(
+              () => api.suggestions.$post({ param, json }),
+              "修改建议已提交，楼主或版主同意后生效",
+            )
+          }
           onCancel={() => setEditing(false)}
         />
       ) : editing ? (
         <ThreadForm
           thread={thread}
-          busy={save.state !== "idle"}
-          onSave={(title, tags) => change({ title, tags, tags_set: "1" })}
+          busy={busy}
+          onSave={(title, tags) => change({ title, tags })}
           onCancel={() => setEditing(false)}
         />
       ) : (
@@ -134,7 +141,7 @@ export function ThreadHeader({
             )}
           >
             {thread.title}
-            {(editable || suggesting) && (
+            {(may("edit") || suggesting) && (
               <button
                 type="button"
                 aria-label={suggesting ? "建议修改标题、版块和标签" : "修改标题和标签"}
@@ -185,7 +192,7 @@ export function ThreadHeader({
         <span className="inline-flex items-center gap-1" title="回复">
           <MessageSquare className="size-3.5" /> {thread.reply_count}
         </span>
-        {(staff || power >= 4) && (
+        {thread.can.some((action) => MANAGING.has(action)) && (
           <div className="ml-auto">
             <Dropdown
               label="管理帖子"
@@ -197,63 +204,71 @@ export function ThreadHeader({
               }
             >
               {(close) => {
-                const act = (fields: Record<string, string>) => {
+                const act = (json: Change) => {
                   close();
-                  change(fields);
+                  change(json);
                 };
-                return staff ? (
+                return (
                   <>
-                    {thread.pinned === 0 ? (
+                    {may("feature") && (
                       <>
+                        {thread.pinned === 0 ? (
+                          <>
+                            <button
+                              type="button"
+                              className={menuItem}
+                              onClick={() => act({ pinned: 1 })}
+                            >
+                              <Pin /> 版块内置顶
+                            </button>
+                            <button
+                              type="button"
+                              className={menuItem}
+                              onClick={() => act({ pinned: 2 })}
+                            >
+                              <Pin /> 全站置顶
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className={menuItem}
+                            onClick={() => act({ pinned: 0 })}
+                          >
+                            <PinOff /> 取消置顶
+                          </button>
+                        )}
                         <button
                           type="button"
                           className={menuItem}
-                          onClick={() => act({ pinned: "1" })}
+                          onClick={() => act({ featured: !thread.featured })}
                         >
-                          <Pin /> 版块内置顶
-                        </button>
-                        <button
-                          type="button"
-                          className={menuItem}
-                          onClick={() => act({ pinned: "2" })}
-                        >
-                          <Pin /> 全站置顶
+                          <Sparkles /> {thread.featured ? "取消精华" : "设为精华"}
                         </button>
                       </>
-                    ) : (
+                    )}
+                    {may("lock") && (
                       <button
                         type="button"
                         className={menuItem}
-                        onClick={() => act({ pinned: "0" })}
+                        onClick={() => act({ locked: !thread.locked })}
                       >
-                        <PinOff /> 取消置顶
+                        {thread.locked ? <LockOpen /> : <Lock />} {thread.locked ? "解锁" : "锁定"}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className={menuItem}
-                      onClick={() => act({ featured: String(!thread.featured) })}
-                    >
-                      <Sparkles /> {thread.featured ? "取消精华" : "设为精华"}
-                    </button>
-                    <button
-                      type="button"
-                      className={menuItem}
-                      onClick={() => act({ locked: String(!thread.locked) })}
-                    >
-                      {thread.locked ? <LockOpen /> : <Lock />} {thread.locked ? "解锁" : "锁定"}
-                    </button>
-                    <button
-                      type="button"
-                      className={menuItem}
-                      onClick={() => {
-                        close();
-                        move.current?.showModal();
-                      }}
-                    >
-                      <ArrowRightLeft /> 移动到…
-                    </button>
-                    {whyUnmergeable(thread) === null && (
+                    {may("move") && (
+                      <button
+                        type="button"
+                        className={menuItem}
+                        onClick={() => {
+                          close();
+                          move.current?.showModal();
+                        }}
+                      >
+                        <ArrowRightLeft /> 移动到…
+                      </button>
+                    )}
+                    {may("merge") && (
                       <Link to={`/t/${thread.id}/merge`} className={menuItem} onClick={close}>
                         <Merge /> 合并帖子…
                       </Link>
@@ -264,13 +279,16 @@ export function ThreadHeader({
                         className={menuItem}
                         onClick={() => {
                           close();
-                          submit("summary", { disabled: String(!thread.summary_disabled) });
+                          const json = { disabled: !thread.summary_disabled };
+                          apply(() => api.summary.$patch({ param, json }));
                         }}
                       >
                         <Sparkle /> {thread.summary_disabled ? "恢复 AI 总结" : "关闭 AI 总结"}
                       </button>
                     )}
-                    <ReviewItems status={thread.status} close={close} onReview={change} />
+                    {may("review") && (
+                      <ReviewItems status={thread.status} close={close} onReview={change} />
+                    )}
                     {reveal && (
                       <button
                         type="button"
@@ -283,28 +301,6 @@ export function ThreadHeader({
                         <VenetianMask /> {reveal.shown ? "隐藏真实身份" : "显示真实身份"}
                       </button>
                     )}
-                  </>
-                ) : (
-                  <>
-                    {power >= 5 && (
-                      <button
-                        type="button"
-                        className={menuItem}
-                        onClick={() => act({ locked: String(!thread.locked) })}
-                      >
-                        {thread.locked ? <LockOpen /> : <Lock />} {thread.locked ? "解锁" : "锁定"}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className={menuItem}
-                      onClick={() => {
-                        close();
-                        move.current?.showModal();
-                      }}
-                    >
-                      <ArrowRightLeft /> 移动到…
-                    </button>
                   </>
                 );
               }}
@@ -343,9 +339,9 @@ export function ThreadHeader({
           </span>
         </p>
       )}
-      {save.data && !save.data.ok && (
+      {problem && (
         <p role="alert" className="mt-2 text-meta text-destructive">
-          {save.data.message}
+          {problem}
         </p>
       )}
       {thread.summary && <ThreadSummary summary={thread.summary} />}
@@ -362,39 +358,27 @@ export function ThreadHeader({
             {thread.suggestions.map((s) => (
               <li key={s.id} className="px-4 py-3.5">
                 <SuggestionChanges suggestion={s} current={thread} when={ago(s.created_at, now)} />
-                <div className="mt-3 flex gap-2">
-                  <Button
-                    size="sm"
-                    disabled={save.state !== "idle"}
-                    onClick={() =>
-                      submit("decide-suggestion", {
-                        suggestion_id: String(s.id),
-                        decision: "accepted",
-                      })
-                    }
-                  >
-                    <Check /> 同意
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={save.state !== "idle"}
-                    onClick={() =>
-                      submit("decide-suggestion", {
-                        suggestion_id: String(s.id),
-                        decision: "rejected",
-                      })
-                    }
-                  >
-                    <X /> 不同意
-                  </Button>
-                </div>
+                {may("decide") && (
+                  <div className="mt-3 flex gap-2">
+                    <Button size="sm" disabled={busy} onClick={() => decide(s.id, "accepted")}>
+                      <Check /> 同意
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => decide(s.id, "rejected")}
+                    >
+                      <X /> 不同意
+                    </Button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
         </section>
       )}
-      {(staff || power >= 4) && (
+      {may("move") && (
         <MoveDialog ref={move} current={thread.board.slug} onMove={(board) => change({ board })} />
       )}
     </header>
@@ -453,7 +437,7 @@ function SuggestForm({
 }: {
   thread: ThreadDetail;
   busy: boolean;
-  onSave: (fields: Record<string, string | string[]>) => void;
+  onSave: (suggested: { title: string; board: string; tags: string[]; reason?: string }) => void;
   onCancel: () => void;
 }) {
   const boards = usePostableBoards();
@@ -466,7 +450,7 @@ function SuggestForm({
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave({ title, board, tags, reason });
+        onSave({ title, board, tags, reason: reason || undefined });
       }}
     >
       <Input

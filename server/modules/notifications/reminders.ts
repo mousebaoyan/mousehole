@@ -14,15 +14,16 @@ import {
   TEAL,
 } from "../../platform/mail-page.ts";
 import { excerpt } from "../../platform/markdown.ts";
-import { levelName, readTime, SITE_NAME, TIER_NAMES } from "../../platform/site.ts";
+import { levelName, readTime, SITE_NAME, TIER_NAMES, type Tier } from "../../platform/site.ts";
 import { RECENT_DAYS } from "../levels/rules.ts";
 import { daysOf, METHOD_NAMES, tierName, type Method } from "../sponsors/rules.ts";
 import { anonymousBrief } from "../users/service.ts";
-import { NOTIFICATION_LABELS, type NotificationType } from "./types.ts";
+import { NOTIFICATIONS, type NotificationType } from "./types.ts";
+import { isAnswer, isCredited, isPublic } from "../threads/visibility.ts";
 
 // What reminder emails say (design §8.6); service.ts decides who gets them.
 
-type Person = { id: number; qq: number };
+export type Person = { id: number; qq: number };
 
 // About something done to a floor; levels, lotteries, badges and sponsorships are told by their
 // own, and suggestions on the site only.
@@ -142,7 +143,7 @@ async function reminder(
   },
 ) {
   const unsubscribe = unsubscribeUrl(person.id, type);
-  const footer = optOut(`「${NOTIFICATION_LABELS[type]}」的邮件提醒`, unsubscribe);
+  const footer = optOut(`「${NOTIFICATIONS[type].label}」的邮件提醒`, unsubscribe);
   const blocks = mail.blocks.filter((b) => b !== false);
   const card = html`<p style="margin:0;font-size:17px;font-weight:600;">${mail.said}</p>
     ${blocks.map(blockHtml)} ${mailButton(mail.button, mail.url)}`;
@@ -183,19 +184,14 @@ function aboutFloor(trx: Transaction<DB>, notice: Notice) {
         JOIN tags ON tags.id = thread_tags.tag_id
         WHERE thread_tags.thread_id = threads.id ORDER BY tags.id)`.as("tags"),
       sql<number>`(SELECT count(DISTINCT p.author_id)::integer FROM posts p
-        WHERE p.thread_id = threads.id AND p.status = 'visible' AND p.deleted_at IS NULL)`.as(
-        "participants",
-      ),
+        WHERE p.thread_id = threads.id AND ${isPublic("p")})`.as("participants"),
       "users.display_name as actor_name",
       "users.level as actor_level",
       "author.thread_count as author_threads",
       "author.people_reached as author_reached",
       sql<number>`(SELECT count(*)::integer FROM posts p JOIN threads t ON t.id = p.thread_id
-        WHERE p.author_id = author.id AND p.accepted_at IS NOT NULL AND p.author_id <> t.author_id
-          AND p.accepted_by <> p.author_id
-          AND p.status = 'visible'
-          AND p.deleted_at IS NULL AND NOT p.anonymous
-          AND t.status = 'visible' AND t.deleted_at IS NULL)`.as("author_accepted"),
+        WHERE p.author_id = author.id AND ${isAnswer("p", "t")}
+          AND ${isCredited("p", "t")})`.as("author_accepted"),
     ])
     .where("posts.id", "=", notice.postId)
     .executeTakeFirstOrThrow();
@@ -429,7 +425,7 @@ export function levelReminder(person: Person, level: number, standing: Standing)
 }
 
 // How a lottery went for each person told (design §8.13); its author hears who won what.
-export type Told =
+export type LotteryResult =
   | { userId: number; result: "won"; prize: string }
   | { userId: number; result: "lost" | "cancelled" }
   | { userId: number; result: "drawn"; prizes: { name: string; winners: number[] }[] };
@@ -441,14 +437,14 @@ const LISTED_WINNERS = 10;
 export async function lotteryReminders(
   trx: Transaction<DB>,
   thread: { id: number; title: string },
-  told: Told[],
+  results: LotteryResult[],
   emailed: Map<number, Person>,
 ) {
-  const entrants = told.filter((t) => t.result === "won" || t.result === "lost").length;
-  const winners = told.filter((t) => t.result === "won").length;
+  const entrants = results.filter((t) => t.result === "won" || t.result === "lost").length;
+  const winners = results.filter((t) => t.result === "won").length;
   const url = `${env.PUBLIC_URL}/t/${thread.id}`;
   const mails = [];
-  for (const t of told) {
+  for (const t of results) {
     const p = emailed.get(t.userId);
     if (!p) continue;
     if (t.result === "won") {
@@ -531,7 +527,7 @@ async function drawnReminder(
 // the next one up its ladder.
 export async function badgeReminders(
   trx: Transaction<DB>,
-  badge: { id: number; name: string; description: string; tier: string },
+  badge: { id: number; name: string; description: string; tier: Tier },
   granted: { person: Person; post_id: number | null }[],
 ) {
   const { holders } = await trx

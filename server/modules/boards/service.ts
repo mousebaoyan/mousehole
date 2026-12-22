@@ -1,10 +1,12 @@
 import { sql, type ExpressionBuilder, type Transaction, type Updateable } from "kysely";
 import { DatabaseError } from "pg";
 import type { Boards, DB, Tags } from "../../../db/types.ts";
-import { GUEST, type Actor } from "../../platform/access.ts";
+import { GUEST, type Actor, type Viewer } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
-import { AppError } from "../../platform/errors.ts";
+import { AppError, forbidden } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
+import { isPublic } from "../threads/visibility.ts";
+import { reaches, STAFF } from "../../platform/site.ts";
 
 const BOARD = [
   "id",
@@ -83,6 +85,20 @@ export async function getBoard(slug: string, reach: number) {
   return board;
 }
 
+// Why someone may not start threads in a board or move them there, or null: some boards are for
+// moderators, some want a level, for reading them and for posting (design §8.1).
+export function postingRefusal(
+  viewer: Viewer,
+  board: Pick<Awaited<ReturnType<typeof getBoard>>, "post_role" | "read_level" | "post_level">,
+) {
+  if (board.post_role === "moderator" && !STAFF.includes(viewer.role)) {
+    return forbidden("这个版块只有版主能发帖");
+  }
+  const level = Math.max(board.read_level, board.post_level);
+  if (reaches(viewer, level)) return null;
+  return new AppError(403, "level_required", `这个版块 L${level} 起才能发帖`);
+}
+
 // New boards go to the end of the list.
 export async function createBoard(
   actor: Actor,
@@ -122,7 +138,7 @@ export async function updateBoard(
       .select(["id", "slug"])
       .orderBy("position")
       .orderBy("id")
-      .forUpdate()
+      .forNoKeyUpdate()
       .execute();
     const board = boards.find((b) => b.slug === slug);
     if (!board) throw boardNotFound();
@@ -257,7 +273,7 @@ export async function mergeTag(actor: Actor, id: number, into: number) {
       UPDATE tags SET thread_count = (
         SELECT count(*) FROM thread_tags JOIN threads ON threads.id = thread_tags.thread_id
         WHERE thread_tags.tag_id = tags.id
-          AND threads.deleted_at IS NULL AND threads.status = 'visible')
+          AND ${isPublic("threads")})
       WHERE id = ${into}`.execute(trx);
 
     await recordAudit(trx, actor, {

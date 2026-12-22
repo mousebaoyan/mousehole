@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { isMember } from "../../platform/access.ts";
 import { AppError } from "../../platform/errors.ts";
@@ -17,6 +17,7 @@ import {
   unix,
   UnixSeconds,
 } from "../../platform/http.ts";
+import { createRoute, may, only, signedIn } from "../../platform/route.ts";
 import { getSettings } from "../../platform/settings.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { findUserId, userBriefs } from "../users/service.ts";
@@ -106,14 +107,14 @@ function own(r: Awaited<ReturnType<typeof listMine>>[number]) {
 
 // The payee and the owner see to sponsorships, on the web (design §8.21). A payee no longer an
 // admin, or frozen, stays in the settings until the owner picks another, but sees to none.
-async function authorizePayee(c: Context<AppEnv>) {
+const seesToThem = signedIn("站长、收款人", "web", async (c) => {
   requireWeb(c);
   const viewer = authorize(c, "admin");
   if (viewer.role !== "owner" && viewer.id !== (await getSettings()).sponsor.payee) {
     throw new AppError(403, "forbidden", "只有收款人和站长能操作");
   }
   return viewer;
-}
+});
 
 const notOwn = {
   401: errorResponse("没有登录"),
@@ -128,10 +129,12 @@ const notPayee = {
 
 export const sponsorsRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/sponsor",
-      summary: "赞助页：收款人、收款码和今年确认过的合计",
+      summary: "赞助页",
+      description:
+        "`payee`（收款人，同楼层里的用户；没设时为 `null`，不能登记）、`codes`（收款码的内容 `{ wechat, alipay }`，没设的为 `null`；只给成员，访客为 `null`）、`year`（今年确认过的赞助 `{ amount, count }`，按北京时间）",
       responses: {
         200: jsonResponse(
           "赞助页",
@@ -164,10 +167,12 @@ export const sponsorsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/sponsorships",
-      summary: "感谢墙：确认过的赞助，最近登记的在前，每页 50 条，金额只带本人选了显示的",
+      summary: "感谢墙",
+      description:
+        "确认过的赞助，最近登记的在前，每页 50 条，`cursor`。设了不给访客看的人，访客拿到的没有 TA 的那条",
       request: { query: Page },
       responses: {
         200: jsonResponse("设了不给访客看的人，访客拿到的没有 TA 的那条", pageOf(ThanksSchema)),
@@ -195,25 +200,29 @@ export const sponsorsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.read, {
       method: "get",
       path: "/me/sponsorships",
-      summary: "自己的赞助记录，最近登记的在前，最多 50 条",
+      summary: "自己的赞助记录，最新的在前，最多 50 条",
+      description:
+        "每条 `{ id, amount, method, status, message, anonymous, show_amount, paid_at, reason }`，`status` 为 `pending`、`confirmed`、`rejected`",
       responses: {
         200: jsonResponse("赞助记录", z.object({ items: z.array(SponsorshipSchema) })),
         401: errorResponse("没有登录"),
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "read");
+      const { viewer } = c.var;
       return c.json({ items: (await listMine(viewer.id)).map(own) }, 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.onWeb.act, {
       method: "post",
       path: "/sponsorships",
-      summary: "付完款后登记，记为待确认，收款人收到通知",
+      summary: "登记赞助",
+      description:
+        "`{ method, amount, message, anonymous, show_amount }`，`show_amount` 是感谢墙上是否显示金额，`amount` 为 100–100000，`message` 最多 50 个字，可以为 `null`。记为待确认，收款人收到通知；返回这条记录。没设收款人或这种方式的码返回 `403 sponsor_closed`，已有待确认的返回 `409 sponsorship_pending`",
       request: {
         body: jsonBody(
           z.object({
@@ -233,17 +242,18 @@ export const sponsorsRoutes = createRouter()
       },
     }),
     async (c) => {
-      requireWeb(c);
-      const viewer = authorize(c, "act");
+      const { viewer } = c.var;
       const row = await registerSponsorship(actorOf(c, viewer), c.req.valid("json"));
       return c.json(own(row), 201);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("本人", may.onWeb.act), {
       method: "patch",
       path: "/sponsorships/{id}",
-      summary: "改自己的记录：随时可以改匿名和是否显示金额；留言只能删掉",
+      summary: "修改自己的赞助记录",
+      description:
+        "`{ anonymous?, show_amount?, message? }`，至少带一个；`message` 只能为 `null`，删除留言",
       request: {
         params: IdParam,
         body: jsonBody(
@@ -263,17 +273,17 @@ export const sponsorsRoutes = createRouter()
       responses: { 204: { description: "已修改" }, ...notOwn },
     }),
     async (c) => {
-      requireWeb(c);
-      const viewer = authorize(c, "act");
+      const { viewer } = c.var;
       await editOwnSponsorship(actorOf(c, viewer), c.req.valid("param").id, c.req.valid("json"));
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("本人", may.onWeb.act), {
       method: "delete",
       path: "/sponsorships/{id}",
-      summary: "撤回自己待确认的记录",
+      summary: "撤回自己待确认的赞助记录",
+      description: "已经确认或标为没收到的返回 `409 sponsorship_reviewed`",
       request: { params: IdParam },
       responses: {
         204: { description: "已撤回" },
@@ -282,17 +292,18 @@ export const sponsorsRoutes = createRouter()
       },
     }),
     async (c) => {
-      requireWeb(c);
-      const viewer = authorize(c, "act");
+      const { viewer } = c.var;
       await withdrawSponsorship(actorOf(c, viewer), c.req.valid("param").id);
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(seesToThem, {
       method: "get",
       path: "/admin/sponsorships",
-      summary: "赞助记录：待确认的先登记的在前，其余最近登记的在前，每页 30 条",
+      summary: "赞助记录",
+      description:
+        "总体设计 §8.21，每页 30 条。`status`（默认 `pending`；`confirmed`、`rejected`）、`cursor`；待确认的先登记的在前，其余最近登记的在前",
       request: {
         query: Page.extend({ status: z.enum(STATUSES).default("pending") }),
       },
@@ -302,7 +313,6 @@ export const sponsorsRoutes = createRouter()
       },
     }),
     async (c) => {
-      await authorizePayee(c);
       const { status, cursor } = c.req.valid("query");
       const page = await listForReview(status, cursor);
       const user = await userBriefs(
@@ -326,25 +336,27 @@ export const sponsorsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(seesToThem, {
       method: "get",
       path: "/admin/sponsorships/count",
-      summary: "待确认的赞助有几条，后台的菜单上显示",
+      summary: "待确认的赞助有几条",
+      description: "`{ count }`，后台的菜单上显示",
       responses: {
         200: jsonResponse("条数", z.object({ count: z.number() })),
         ...notPayee,
       },
     }),
     async (c) => {
-      await authorizePayee(c);
       return c.json({ count: await countPending() }, 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(seesToThem, {
       method: "post",
       path: "/admin/sponsorships",
-      summary: "补录：直接是已确认、匿名、不显示金额的，本人收到通知",
+      summary: "补录赞助",
+      description:
+        "`{ user, method, amount, paid_at, message }`，`paid_at` 不能晚于现在；直接是已确认，匿名、不显示金额；本人收到通知。返回这条记录",
       request: {
         body: jsonBody(
           z.object({
@@ -363,7 +375,7 @@ export const sponsorsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = await authorizePayee(c);
+      const { viewer } = c.var;
       const { user, paid_at, ...entry } = c.req.valid("json");
       const row = await addSponsorship(actorOf(c, viewer), {
         ...entry,
@@ -374,10 +386,12 @@ export const sponsorsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(seesToThem, {
       method: "patch",
       path: "/admin/sponsorships/{id}",
-      summary: "确认、标为没收到或撤销确认，改金额，删掉留言；状态变了时本人收到通知",
+      summary: "确认或修改赞助记录，只改带了的字段",
+      description:
+        "`status`（`confirmed` 确认，`rejected` 没收到或撤销确认，可附 `reason`，最多 200 个字）、`amount`、`anonymous`（感谢墙上是否匿名）、`show_amount`（感谢墙上是否显示金额）、`message`（新的留言，最多 50 个字；为 `null` 或空时删除留言）。状态变了时本人收到通知",
       request: {
         params: IdParam,
         body: jsonBody(
@@ -410,13 +424,13 @@ export const sponsorsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = await authorizePayee(c);
+      const { viewer } = c.var;
       await reviewSponsorship(actorOf(c, viewer), c.req.valid("param").id, c.req.valid("json"));
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(seesToThem, {
       method: "delete",
       path: "/admin/sponsorships/{id}",
       summary: "删掉记错的赞助记录",
@@ -428,7 +442,7 @@ export const sponsorsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = await authorizePayee(c);
+      const { viewer } = c.var;
       await deleteSponsorship(actorOf(c, viewer), c.req.valid("param").id);
       return c.body(null, 204);
     },

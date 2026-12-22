@@ -2,12 +2,14 @@ import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
-import type { LotterySpec } from "../threads/lotteries.ts";
-import type { PollSpec } from "../threads/polls.ts";
+import { type LotterySpec, type PollSpec, THREAD_KINDS } from "../threads/types.ts";
 import { replyAnonymity } from "../threads/anonymity.ts";
 
 // What people are still writing, saved by the composer as they type; see design §8.2. A null
 // thread is the one new thread each person may have in progress.
+
+// The composer offers 保研定位 beside the kinds; it is a poll once posted.
+export const DRAFT_KINDS = [...THREAD_KINDS, "positioning"] as const;
 
 type DraftPoll = Omit<Extract<PollSpec, { options: string[] }>, "preset" | "rows"> & {
   days: number | null;
@@ -24,7 +26,7 @@ export type DraftContent = {
   body: string;
   title?: string;
   board?: string | null;
-  kind?: "discussion" | "question" | "poll" | "positioning" | "lottery" | null;
+  kind?: (typeof DRAFT_KINDS)[number] | null;
   // As far as it has been written: options may still be blank, and the end may be a number of
   // days still to count from posting.
   poll?: DraftPoll | null;

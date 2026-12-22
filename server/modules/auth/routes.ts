@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
@@ -14,9 +14,9 @@ import {
   IdParam,
   jsonBody,
   jsonResponse,
-  requireWeb,
   unix,
 } from "../../platform/http.ts";
+import { createRoute, may, only, signedIn } from "../../platform/route.ts";
 import {
   confirmLoginCode,
   createLoginCode,
@@ -133,13 +133,14 @@ const SessionSchema = z
 const Qq = z.number().int().min(10000).max(99_999_999_999);
 
 // Login on someone's behalf only makes sense for the member in X-Act-As.
-function requireActAs(c: Context<AppEnv>) {
+// Letting someone log in is always for a member named by X-Act-As.
+const actingAs = signedIn("bot", "auth", (c) => {
   const viewer = authorize(c, "auth");
   if (c.var.token?.kind !== "bot" || !c.var.token.actingAs) {
     throw new AppError(400, "act_as_required", "需要用 X-Act-As 指定要登录的成员");
   }
   return viewer;
-}
+});
 
 const PendingCode = z.object({
   status: z.literal("pending"),
@@ -150,10 +151,11 @@ const PendingCode = z.object({
 
 export const authRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/auth/methods",
-      summary: "开着的登录方式；邮件服务没配置时邮箱登录也算关闭",
+      summary: "开着的登录方式",
+      description: "`{ code, link, email }`；邮件服务没配置时 `email` 也是 `false`",
       responses: {
         200: jsonResponse(
           "每种方式是否可用",
@@ -164,10 +166,12 @@ export const authRoutes = createRouter()
     async (c) => c.json(await loginMethods(), 200),
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "post",
       path: "/auth/code",
-      summary: "申请登录口令，5 分钟有效；同时给这个浏览器设置一个 Cookie，用来查询口令状态",
+      summary: "申请登录口令",
+      description:
+        "6 位数字，5 分钟有效。返回 `code`、`expires_at` 和提示文案 `hint`，同时给这个浏览器设置 `login_code` Cookie。同一个 IP 10 分钟内最多 20 次",
       responses: {
         200: jsonResponse("口令和提示文案", PendingCode.omit({ status: true })),
         403: errorResponse("口令登录已关闭"),
@@ -187,10 +191,12 @@ export const authRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("发起口令的浏览器", may.guest), {
       method: "get",
       path: "/auth/code",
-      summary: "浏览器轮询口令状态；bot 确认后在这里建立会话",
+      summary: "浏览器轮询口令状态",
+      description:
+        '等待中返回 `{ status: "pending", code, expires_at, hint }`；bot 确认后建立会话，返回 `{ status: "confirmed" }`；没有有效口令返回 `410 login_code_expired`',
       responses: {
         200: jsonResponse(
           "还在等确认，或者已经登录",
@@ -219,10 +225,12 @@ export const authRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(actingAs, {
       method: "post",
       path: "/bot/auth/code/confirm",
-      summary: "以 X-Act-As 的身份确认登录口令，返回发起口令的浏览器的设备摘要",
+      summary: "以 X-Act-As 的身份确认登录口令",
+      description:
+        "`{ code }`。登录发起口令的浏览器，返回它的设备摘要 `{ device }`，例如 `Chrome · macOS`；口令无效、用过或过期返回 `404 login_code_invalid`；同一个人 10 分钟内最多确认 10 次",
       request: {
         body: jsonBody(z.object({ code: z.string().regex(/^\d{6}$/, "验证码应为 6 位数字") })),
       },
@@ -238,15 +246,16 @@ export const authRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = requireActAs(c);
+      const { viewer } = c.var;
       return c.json(await confirmLoginCode(actorOf(c, viewer), c.req.valid("json").code), 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(actingAs, {
       method: "post",
       path: "/bot/auth/links",
-      summary: "给 X-Act-As 的成员签发一次性登录链接，10 分钟有效",
+      summary: "给 X-Act-As 的成员签发一次性登录链接",
+      description: "返回 `{ url, expires_at }`，10 分钟有效；同一个人每小时最多 10 次",
       responses: {
         200: jsonResponse(
           "私聊发给这位成员",
@@ -258,17 +267,19 @@ export const authRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = requireActAs(c);
+      const { viewer } = c.var;
       const { token, expires_at } = await issueLinkFor(actorOf(c, viewer));
       const url = `${env.PUBLIC_URL}/login/link?token=${token}`;
       return c.json({ url, expires_at: unix(expires_at) }, 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "post",
       path: "/auth/email",
-      summary: "把登录验证码发到 QQ号@qq.com",
+      summary: "把登录验证码发到 QQ 邮箱",
+      description:
+        "`{ qq }`。把验证码发到 `QQ号@qq.com`，返回 204；没同步过的 QQ 号返回 `403 not_member`；同一个 QQ 号 60 秒内只能发一次、每天最多 10 次，同一个 IP 10 分钟内最多 10 次；发信失败返回 `502 email_failed`",
       request: {
         body: jsonBody(z.object({ qq: Qq })),
       },
@@ -286,10 +297,12 @@ export const authRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "post",
       path: "/auth/email/verify",
       summary: "用邮件验证码登录",
+      description:
+        "`{ qq, code }`。校验验证码，建立会话，返回 204；不对、过期或输错 5 次作废都返回 `400 email_code_invalid`，`message` 说明是哪种",
       request: {
         body: jsonBody(
           z.object({
@@ -311,10 +324,12 @@ export const authRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "post",
       path: "/auth/link",
-      summary: "使用一次性登录链接，建立会话",
+      summary: "用一次性登录链接登录",
+      description:
+        "`{ token }`。建立会话，返回 204；链接无效、用过或过期返回 `400 login_link_invalid`",
       request: {
         body: jsonBody(z.object({ token: z.string() })),
       },
@@ -330,10 +345,11 @@ export const authRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "post",
       path: "/auth/logout",
-      summary: "退出当前会话；没有登录时也返回成功",
+      summary: "退出当前会话",
+      description: "没有登录时也返回成功",
       responses: { 204: { description: "已退出" } },
     }),
     async (c) => {
@@ -345,17 +361,18 @@ export const authRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.onWeb.read, {
       method: "get",
       path: "/me/sessions",
       summary: "已登录的设备",
+      description: '`user_agent`、`device`（例如"Chrome · macOS"）、`ip`、时间、是否当前设备',
       responses: {
         200: jsonResponse("按最近使用时间排序", z.object({ items: z.array(SessionSchema) })),
         401: errorResponse("没有登录"),
       },
     }),
     async (c) => {
-      const viewer = requireWeb(c);
+      const { viewer } = c.var;
       const sessions = await listSessions(viewer.id);
       const items = sessions.map((s) => ({
         ...s,
@@ -368,7 +385,7 @@ export const authRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.onWeb.read, {
       method: "delete",
       path: "/me/sessions/{id}",
       summary: "让某个设备下线",
@@ -380,7 +397,7 @@ export const authRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = requireWeb(c);
+      const { viewer } = c.var;
       await endSession(actorOf(c, viewer), c.req.valid("param").id, false);
       return c.body(null, 204);
     },

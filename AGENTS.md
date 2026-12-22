@@ -12,7 +12,7 @@
 | 技术栈和版本 | 总体设计 §5 |
 | 账号、成员冻结、群同步、权限、等级、bot 代操作 | 总体设计 §6，[接口](docs/api.md) §2、§4 |
 | Agent 和自家应用：成员的令牌、OAuth 授权、MCP | 总体设计 §6.7、§13，接口 §8 |
-| 登录和会话 | 总体设计 §7，接口 §3.1、§6 |
+| 登录和会话 | 总体设计 §7，接口 §6 |
 | 版块、帖子、楼层、正文和编辑器、图片、审核、搜索、通知、可见范围、投票、匿名、抽奖、个性化、鼠币、AI 总结、悬赏、合并帖子 | 总体设计 §8 |
 | 页面、管理后台 | 总体设计 §9、§10 |
 | 内存和带宽预算、验收标准 | 总体设计 §11 |
@@ -21,6 +21,7 @@
 | 当前阶段要做什么 | 总体设计 §14 |
 | 表结构、索引、查询 | [数据表](docs/data-model.md)，以 `db/migrations/` 为准 |
 | 接口约定、幂等、成员同步、事件流 | [接口](docs/api.md) |
+| 某个接口怎么用、返回什么 | [接口清单](docs/endpoints.md)，由代码生成 |
 | AstrBot 插件（成员同步、私聊登录、自动收录） | [插件仓库](https://github.com/mousebaoyan/astrbot_plugin_mousehole)的 AGENTS.md 和设计 |
 | 目录、模块划分和分层，接口、数据库、前端、测试的写法，以及术语 | [开发约定](docs/development.md) |
 
@@ -32,21 +33,23 @@
 | --- | --- |
 | `docker compose up -d` | 启动本地 PostgreSQL；第一次先 `cp .env.example .env` |
 | `pnpm dev` | 本地开发，启动时自动执行迁移 |
-| `pnpm check` | 类型检查、lint、格式检查，迁移本地库并核对数据库类型，再跑测试；和 CI 的 check 一项相同，提交前要全部通过 |
+| `pnpm check` | 类型检查、lint、格式检查，迁移本地库并核对数据库类型和接口清单，再跑测试；和 CI 的 check 一项相同，提交前要全部通过 |
 | `pnpm test <路径>` | 只跑相关的测试 |
 | `pnpm format` | 格式化 |
 | `pnpm db:migrate` | 执行迁移 |
 | `pnpm db:codegen` | 改完迁移后重新生成数据库类型 |
+| `pnpm docs:api` | 改完接口后重新生成接口清单 `docs/endpoints.md` |
 | `pnpm bootstrap --owner` | 生成站长的一次性登录链接，管系统用；`--qq <QQ号>` 生成管理员的，本地试发帖和管论坛用 |
 | `pnpm mock-bot <命令>` | 模拟 bot 插件：`setup` 建 token 并推送演示群，`seed` 建演示用的版块和标签，`demo` 跑一遍 bot 的完整流程；不带命令列出全部 |
 | `pnpm e2e` | 构建（含旧浏览器的兼容检查）后用 Playwright 在浏览器里跑关键流程（登录、发帖、回复、后台设置），和 CI 的 e2e 一项相同；第一次先 `pnpm exec playwright install chromium` |
 | `pnpm load-test [--base URL]` | 压测：100 个并发读者跑 150 秒，输出各类请求的 p50、p95；先 `mock-bot setup` 和 `seed`，只对本地或预发的服务器跑 |
+| `pnpm check-counts` | 重新数一遍帖子、楼层、版块、标签和用户上存的计数，列出和实际对不上的；只读，可以把 `DATABASE_URL` 指向恢复出来的备份跑 |
 | `pnpm phone-check [路径…]` | 按 360px 宽的手机打开页面，报告超出屏幕的元素和展开后超出屏幕的菜单，截图存到 `test-results/phone/`；改了界面后运行 |
 
 ## 工作方式
 
 - 已定的设计决策见总体设计 §2。
-- 代码和文档一起改：改表要更新 data-model.md，改接口要更新 api.md，改决策或架构要更新 design.md。
+- 代码和文档一起改：改表要更新 data-model.md，改接口要改定义里的说明再运行 `pnpm docs:api`（约定和 bot 协议在 api.md），改决策或架构要更新 design.md。
 - 不在这个仓库里写 bot 端：AstrBot 插件放在独立的仓库（总体设计 §14 M9）。在这个仓库里测 bot 的流程，用 `scripts/mock-bot`。
 
 ## 写代码

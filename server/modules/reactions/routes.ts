@@ -1,8 +1,7 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import { reachOf } from "../../platform/access.ts";
 import {
   actorOf,
-  authorize,
   authorizePosting,
   createRouter,
   errorResponse,
@@ -12,6 +11,7 @@ import {
   pageOf,
   unix,
 } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { CREATED_WITH_SOURCE, CreatedAt, createdWithSource, Source } from "../qq/schemas.ts";
 import { UserBriefSchema } from "../users/schemas.ts";
 import { BoostSchema, boostJson } from "./schemas.ts";
@@ -55,10 +55,12 @@ export const ReactionBody = z
 
 export const reactionsRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.archive, {
       method: "put",
       path: "/posts/{id}/reaction",
-      summary: "表情回应：每人一个，已有就替换；heart 就是点赞",
+      summary: "留下或换掉表情回应",
+      description:
+        "`{ emoji }`，取 `heart`（点赞）、`+1`、`laughing`、`open_mouth`、`clap`、`tada`、`hugs`、`thinking`、`sob`、`mouse` 之一；每人一个，已有就替换；不能回应自己的楼层。从群里收录的带 `source` 和 `created_at`（api.md 2.5 节）",
       request: {
         params: IdParam,
         body: jsonBody(ReactionBody),
@@ -80,7 +82,7 @@ export const reactionsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.act, {
       method: "delete",
       path: "/posts/{id}/reaction",
       summary: "取消自己的表情回应",
@@ -88,17 +90,18 @@ export const reactionsRoutes = createRouter()
       responses: changed,
     }),
     async (c) => {
-      const viewer = authorize(c, "act");
+      const { viewer } = c.var;
       const id = c.req.valid("param").id;
       await react(actorOf(c, viewer), viewer, reachOf(viewer, c.var.token), id, null);
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/posts/{id}/reactions",
-      summary: "谁回应了什么，最近的在前，每次 50 个；可按 emoji 筛选，cursor 取下一批",
+      summary: "谁回应了什么，最近的在前",
+      description: "每次 50 个。可按 `emoji` 筛选，`cursor` 翻页",
       request: {
         params: IdParam,
         query: z.object({
@@ -128,10 +131,12 @@ export const reactionsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.archive, {
       method: "put",
       path: "/posts/{id}/boost",
-      summary: "留下短评：每人每层一条，已有就改成新的",
+      summary: "留下或修改自己在这一层的短评",
+      description:
+        "`{ body }`，不超过 16 个字（emoji 算一个），首尾空白去掉；返回这条短评。从群里收录的带 `source` 和 `created_at`（api.md 2.5 节）",
       request: {
         params: IdParam,
         body: jsonBody(
@@ -160,7 +165,7 @@ export const reactionsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.act, {
       method: "delete",
       path: "/posts/{id}/boost",
       summary: "删除自己在这一层的短评",
@@ -168,16 +173,17 @@ export const reactionsRoutes = createRouter()
       responses: { 204: { description: "已删除" }, 404: errorResponse("没有留过短评") },
     }),
     async (c) => {
-      const viewer = authorize(c, "act");
+      const { viewer } = c.var;
       await deleteOwnBoost(actorOf(c, viewer), viewer, c.req.valid("param").id);
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/posts/{id}/boosts",
       summary: "这一层的全部短评，先留的在前",
+      description: "楼层列表里每层只带前 6 条",
       request: { params: IdParam },
       responses: {
         200: jsonResponse("短评", z.object({ items: z.array(BoostSchema) })),
@@ -191,10 +197,11 @@ export const reactionsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.moderate, {
       method: "delete",
       path: "/boosts/{id}",
-      summary: "版主删除任意短评，可附理由，记进操作日志",
+      summary: "删除任意短评",
+      description: "可附 `{ reason }`，和短评原文一起记进操作日志",
       request: {
         params: IdParam,
         body: {
@@ -213,7 +220,7 @@ export const reactionsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "moderate");
+      const { viewer } = c.var;
       await removeBoost(actorOf(c, viewer), c.req.valid("param").id, c.req.valid("json").reason);
       return c.body(null, 204);
     },

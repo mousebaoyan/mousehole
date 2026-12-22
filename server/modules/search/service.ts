@@ -12,6 +12,8 @@ import {
 } from "../../platform/search-terms.ts";
 import { readable } from "../boards/service.ts";
 import { shownToGuests } from "../users/service.ts";
+import { isoDay, TODAY } from "../../platform/beijing.ts";
+import { isShown } from "../threads/visibility.ts";
 
 // ---- The index: one row per post, its text and, for an opening post, its thread's title weighted
 // above it. Kept in step in the writer's transaction; see docs/data-model.md.
@@ -69,10 +71,7 @@ function visiblePosts(reach: number) {
     .innerJoin("posts", "posts.id", "post_search.post_id")
     .innerJoin("threads", "threads.id", "posts.thread_id")
     .innerJoin("boards", "boards.id", "threads.board_id")
-    .where("posts.deleted_at", "is", null)
-    .where("posts.status", "=", "visible")
-    .where("threads.deleted_at", "is", null)
-    .where("threads.status", "=", "visible")
+    .where(isShown("posts", "threads"))
     .where(readable(reach))
     .$if(reach === GUEST, (qb) =>
       qb.where(shownToGuests("threads.author_id")).where(shownToGuests("posts.author_id")),
@@ -223,7 +222,7 @@ let searched = { day: "", by: new Set<string>() };
 // `searcher` tells one person from another: a user ID, or a guest's address.
 export async function recordSearch(searcher: string, q: string, empty: boolean) {
   const term = q.trim().replace(/\s+/g, " ").toLowerCase();
-  const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
+  const day = isoDay(new Date());
   if (searched.day !== day) searched = { day, by: new Set() };
   const key = `${searcher} ${term}`;
   if (searched.by.has(key)) return;
@@ -237,10 +236,6 @@ export async function recordSearch(searcher: string, q: string, empty: boolean) 
 export async function clearOldSearchTerms() {
   await db
     .deleteFrom("search_terms")
-    .where(
-      "day",
-      "<=",
-      sql<Date>`(now() AT TIME ZONE 'Asia/Shanghai')::date - ${KEEP_DAYS}::integer`,
-    )
+    .where("day", "<=", sql<Date>`${TODAY} - ${KEEP_DAYS}::integer`)
     .execute();
 }

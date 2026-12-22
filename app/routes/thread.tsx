@@ -1,30 +1,29 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { data, redirect, useFetcher, useNavigate } from "react-router";
+import { data, redirect, useNavigate } from "react-router";
 import { ArrowDown, Reply } from "~/components/icons";
-import { apiContext, apiError, failure } from "../api.server.ts";
-import type { PostItem, UserBrief } from "~/api-types";
+import { apiContext, apiError } from "../api.server.ts";
+import type { UserBrief } from "~/api-types";
 import { useComposer } from "~/components/composer";
 import { CopyLinkButton } from "~/components/copy-link-button";
 import { ThreadList, ThreadRows } from "~/components/thread-list";
 import { Button } from "~/components/ui/button";
 import { useMe } from "~/forum";
 import { useNearView } from "~/near-view";
+import { type Answer, answered, useSending } from "~/requests";
 import { shareMeta } from "~/share-meta";
 import { stamp, unixNow } from "~/time";
 import type { Route } from "./+types/thread.ts";
 import { FloorNav, FloorProgress, useCurrentFloor, type Floors } from "./floor-timeline.tsx";
-import { BookmarkButton, NOTIFY_LEVELS, NotifyButton } from "./follow-buttons.tsx";
+import { BookmarkButton, NotifyButton } from "./follow-buttons.tsx";
 import { LotteryCard } from "./lottery-card.tsx";
 import { PollCard } from "./poll-card.tsx";
 import { PostCard } from "./post-card.tsx";
-import { REACTIONS } from "./reactions.tsx";
 import { useReading } from "./reading.ts";
 import { ThreadHeader } from "./thread-header.tsx";
 import { confirmDialog } from "~/components/ui/dialog";
 import { toast } from "~/components/ui/toast";
 import { browserApi } from "~/browser-api";
-import { isMine, levelPower, RevealContext, sameWriter } from "~/components/writer";
-import { STAFF } from "../../server/platform/site.ts";
+import { isMine, RevealContext, sameWriter } from "~/components/writer";
 
 // Floors come 20 at a time; see design §9.
 const BATCH = 20;
@@ -87,188 +86,13 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
   };
 }
 
-// Changes to the floors on this page. They answer with the floor to show next, so the page can
-// open there with fresh data; a deleted thread leaves for its board.
-export async function action({ params, request, context }: Route.ActionArgs) {
-  const api = context.get(apiContext);
-  const form = await request.formData();
-  const text = (name: string) => {
-    const value = form.get(name);
-    return typeof value === "string" ? value : "";
-  };
-  // A moderator's review, from the thread's or a floor's menu.
-  const review = () =>
-    form.has("status")
-      ? {
-          status: text("status") === "hidden" ? ("hidden" as const) : ("visible" as const),
-          reason: text("reason") || undefined,
-        }
-      : {};
-  const post = { id: text("post_id") };
-  const floor = Number(text("floor"));
-  const thread = { id: params.id };
-  if (text("intent") === "edit-thread") {
-    const res = await api.threads[":id"].$patch({
-      param: thread,
-      json: {
-        title: form.has("title") ? text("title") : undefined,
-        tags: form.has("tags_set")
-          ? form.getAll("tags").filter((t) => typeof t === "string")
-          : undefined,
-        board: form.has("board") ? text("board") : undefined,
-        pinned: form.has("pinned") ? Number(text("pinned")) : undefined,
-        featured: form.has("featured") ? text("featured") === "true" : undefined,
-        locked: form.has("locked") ? text("locked") === "true" : undefined,
-        ...review(),
-      },
-    });
-    if (res.ok) return { ok: true as const, floor };
-    return failure(res);
-  }
-  if (text("intent") === "suggest") {
-    const res = await api.threads[":id"].suggestions.$post({
-      param: thread,
-      json: {
-        title: text("title"),
-        board: text("board"),
-        tags: form.getAll("tags").filter((t) => typeof t === "string"),
-        reason: text("reason") || undefined,
-      },
-    });
-    if (res.ok)
-      return { ok: true as const, floor, message: "修改建议已提交，楼主或版主同意后生效" };
-    return failure(res);
-  }
-  if (text("intent") === "summary") {
-    const res = await api.threads[":id"].summary.$patch({
-      param: thread,
-      json: { disabled: text("disabled") === "true" },
-    });
-    if (res.ok) return { ok: true as const, floor };
-    return failure(res);
-  }
-  if (text("intent") === "decide-suggestion") {
-    const res = await api.suggestions[":id"].$patch({
-      param: { id: text("suggestion_id") },
-      json: { status: text("decision") === "accepted" ? "accepted" : "rejected" },
-    });
-    if (res.ok) return { ok: true as const, floor };
-    return failure(res);
-  }
-  if (text("intent") === "react") {
-    const emoji = REACTIONS.find((r) => r.key === text("emoji"))?.key;
-    const res = emoji
-      ? await api.posts[":id"].reaction.$put({ param: post, json: { emoji } })
-      : await api.posts[":id"].reaction.$delete({ param: post });
-    if (res.ok) return { ok: true as const, saved: emoji ?? null };
-    return failure(res);
-  }
-  if (text("intent") === "boost") {
-    const body = text("body");
-    const res = body
-      ? await api.posts[":id"].boost.$put({ param: post, json: { body } })
-      : await api.posts[":id"].boost.$delete({ param: post });
-    if (res.ok) return { ok: true as const, saved: body || null };
-    return failure(res);
-  }
-  if (text("intent") === "remove-boost") {
-    const res = await api.boosts[":id"].$delete({ param: { id: text("boost_id") }, json: {} });
-    if (res.ok) return { ok: true as const };
-    return failure(res);
-  }
-  if (text("intent") === "archive-flag") {
-    const flagged = text("flagged") === "true";
-    const flag = api.posts[":id"]["archive-flag"];
-    const res = flagged ? await flag.$put({ param: post }) : await flag.$delete({ param: post });
-    if (res.ok) return { ok: true as const, saved: flagged };
-    return failure(res);
-  }
-  if (text("intent") === "bookmark") {
-    const bookmarked = text("bookmarked") === "true";
-    const res = bookmarked
-      ? await api.threads[":id"].bookmark.$put({ param: thread })
-      : await api.threads[":id"].bookmark.$delete({ param: thread });
-    if (res.ok) return { ok: true as const, saved: bookmarked };
-    return failure(res);
-  }
-  if (text("intent") === "notify") {
-    const level = NOTIFY_LEVELS.find((l) => l.level === text("level"))?.level;
-    if (!level) throw data("关注级别无效", { status: 400 });
-    const res = await api.threads[":id"].subscription.$put({ param: thread, json: { level } });
-    if (res.ok) return { ok: true as const, saved: level };
-    return failure(res);
-  }
-  if (text("intent") === "report") {
-    const note = text("note").trim();
-    const json = { reason: (note ? `${text("reason")}：${note}` : text("reason")).slice(0, 200) };
-    const res = form.has("boost_id")
-      ? await api.boosts[":id"].report.$post({ param: { id: text("boost_id") }, json })
-      : await api.posts[":id"].report.$post({ param: post, json });
-    if (res.ok) return { ok: true as const, message: "举报已提交，版主会尽快处理" };
-    return failure(res);
-  }
-  if (text("intent") === "accept" || text("intent") === "unaccept") {
-    const answer = api.threads[":id"].answers[":post"];
-    const param = { ...thread, post: text("post_id") };
-    const res =
-      text("intent") === "accept" ? await answer.$put({ param }) : await answer.$delete({ param });
-    if (res.ok) return { ok: true as const, floor };
-    return failure(res);
-  }
-  if (text("intent") === "vote" || text("intent") === "close-poll") {
-    const res =
-      text("intent") === "vote"
-        ? await api.threads[":id"].poll.vote.$put({
-            param: thread,
-            json: { options: form.getAll("options").map(Number) },
-          })
-        : await api.threads[":id"].poll.close.$post({ param: thread });
-    if (res.ok) return { ok: true as const, poll: await res.json() };
-    return failure(res);
-  }
-  if (text("intent") === "enter-lottery" || text("intent") === "leave-lottery") {
-    const res =
-      text("intent") === "enter-lottery"
-        ? await api.threads[":id"].lottery.entry.$put({ param: thread })
-        : await api.threads[":id"].lottery.entry.$delete({ param: thread });
-    if (res.ok) return { ok: true as const, lottery: await res.json() };
-    return failure(res);
-  }
-  if (text("intent") === "cancel-lottery") {
-    const res = await api.threads[":id"].lottery.cancel.$post({ param: thread });
-    if (res.ok) return { ok: true as const, lottery: await res.json() };
-    return failure(res);
-  }
-  if (text("intent") === "delete-thread") {
-    const res = await api.threads[":id"].$delete({ param: thread });
-    if (res.ok) return redirect(`/b/${text("board")}`);
-    return failure(res);
-  }
-  const res =
-    text("intent") === "delete-post"
-      ? await api.posts[":id"].$delete({ param: post })
-      : await api.posts[":id"].$patch({
-          param: post,
-          json:
-            text("intent") === "review-post"
-              ? review()
-              : { content: { markdown: text("markdown") } },
-        });
-  if (res.ok) return { ok: true as const, floor };
-  return failure(res);
-}
-
 export default function Thread({ loaderData }: Route.ComponentProps) {
   // Out here, so what was read carries over the page's fresh starts.
   const read = useReading(loaderData.thread.id, loaderData.thread.read_floors);
   // Each load starts afresh: a jump to a floor that isn't on the page, or a change to one.
-  return (
-    <ThreadPage
-      key={`${loaderData.thread.id}:${loaderData.start}:${loaderData.now}`}
-      {...loaderData}
-      read={read}
-    />
-  );
+  const [load, setLoad] = useState({ data: loaderData, nth: 1 });
+  if (load.data !== loaderData) setLoad({ data: loaderData, nth: load.nth + 1 });
+  return <ThreadPage key={load.nth} {...loaderData} read={read} />;
 }
 
 // `read` is null for guests, whose reading isn't tracked.
@@ -281,14 +105,12 @@ function ThreadPage({
   now,
   read,
 }: Route.ComponentProps["loaderData"] & { read: Set<number> | null }) {
-  const openComposer = useComposer();
+  const { open: openComposer, openLater } = useComposer();
   const navigate = useNavigate();
   const me = useMe();
-  const staff = me !== null && STAFF.includes(me.role);
   // How the reader writes here (design §8.12).
   const myAlias = thread.my_alias ?? null;
   const authored = isMine(thread.author, me, myAlias);
-  const power = levelPower(thread.author, me);
   const self = {
     alias: myAlias,
     anonymous: authored ? thread.author_anonymous : thread.anonymous_replies,
@@ -305,36 +127,17 @@ function ThreadPage({
     if (res.ok) setRevealed(new Map((await res.json()).items.map((a) => [a.number, a.user])));
     else toast((await res.json()).error.message);
   }
-  // Deletions: the page then reopens at the floor, with the change in it.
-  const changes = useFetcher<typeof action>();
-  useEffect(() => {
-    if (changes.state !== "idle" || !changes.data) return;
-    if (changes.data.ok) void navigate(`?floor=${changes.data.floor}`, { replace: true });
-    else toast(changes.data.message);
-  }, [changes.state, changes.data, navigate]);
-  const later = useFetcher<PostItem[]>();
-  const earlier = useFetcher<PostItem[]>();
-  const [loaded, setLoaded] = useState({
-    posts: initial,
-    atEnd: !moreAfter,
-    later: later.data,
-    earlier: earlier.data,
-  });
-  // Floors fetched as the reader scrolls join the ones on the page, as soon as they arrive.
-  if (later.data !== loaded.later || earlier.data !== loaded.earlier) {
-    let { posts, atEnd } = loaded;
-    if (later.data && later.data !== loaded.later) {
-      const tail = posts.at(-1)?.floor ?? 0;
-      posts = [...posts, ...later.data.filter((p) => p.floor > tail)];
-      atEnd = later.data.length < BATCH;
-    }
-    if (earlier.data && earlier.data !== loaded.earlier) {
-      const head = posts.at(0)?.floor ?? Infinity;
-      posts = [...earlier.data.filter((p) => p.floor < head), ...posts];
-    }
-    setLoaded({ posts, atEnd, later: later.data, earlier: earlier.data });
-  }
-  const { posts, atEnd } = loaded;
+  const api = browserApi.threads[":id"];
+  const param = { id: String(thread.id) };
+  // Changes to a floor: the page then opens again where `to` says, with the change in it.
+  const changing = useSending(toast);
+  const change = (to: string, request: () => Promise<Answer>) =>
+    void changing.send(
+      () => answered(request()),
+      () => navigate(to, { replace: true }),
+    );
+  const [posts, setPosts] = useState(initial);
+  const [atEnd, setAtEnd] = useState(!moreAfter);
   const top = useRef<HTMLLIElement>(null);
   const bottom = useRef<HTMLLIElement>(null);
   const first = posts.at(0)?.floor ?? 1;
@@ -362,11 +165,26 @@ function ThreadPage({
     history.replaceState(history.state, "", url);
   }, [current]);
 
-  useNearView(bottom, !atEnd && later.state === "idle", () => {
-    void later.load(`/t/${thread.id}/floors?after=${last}`);
+  // Floors join the ones on the page as the reader scrolls. Once some couldn't be fetched, it is
+  // left to the links in their place.
+  const later = useSending(toast);
+  const earlier = useSending(toast);
+  useNearView(bottom, !atEnd && !later.busy && later.problem === null, () => {
+    void later.send(
+      async () =>
+        (await answered(api.posts.$get({ param, query: { after: String(last) } }))).json(),
+      ({ items }) => {
+        setPosts((shown) => [...shown, ...items]);
+        setAtEnd(items.length < BATCH);
+      },
+    );
   });
-  useNearView(top, first > 1 && earlier.state === "idle", () => {
-    void earlier.load(`/t/${thread.id}/floors?before=${first}`);
+  useNearView(top, first > 1 && !earlier.busy && earlier.problem === null, () => {
+    void earlier.send(
+      async () =>
+        (await answered(api.posts.$get({ param, query: { before: String(first) } }))).json(),
+      ({ items }) => setPosts((shown) => [...items, ...shown]),
+    );
   });
 
   // Floors put above keep what was being read in place: the first floor that was on the page is
@@ -394,17 +212,12 @@ function ThreadPage({
   }
 
   const target = { id: thread.id, title: thread.title, my_anonymity: thread.my_anonymity };
-  // Replies, and answers to accept, wait until the thread itself is public.
-  const published = thread.status === "visible";
-  const accept = thread.kind === "question" && published && (staff || (authored && !thread.locked));
+  // Guests are asked to log in once they press it.
+  const replying = me ? thread.can.includes("reply") : !thread.locked;
   const acceptHint =
-    accept &&
     authored &&
     thread.accepted_floors.length === 0 &&
-    posts.some(
-      (p) =>
-        p.floor > 1 && p.status === "visible" && !p.deleted && !sameWriter(p.author, thread.author),
-    );
+    posts.some((p) => p.can.includes("accept") && !sameWriter(p.author, thread.author));
   const floors: Floors = {
     posts,
     total: thread.floor_count,
@@ -423,13 +236,6 @@ function ThreadPage({
             thread={thread}
             current={current}
             now={now}
-            editable={
-              staff ||
-              (authored && !thread.locked) ||
-              (power >= 4 && (!thread.locked || power >= 5))
-            }
-            staff={staff}
-            power={power}
             acceptHint={acceptHint}
             reveal={
               me?.role === "admin" && anonymity
@@ -446,9 +252,7 @@ function ThreadPage({
                   href={`?floor=${Math.max(1, first - BATCH)}`}
                   className="text-muted-foreground hover:text-foreground"
                 >
-                  {earlier.state === "loading"
-                    ? "加载中…"
-                    : `加载前 ${Math.min(first - 1, BATCH)} 层`}
+                  {earlier.busy ? "加载中…" : `加载前 ${Math.min(first - 1, BATCH)} 层`}
                 </a>
               </li>
             )}
@@ -458,61 +262,46 @@ function ThreadPage({
                 post={post}
                 threadId={thread.id}
                 op={sameWriter(post.author, thread.author)}
-                accepted={post.accepted}
                 unread={read === null ? undefined : !read.has(post.floor)}
                 landed={post.floor === start}
                 now={now}
                 parent={posts.find((p) => p.id === post.reply_to?.id)}
                 self={self}
-                manage={{
-                  edit:
-                    staff ||
-                    (isMine(post.author, me, myAlias) && !thread.locked) ||
-                    levelPower(post.author, me) >= 5,
-                  remove: staff || (isMine(post.author, me, myAlias) && !thread.locked),
-                  history: staff || isMine(post.author, me, myAlias),
-                  deleteThread:
-                    staff ||
-                    (isMine(post.author, me, myAlias) &&
-                      !thread.locked &&
-                      thread.reply_count === 0),
-                  moderate: staff,
-                  accept: accept && post.floor > 1,
-                  // The opening post is reviewed with its thread, above.
-                  review: staff && published && post.floor > 1,
-                }}
-                onJump={jump}
-                onEdit={(markdown) =>
-                  openComposer({
-                    mode: "edit",
-                    thread: target,
-                    post: { id: post.id, floor: post.floor, markdown },
-                  })
+                // The opening post goes with its thread.
+                removable={
+                  post.floor === 1 ? thread.can.includes("delete") : post.can.includes("delete")
                 }
+                onJump={jump}
+                onEdit={() => {
+                  const openEdit = openLater();
+                  return (markdown) =>
+                    openEdit({
+                      mode: "edit",
+                      thread: target,
+                      post: { id: post.id, floor: post.floor, markdown },
+                    });
+                }}
                 onAccept={() =>
-                  void changes.submit(
-                    {
-                      intent: post.accepted ? "unaccept" : "accept",
-                      post_id: post.id,
-                      floor: post.floor,
-                    },
-                    { method: "post", defaultShouldRevalidate: false },
-                  )
+                  change(`?floor=${post.floor}`, () => {
+                    const answer = { param: { ...param, post: String(post.id) } };
+                    const { $put, $delete } = api.answers[":post"];
+                    return post.accepted ? $delete(answer) : $put(answer);
+                  })
                 }
                 onDelete={async () => {
                   const question = post.floor === 1 ? "删除这个帖子？" : `删除 #${post.floor}？`;
                   if (!(await confirmDialog(question, "删除"))) return;
-                  void changes.submit(
-                    post.floor === 1
-                      ? { intent: "delete-thread", board: thread.board.slug }
-                      : { intent: "delete-post", post_id: post.id, floor: post.floor },
-                    { method: "post", defaultShouldRevalidate: false },
-                  );
+                  if (post.floor === 1) {
+                    change(`/b/${thread.board.slug}`, () => api.$delete({ param }));
+                  } else {
+                    change(`?floor=${post.floor}`, () =>
+                      browserApi.posts[":id"].$delete({ param: { id: String(post.id) } }),
+                    );
+                  }
                 }}
-                onReview={(review) =>
-                  void changes.submit(
-                    { intent: "review-post", post_id: post.id, floor: post.floor, ...review },
-                    { method: "post", defaultShouldRevalidate: false },
+                onReview={(json) =>
+                  change(`?floor=${post.floor}`, () =>
+                    browserApi.posts[":id"].$patch({ param: { id: String(post.id) }, json }),
                   )
                 }
                 card={
@@ -520,23 +309,23 @@ function ThreadPage({
                     <PollCard
                       poll={thread.poll}
                       threadId={thread.id}
-                      canVote={me !== null && published && !thread.locked}
-                      canClose={staff || authored}
+                      canVote={thread.can.includes("vote")}
+                      canClose={thread.can.includes("close_poll")}
                       now={now}
                     />
                   ) : thread.lottery ? (
                     <LotteryCard
                       lottery={thread.lottery}
                       threadId={thread.id}
-                      me={me && { id: me.id, level: me.level, staff }}
-                      canEnter={me !== null && published && !thread.locked && !authored}
-                      canCancel={staff || authored}
+                      me={me}
+                      canEnter={thread.can.includes("enter_lottery")}
+                      canCancel={thread.can.includes("cancel_lottery")}
                       now={now}
                     />
                   ) : null
                 }
                 onReply={
-                  published
+                  replying
                     ? () =>
                         openComposer({
                           mode: "reply",
@@ -557,7 +346,7 @@ function ThreadPage({
                   href={`?floor=${last + 1}`}
                   className="text-muted-foreground hover:text-foreground"
                 >
-                  {later.state === "loading" ? "加载中…" : "加载后 20 层"}
+                  {later.busy ? "加载中…" : "加载后 20 层"}
                 </a>
               </li>
             )}
@@ -565,7 +354,7 @@ function ThreadPage({
 
           {/* Lined up with the avatars above. */}
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t px-3 pt-5 sm:px-4">
-            {published && (
+            {replying && (
               <Button
                 size="lg"
                 onClick={() => openComposer({ mode: "reply", thread: target, replyTo: null })}
@@ -574,7 +363,7 @@ function ThreadPage({
               </Button>
             )}
             <BookmarkButton threadId={thread.id} initial={thread.bookmarked ?? false} />
-            <NotifyButton threadId={thread.id} initial={thread.notify_level} />
+            <NotifyButton threadId={thread.id} initial={thread.notify_level ?? "normal"} />
             <CopyLinkButton path={`/t/${thread.id}`} size="icon-lg" />
           </div>
 

@@ -2,11 +2,11 @@ import { type RawBuilder, sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { db } from "../../platform/db.ts";
 import { deviceSummary } from "../auth/device.ts";
+import { TODAY, dayStart } from "../../platform/beijing.ts";
 
 // What the admin's stats (design §10.1) are made of, recorded as it happens. Days are Beijing
 // days; bots and the owner aren't people here.
 
-export const TODAY = sql<Date>`(now() AT TIME ZONE 'Asia/Shanghai')::date`;
 export const PEOPLE = sql<boolean>`users.role NOT IN ('bot', 'owner')`;
 
 // Active days and members' visits are kept this long, enough for a year's monthly actives;
@@ -167,7 +167,7 @@ export function daysAgo(days: number) {
 
 // Beijing midnight at the start of the last `days` days, today included.
 export function startOf(days: number) {
-  return sql<Date>`(${daysAgo(days - 1)})::timestamp AT TIME ZONE 'Asia/Shanghai'`;
+  return dayStart(daysAgo(days - 1));
 }
 
 export async function clearOldStats() {

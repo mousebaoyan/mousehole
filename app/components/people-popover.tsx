@@ -1,28 +1,30 @@
 import { useRef, useState } from "react";
-import { Link, useFetcher } from "react-router";
+import { Link } from "react-router";
 import { cn } from "~/cn";
 import type { UserBrief } from "~/api-types";
 import { useDismiss } from "~/components/disclosure";
 import { UserAvatar } from "~/components/user-avatar";
+import { useLoaded } from "~/requests";
+import { LoadingNote } from "~/components/loading-note";
 
 export type Person = { user: UserBrief; note: string | null };
 
-// A count that opens the list of people behind it, loaded from `source` the first time; the list
+// A count that opens the list of people behind it, loaded as it opens; the list
 // lines up with the count's right edge, or its left one where it starts a row.
 export function PeoplePopover({
-  source,
+  load,
   label,
   title,
   align = "right",
 }: {
-  source: string;
+  load: () => Promise<Person[]>;
   label: string;
   title: string;
   align?: "left" | "right";
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
-  const list = useFetcher<{ items: Person[] }>();
+  const list = useLoaded(load);
   useDismiss(open, () => setOpen(false), root);
   return (
     <span ref={root} className="relative">
@@ -31,7 +33,7 @@ export function PeoplePopover({
         aria-expanded={open}
         aria-label={title}
         onClick={() => {
-          if (!open && list.state === "idle") void list.load(source);
+          if (!open) list.load();
           setOpen(!open);
         }}
         className="underline-offset-2 hover:text-foreground hover:underline"
@@ -45,8 +47,12 @@ export function PeoplePopover({
             align === "left" ? "left-0" : "right-0",
           )}
         >
-          {!list.data && <li className="px-3 py-2 animate-pulse text-muted-foreground">加载中…</li>}
-          {list.data?.items.map(({ user, note }) => (
+          {!list.data && (
+            <li className="px-3 py-2">
+              <LoadingNote problem={list.problem} />
+            </li>
+          )}
+          {list.data?.map(({ user, note }) => (
             <li key={user.id}>
               <Link
                 to={`/u/${user.id}`}

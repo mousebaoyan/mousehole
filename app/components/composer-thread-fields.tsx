@@ -10,7 +10,8 @@ import { Select } from "~/components/ui/select";
 import { useMe, usePostableBoards, useTags } from "~/forum";
 import type { loader as similarLoader } from "~/routes/similar";
 import { QUESTION_COST } from "../../server/modules/coins/rules.ts";
-import { STAFF } from "../../server/platform/site.ts";
+import { reaches } from "../../server/platform/site.ts";
+import { KIND_LEVEL } from "../../server/modules/threads/types.ts";
 
 // Where 保研定位 threads go, and the tag they come with, when the forum has them (design §8.14).
 const POSITIONING_BOARD = "qa";
@@ -38,7 +39,6 @@ export function ThreadFields({
   onLeave: () => void;
 }) {
   const me = useMe();
-  const staff = me !== null && STAFF.includes(me.role);
   const boards = usePostableBoards();
   const forumTags = useTags();
   const id = useId();
@@ -125,13 +125,14 @@ export function ThreadFields({
         <fieldset className="flex rounded-full bg-secondary p-0.5 text-sm">
           <legend className="sr-only">类型</legend>
           {KINDS.map((k) => {
-            // Polls and lotteries come with L2 (design §6.6); 保研定位 is for everyone.
             const held =
-              (k.kind === "poll" || k.kind === "lottery") && !staff && (me?.level ?? 0) < 2;
+              (k.kind === "poll" || k.kind === "lottery") &&
+              me !== null &&
+              !reaches(me, KIND_LEVEL);
             return (
               <label
                 key={k.kind}
-                title={held ? `L2 起才能发${k.label}帖` : undefined}
+                title={held ? `L${KIND_LEVEL} 起才能发${k.label}帖` : undefined}
                 className="cursor-pointer rounded-full px-3.5 py-1 text-muted-foreground has-checked:bg-card has-checked:font-medium has-checked:text-foreground has-checked:shadow-sm has-disabled:cursor-not-allowed has-disabled:opacity-50"
               >
                 <input

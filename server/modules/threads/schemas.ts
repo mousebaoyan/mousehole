@@ -6,6 +6,7 @@ import type { Lottery } from "./lotteries.ts";
 import type { Poll } from "./polls.ts";
 import type { threadsByIds } from "./lists.ts";
 import type { Suggestion } from "./suggestions.ts";
+import { LOTTERY_ENTRIES, POLL_RESULTS, THREAD_KINDS } from "./types.ts";
 
 export const BoardBriefSchema = z.object({ slug: z.string(), name: z.string(), color: z.string() });
 
@@ -15,7 +16,7 @@ export const ThreadSchema = z
     id: z.number(),
     board: BoardBriefSchema,
     kind: z
-      .string()
+      .enum(THREAD_KINDS)
       .meta({ description: "discussion：讨论；question：问答；poll：投票；lottery：抽奖" }),
     title: z.string(),
     author: WriterSchema,
@@ -82,7 +83,7 @@ export const PollSchema = z
     multiple: z.boolean().meta({ description: "多选" }),
     max_choices: z.number().nullable().meta({ description: "多选时最多选几项；null 不限" }),
     anonymous: z.boolean().meta({ description: "匿名投票：只有票数，看不到谁投了什么" }),
-    results: z.string().meta({
+    results: z.enum(POLL_RESULTS).meta({
       description: "voted 投过票或结束后才看得到结果，always 随时公开",
     }),
     rows: z
@@ -90,7 +91,7 @@ export const PollSchema = z
       .nullable()
       .meta({ description: "分行投票的各行，每行各有一组选项；普通投票为 null" }),
     preset: z
-      .string()
+      .literal("positioning")
       .nullable()
       .meta({ description: "生成它的预设：positioning 保研定位；普通投票为 null" }),
     closes_at: z.number().nullable().meta({ description: "截止时间；null 不限" }),
@@ -130,13 +131,18 @@ export const LotterySchema = z
           .meta({ description: "中奖的人，按抽中的先后；开奖前为 null" }),
       }),
     ),
-    entry: z.string().meta({ description: "button 点按钮参与，reply 回复帖子就算参与" }),
+    entry: z
+      .enum(LOTTERY_ENTRIES)
+      .meta({ description: "button 点按钮参与，reply 回复帖子就算参与" }),
     min_level: z.number().meta({ description: "参与要几级；版主和管理员不受限制" }),
     draws_at: z.number().meta({ description: "开奖时间" }),
     drawn_at: z.number().nullable().meta({ description: "实际开奖的时间；没开奖为 null" }),
     cancelled: z.boolean(),
     seed_hash: z.string().meta({ description: "种子的 SHA-256，发帖时就公布" }),
-    seed: z.string().nullable().meta({ description: "种子，开奖后公开；之前为 null" }),
+    seed: z.string().nullable().meta({
+      description:
+        '种子，开奖后公开；之前为 null。复核：它的 SHA-256 等于 seed_hash；参与的人按 SHA-256("种子:用户 ID") 的十六进制从小到大排，依次抽满各个奖项',
+    }),
     entry_count: z.number().meta({ description: "参与人数" }),
     entered: z.boolean().nullable().meta({ description: "自己是否参与了；访客为 null" }),
   })

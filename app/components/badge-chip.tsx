@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { cn } from "~/cn";
 import { Award } from "~/components/icons";
+import type { Tier } from "../../server/platform/site.ts";
 
 // Badge tiers by colour (design §8.8).
 export const TIER_STYLES: Record<string, string> = {
@@ -22,7 +23,7 @@ export function BadgeChip({
   badge,
   className,
 }: {
-  badge: { id: number; name: string; tier: string };
+  badge: { id: number; name: string; tier: Tier };
   className?: string;
 }) {
   return (

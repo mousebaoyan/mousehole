@@ -1,5 +1,6 @@
-import { useEffect } from "react";
-import { Link, useFetcher } from "react-router";
+import { useState } from "react";
+import { Link } from "react-router";
+import { browserApi } from "~/browser-api";
 import { Gift, PartyPopper } from "~/components/icons";
 import type { ThreadDetail } from "~/api-types";
 import { PeoplePopover } from "~/components/people-popover";
@@ -7,12 +8,11 @@ import { Button } from "~/components/ui/button";
 import { confirmDialog } from "~/components/ui/dialog";
 import { toast } from "~/components/ui/toast";
 import { UserAvatar } from "~/components/user-avatar";
+import { answered, useSending } from "~/requests";
 import { stamp } from "~/time";
-import { levelName } from "../../server/platform/site.ts";
+import { levelName, reaches, type Role } from "../../server/platform/site.ts";
 
 type Lottery = NonNullable<ThreadDetail["lottery"]>;
-
-type Sent = { ok: true; lottery: Lottery } | { ok: false; message: string };
 
 // Under a lottery thread's opening post (design §8.13): its prizes, then who won them once the
 // forum has drawn it, with what anyone needs to check the draw. `me` is null for guests; the
@@ -27,24 +27,26 @@ export function LotteryCard({
 }: {
   lottery: Lottery;
   threadId: number;
-  me: { id: number; level: number; staff: boolean } | null;
+  me: { id: number; level: number; role: Role } | null;
   canEnter: boolean;
   canCancel: boolean;
   now: number;
 }) {
-  const sending = useFetcher<Sent>();
-  const lottery = sending.data?.ok ? sending.data.lottery : loaded;
-  useEffect(() => {
-    if (sending.state === "idle" && sending.data && !sending.data.ok) toast(sending.data.message);
-  }, [sending.state, sending.data]);
-  const busy = sending.state !== "idle";
-  const submit = (intent: string) =>
-    void sending.submit({ intent }, { method: "post", defaultShouldRevalidate: false });
+  const [lottery, setLottery] = useState(loaded);
+  const { busy, send } = useSending(toast);
+  const { entry, cancel, entries } = browserApi.threads[":id"].lottery;
+  const param = { id: String(threadId) };
+  const enter = () =>
+    void send(async () => (await answered(entry.$put({ param }))).json(), setLottery);
+  const leave = () =>
+    void send(async () => (await answered(entry.$delete({ param }))).json(), setLottery);
+  const callOff = () =>
+    void send(async () => (await answered(cancel.$post({ param }))).json(), setLottery);
 
   const drawn = lottery.drawn_at !== null;
   const open = !drawn && !lottery.cancelled && lottery.draws_at > now;
   const won = me && lottery.prizes.find((p) => p.won_by?.some((u) => u.id === me.id));
-  const leveled = me !== null && (me.staff || me.level >= lottery.min_level);
+  const leveled = me !== null && reaches(me, lottery.min_level);
 
   return (
     <section aria-label="抽奖" className="mt-4 rounded-2xl border bg-secondary/30 p-4">
@@ -88,13 +90,13 @@ export function LotteryCard({
 
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-meta text-muted-foreground">
         {open && lottery.entry === "button" && canEnter && leveled && !lottery.entered && (
-          <Button size="sm" disabled={busy} onClick={() => submit("enter-lottery")}>
+          <Button size="sm" disabled={busy} onClick={enter}>
             参与抽奖
           </Button>
         )}
         {open && lottery.entered && <span className="font-medium text-foreground">已参与</span>}
         {open && lottery.entry === "button" && lottery.entered && (
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => submit("leave-lottery")}>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={leave}>
             退出
           </Button>
         )}
@@ -102,7 +104,14 @@ export function LotteryCard({
         {open && me && !leveled && <span>{levelName(lottery.min_level)} 起才能参与</span>}
         {me && lottery.entry_count > 0 ? (
           <PeoplePopover
-            source={`/t/${threadId}/lottery`}
+            // Each with the user ID that checking the draw takes; once drawn, in the order drawn.
+            load={async () => {
+              const res = await answered(entries.$get({ param }));
+              return (await res.json()).items.map(({ user, prize }) => ({
+                user,
+                note: `${prize === null ? "" : "中奖 · "}ID ${user.id}`,
+              }));
+            }}
             label={`${lottery.entry_count} 人参与`}
             title={`${lottery.entry_count} 人参与，查看名单`}
             align="left"
@@ -128,7 +137,7 @@ export function LotteryCard({
               if (
                 await confirmDialog("确定取消抽奖？取消后不会开奖，参与者会收到通知。", "取消抽奖")
               )
-                submit("cancel-lottery");
+                callOff();
             }}
           >
             取消抽奖

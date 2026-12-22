@@ -4,6 +4,7 @@ import { db } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
 import type { Actor } from "../../platform/access.ts";
 import { AppError } from "../../platform/errors.ts";
+import { isPublic } from "../threads/visibility.ts";
 
 // QQ messages in one chat: a group, or a private chat with someone. A floor archived from a
 // group is organized from one or more of them (plugin design §8).
@@ -119,10 +120,10 @@ export async function newAnswers(since: Date, until: Date) {
     JOIN users u ON u.id = t.author_id
     LEFT JOIN thread_users tu ON tu.thread_id = t.id AND tu.user_id = t.author_id
     WHERE t.kind = 'question' AND NOT t.author_anonymous
-      AND t.status = 'visible' AND t.deleted_at IS NULL
+      AND ${isPublic("t")}
       AND (b.visibility = 'public' OR b.read_level = 0)
       AND l.chat_type = 'group' AND u.member_status = 'member'
-      AND p.floor > 1 AND p.status = 'visible' AND p.deleted_at IS NULL
+      AND p.floor > 1 AND ${isPublic("p")}
       AND p.via <> 'qq' AND p.author_id <> t.author_id
       AND p.created_at >= ${since} AND p.created_at < ${until}
     GROUP BY t.id, u.id, l.chat_id, l.message_id

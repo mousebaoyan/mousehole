@@ -1,13 +1,14 @@
 import { sql, type RawBuilder } from "kysely";
 import { BOUNTY_DAYS } from "../coins/rules.ts";
+import { dayOf, hourOf } from "../../platform/beijing.ts";
+import { isAnswer, isCredited, isPublic } from "../threads/visibility.ts";
+import type { Tier } from "../../platform/site.ts";
 
 // The automatic badges and who has earned them; see design §8.8. Each query gives the people
 // who qualify, with the floor for badges earned once per floor. Content counts when it is public,
 // not anonymous, and in a public thread, wherever it came from: what the bot brought over from
 // the groups too. Thresholds suit two groups of about 2000 people and can be tuned here.
 
-export const TIERS = ["bronze", "silver", "gold"] as const;
-export type Tier = (typeof TIERS)[number];
 export const GROUPINGS = [
   "start",
   "likes",
@@ -62,8 +63,7 @@ export type Ladder = (typeof LADDERS)[number];
 
 // Floors that count, as p, with their thread as t.
 const SHOWN = sql`posts p JOIN threads t ON t.id = p.thread_id
-  WHERE p.status = 'visible' AND p.deleted_at IS NULL AND NOT p.anonymous
-    AND t.status = 'visible' AND t.deleted_at IS NULL`;
+  WHERE ${isCredited("p", "t")}`;
 
 function people(query: RawBuilder<unknown>) {
   return sql<{ user_id: number; post_id: null }>`SELECT DISTINCT user_id, NULL::integer AS post_id
@@ -115,14 +115,13 @@ const MEASURES: Record<Ladder, Measure> = {
   floors: eachFloor(
     true,
     sql`(SELECT count(*)::integer FROM posts r WHERE r.thread_id = t.id AND r.floor > 1
-      AND r.status = 'visible' AND r.deleted_at IS NULL AND r.author_id <> t.author_id)`,
+      AND ${isPublic("r")} AND r.author_id <> t.author_id)`,
   ),
   // Answers to other people's questions, accepted by someone else: an asker's own reply accepted,
   // or a moderator's accepted by themselves, doesn't count (design §8.1).
   accepted: (user) => sql<Measured>`SELECT p.author_id AS user_id, NULL::integer AS post_id,
       count(*)::integer AS n
-    FROM ${SHOWN} AND p.accepted_at IS NOT NULL AND p.author_id <> t.author_id
-      AND p.accepted_by <> p.author_id
+    FROM ${SHOWN} AND ${isAnswer("p", "t")}
       ${onlyFor("p.author_id", user)}
     GROUP BY p.author_id`,
   positioning: (user) => sql<Measured>`SELECT p.author_id AS user_id, NULL::integer AS post_id,
@@ -145,7 +144,7 @@ const MEASURES: Record<Ladder, Measure> = {
   likes_given: (user) => sql<Measured>`SELECT r.user_id, NULL::integer AS post_id,
       count(*)::integer AS n
     FROM reactions r JOIN posts p ON p.id = r.post_id
-    WHERE p.author_id <> r.user_id AND p.status = 'visible' AND p.deleted_at IS NULL
+    WHERE p.author_id <> r.user_id AND ${isPublic("p")}
       ${onlyFor("r.user_id", user)}
     GROUP BY r.user_id`,
   streak: (user) => sql<Measured>`SELECT id AS user_id, NULL::integer AS post_id,
@@ -217,8 +216,8 @@ const NEW_YEAR_EVES = ["2027-02-05", "2028-01-25", "2029-02-12"];
 // Floors written from `from` o'clock until `to` o'clock, Beijing time.
 function postedBetween(from: number, to: number) {
   return people(sql`SELECT p.author_id AS user_id FROM ${SHOWN}
-    AND extract(hour FROM p.created_at AT TIME ZONE 'Asia/Shanghai') >= ${from}
-    AND extract(hour FROM p.created_at AT TIME ZONE 'Asia/Shanghai') < ${to}`);
+    AND ${hourOf(sql.ref("p.created_at"))} >= ${from}
+    AND ${hourOf(sql.ref("p.created_at"))} < ${to}`);
 }
 
 export const RULES: Rule[] = [
@@ -279,7 +278,7 @@ export const RULES: Rule[] = [
     tier: "bronze",
     grouping: "start",
     earned: people(sql`SELECT tu.user_id FROM thread_users tu JOIN threads t ON t.id = tu.thread_id
-      WHERE t.floor_count >= 50 AND t.status = 'visible' AND t.deleted_at IS NULL
+      WHERE t.floor_count >= 50 AND ${isPublic("t")}
         AND tu.read_floors @> int4range(1, t.floor_count, '[]')`),
   },
   {
@@ -785,8 +784,8 @@ export const RULES: Rule[] = [
     grouping: "fun",
     hidden: true,
     earned: people(sql`SELECT p.author_id AS user_id FROM ${SHOWN}
-      AND (p.created_at AT TIME ZONE 'Asia/Shanghai')::date = ANY(${NEW_YEAR_EVES}::date[])
-      AND extract(hour FROM p.created_at AT TIME ZONE 'Asia/Shanghai') >= 18`),
+      AND ${dayOf(sql.ref("p.created_at"))} = ANY(${NEW_YEAR_EVES}::date[])
+      AND ${hourOf(sql.ref("p.created_at"))} >= 18`),
   },
   {
     slug: "badges_15",

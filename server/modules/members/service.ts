@@ -14,16 +14,16 @@ import {
   saveRole,
 } from "../users/service.ts";
 import { deriveAccount, mergeRecord, shouldHold, type MemberRecord } from "./rules.ts";
+import { isoDay } from "../../platform/beijing.ts";
 
 const WRITE_BATCH = 1000;
-const BEIJING_MS = 8 * 3600_000;
 
 async function lockGroup(trx: Transaction<DB>, groupId: number) {
   const group = await trx
     .selectFrom("qq_groups")
     .select(["id", "full_synced_at", "delta_synced_at", "shrink_held_at"])
     .where("id", "=", groupId)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirst();
   if (!group) throw new AppError(404, "group_not_linked", "该群尚未在后台关联");
   return group;
@@ -229,7 +229,7 @@ export async function syncMembers(
         affected.add(userId);
       }
       if (row.last_sent_at && row.last_sent_at > (known?.last_sent_at ?? 0)) {
-        const day = new Date(row.last_sent_at.getTime() + BEIJING_MS).toISOString().slice(0, 10);
+        const day = isoDay(row.last_sent_at);
         spoke.set(day, [...(spoke.get(day) ?? []), userId]);
       }
     }
@@ -244,7 +244,7 @@ export async function syncMembers(
         for (const r of missing) {
           const left = {
             left_at: push.observedAt,
-            left_reason: "unknown",
+            left_reason: "unknown" as const,
             observed_at: push.observedAt,
           };
           writes.push({ ...r, ...left });

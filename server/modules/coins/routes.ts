@@ -1,23 +1,17 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import { isMember } from "../../platform/access.ts";
 import { AppError } from "../../platform/errors.ts";
-import {
-  authorize,
-  createRouter,
-  errorResponse,
-  IntParam,
-  jsonResponse,
-  unix,
-} from "../../platform/http.ts";
+import { createRouter, errorResponse, IntParam, jsonResponse, unix } from "../../platform/http.ts";
+import { createRoute, may, only } from "../../platform/route.ts";
 import { UserBriefSchema } from "../users/schemas.ts";
 import { userBriefs } from "../users/service.ts";
-import { PERIODS } from "./rules.ts";
+import { PERIODS, REASONS } from "./rules.ts";
 import { coinBalance, leaderboard, listLedger } from "./service.ts";
 
 const EntrySchema = z
   .object({
     amount: z.number().meta({ description: "挣为正、花为负" }),
-    reason: z.string().meta({
+    reason: z.enum(REASONS).meta({
       description:
         "check_in 签到、liked 获赞、accepted 回复被采纳、bounty 回答悬赏、question 发问答帖、look 兑换动态版",
     }),
@@ -38,10 +32,11 @@ const EntrySchema = z
 
 export const coinsRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.read, {
       method: "get",
       path: "/me/coins",
-      summary: "鼠币余额和明细，最新的在前，每页 50 条",
+      summary: "鼠币余额和明细，最新的在前",
+      description: "总体设计 §8.17，每页 50 条，另带余额 `coins`",
       request: { query: z.object({ cursor: IntParam.optional() }) },
       responses: {
         200: jsonResponse(
@@ -56,7 +51,7 @@ export const coinsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "read");
+      const { viewer } = c.var;
       const page = await listLedger(viewer.id, c.req.valid("query").cursor);
       return c.json(
         {
@@ -80,10 +75,12 @@ export const coinsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("成员", may.read), {
       method: "get",
       path: "/coins/leaderboard",
-      summary: "鼠币排行榜：这段时间挣到的鼠币，前 50 名，不含 bot 和冻结的账号",
+      summary: "鼠币排行榜",
+      description:
+        "总体设计 §8.17。`period` 为 `week`（默认，本周一起）、`month`（本月 1 日起）或 `all`，按北京时间；前 50 名 `{ items: [{ user, earned }] }`，`earned` 是这段时间挣到的鼠币，`user` 同楼层里的用户；不含 bot 和冻结的账号",
       request: {
         query: z.object({
           period: z.enum(PERIODS).default("week").meta({
@@ -102,7 +99,7 @@ export const coinsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "read");
+      const { viewer } = c.var;
       if (!isMember(viewer, c.var.token)) throw new AppError(403, "forbidden", "仅成员可查看");
       const rows = await leaderboard(c.req.valid("query").period);
       const user = await userBriefs(rows.map((r) => r.user_id));

@@ -6,7 +6,7 @@ const UNTIL = new Intl.DateTimeFormat("zh-CN", {
   minute: "2-digit",
 });
 
-export type Restriction = { type: string; until: number | null };
+export type Restriction = { type: "mute" | "ban"; until: number | null };
 
 // A mute or ban as people read it: "已禁言，到 10月15日 08:00 解除".
 export function restrictionText(r: Restriction) {

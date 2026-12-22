@@ -1,9 +1,10 @@
-import { useEffect, useRef } from "react";
-import { useFetcher } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { browserApi } from "~/browser-api";
 import { Button } from "~/components/ui/button";
 import { Radio } from "~/components/ui/checkbox";
 import { Dialog } from "~/components/ui/dialog";
 import { Textarea } from "~/components/ui/textarea";
+import { answered, useSending } from "~/requests";
 
 const REASONS = ["垃圾广告", "人身攻击", "违法违规", "其他"];
 
@@ -12,47 +13,46 @@ export type ReportTarget = { postId: number; label: string } | { boostId: number
 
 // A native <dialog> for reporting to the moderators, open while it is mounted; after sending it
 // says so, or why not.
-export function ReportDialog({
-  threadId,
-  target,
-  onClose,
-}: {
-  threadId: number;
-  target: ReportTarget;
-  onClose: () => void;
-}) {
+export function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current?.showModal(), []);
-  const sending = useFetcher<{ ok: boolean; message: string }>();
-  const result = sending.state === "idle" ? sending.data : undefined;
+  const [reported, setReported] = useState(false);
+  const { busy, problem, send } = useSending();
+  function report(form: FormData) {
+    const reason = [form.get("reason"), form.get("note")]
+      .flatMap((v) => (typeof v === "string" && v.trim() ? [v.trim()] : []))
+      .join("：");
+    const json = { reason };
+    void send(
+      () =>
+        answered(
+          "postId" in target
+            ? browserApi.posts[":id"].report.$post({ param: { id: String(target.postId) }, json })
+            : browserApi.boosts[":id"].report.$post({
+                param: { id: String(target.boostId) },
+                json,
+              }),
+        ),
+      () => setReported(true),
+    );
+  }
   return (
     <Dialog ref={ref} onClose={onClose}>
       <h2 className="font-semibold">举报{target.label}</h2>
-      {result?.ok ? (
+      {reported ? (
         <form method="dialog">
-          <output className="mt-4 block text-sm">{result.message}</output>
+          <output className="mt-4 block text-sm">举报已提交，版主会尽快处理</output>
           <div className="mt-4 flex justify-end">
             <Button>确定</Button>
           </div>
         </form>
       ) : (
-        // Nothing on the page changes, so it isn't loaded again; that would also close this.
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void sending.submit(e.currentTarget, {
-              method: "post",
-              action: `/t/${threadId}`,
-              defaultShouldRevalidate: false,
-            });
+            report(new FormData(e.currentTarget));
           }}
         >
-          <input type="hidden" name="intent" value="report" />
-          {"postId" in target ? (
-            <input type="hidden" name="post_id" value={target.postId} />
-          ) : (
-            <input type="hidden" name="boost_id" value={target.boostId} />
-          )}
           <fieldset className="mt-4 grid grid-cols-2 gap-2">
             <legend className="sr-only">原因</legend>
             {REASONS.map((reason) => (
@@ -72,9 +72,9 @@ export function ReportDialog({
             maxLength={150}
             className="mt-3 min-h-20"
           />
-          {result && (
+          {problem && (
             <p role="alert" className="mt-2 text-meta text-destructive">
-              {result.message}
+              {problem}
             </p>
           )}
           <div className="mt-4 flex justify-end gap-2">
@@ -85,7 +85,7 @@ export function ReportDialog({
             >
               取消
             </Button>
-            <Button type="submit" disabled={sending.state !== "idle"}>
+            <Button type="submit" disabled={busy}>
               提交
             </Button>
           </div>

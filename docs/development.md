@@ -40,18 +40,19 @@ test/                   Vitest 的全局准备：测试用的数据库
 
 依赖只能单向：页面 → `/api/v1` → 接口（`routes.ts` 等接口文件）→ 服务（`service.ts` 等服务文件）→ 数据库。不能反过来，也不能跳层。
 
-- **页面**（React Router 的路由模块）：loader 和 action 在进程内调用 `/api/v1`，不直接调用服务，也不查数据库。这样网页能做的事，bot 一定也能做。调用方式是 `context.get(apiContext)` 拿到的 Hono `hc` 客户端：它带着访客自己的 Cookie 等请求头，经 `app.request()` 在进程内完成，类型来自接口定义。登录、退出这类会写 Cookie 的接口，action 要用 `cookiesFrom()` 把 Set-Cookie 转给浏览器。
+- **页面**（React Router 的路由模块）：loader 和 action 在进程内、浏览器里的点击和输入从外面，都调用 `/api/v1`，不直接调用服务，也不查数据库。这样网页能做的事，bot 一定也能做。loader 和 action 里的调用方式是 `context.get(apiContext)` 拿到的 Hono `hc` 客户端：它带着访客自己的 Cookie 等请求头，经 `app.request()` 在进程内完成，类型来自接口定义。登录、退出这类会写 Cookie 的接口，action 要用 `cookiesFrom()` 把 Set-Cookie 转给浏览器。
 - **MCP 的工具**（`server/agent/`）和页面一样：带着令牌的持有人在进程内调 `/api/v1`，不直接调用服务，权限、限额和操作日志都和接口一致。
-- 关页面时也要送达的请求（阅读记录）不走 action，由浏览器直接用 `fetch` 加 `keepalive: true` 调 `/api/v1`，页面卸载后请求照样发出。同源请求带着 Cookie 和 Origin，认证和 CSRF 检查照常。
+- 关页面时也要送达的请求（阅读记录）由浏览器直接用 `fetch` 加 `keepalive: true` 调 `/api/v1`，页面卸载后请求照样发出。同源请求带着 Cookie 和 Origin，认证和 CSRF 检查照常。
 - **接口**（Hono + `@hono/zod-openapi`）：校验参数、认证和鉴权，然后调用服务、返回结果，不写业务逻辑。
 - **服务**：业务逻辑都在这里。一个业务动作一个函数，事务也在这里开。服务不碰 HTTP：不读请求头，不返回响应对象，参数是普通的值，出错就抛业务错误。
-- **数据库**：用 Kysely 访问，类型由 kysely-codegen 生成。
+- **谁能做什么**：帖子和楼层的规则都在 `threads/rights.ts`，一条规则一个函数，返回不行的原因或 `null`。服务用它拒绝，接口用同一条算出 `can`（自己能做的操作），页面只按 `can` 显示，不自己按角色和等级算；版块同理，看 `can_read` 和 `can_post`。
+- **数据库**：用 Kysely 访问，类型由 kysely-codegen 生成（`scripts/codegen.ts`）。取值固定的列，类型就是 CHECK 列出的那几个值；代码里的取值列表和它对不上时类型检查通不过。接口的响应也用 `z.enum` 列出取值，不写 `z.string()`，页面才能按值写全。
 - `platform` 不依赖任何业务模块，业务模块可以用 `platform`。
-- 页面只能引用业务模块里不查库的规则和类型（如 `coins/rules.ts`、`users/customization.ts`、`notifications/types.ts`），以及进程内调用接口要用的 `auth/routes.ts`，不能引用数据库（`platform/db.ts`、`kysely`）；`platform` 不能引用业务模块。这两条由 oxlint 检查（`.oxlintrc.json` 的 `overrides`），页面要用新的纯规则文件时把它加进那里。
+- 页面只能引用业务模块里不查库的规则和类型（如 `coins/rules.ts`、`users/customization.ts`、`notifications/types.ts`）和 `platform/site.ts`，以及只在服务端的文件里要用的 `auth/routes.ts`、`platform/env.ts`、`platform/log.ts`；`platform` 不能引用业务模块。这两条由 oxlint 检查（`.oxlintrc.json` 的 `overrides`），页面要用新的纯规则文件时把它加进那里。这些文件会打进网页的脚本，所以它们自己也不能引用任何包，由 `server/conventions.test.ts` 检查。
 
 ### 1.3 模块之间
 
-- 一个模块只通过另一个模块的服务文件（`service.ts` 和拆出的子领域文件）导出的函数和它协作，也可以用它的 `schemas.ts` 和纯规则文件，不引用它的接口文件。模块之间不能循环依赖。
+- 一个模块只通过另一个模块的服务文件（`service.ts` 和拆出的子领域文件）导出的函数和它协作，也可以用它的 `schemas.ts` 和纯规则文件，不引用它的接口文件。模块的服务之间不能循环依赖；接口文件和 `schemas.ts` 在所有服务上面，不查库的规则和类型文件谁都能用，都不算在内。`server/conventions.test.ts` 会检查。
 - 每张表只由一个模块写入。比如通知只由 `notifications` 写，回复模块要发通知就调用它的函数。读不受限制，查询里可以直接 join。
 - 需要在同一个事务里完成的协作，由调用方开事务，被调用的服务函数把事务（Kysely 的 `Transaction`）作为第一个参数接收。
 - 不必和主操作同时成败的后续动作，不在服务里直接做：要发的邮件写进待发的队列（`platform/mail.ts` 的 `queueMail`），交给插件的写成事件，都在事务提交后才发出去。
@@ -65,15 +66,15 @@ test/                   Vitest 的全局准备：测试用的数据库
 
 ## 2. 接口
 
-- 每个接口用 `createRoute` 定义请求和响应的 schema，OpenAPI 文档从这里生成，不另外手写。JSON 请求体写 `jsonBody(schema)`，JSON 响应写 `jsonResponse(说明, schema)`，游标分页的列表写 `pageOf(条目)`，都在 `platform/http.ts`。路由用 `platform/http.ts` 的 `createRouter()` 创建，参数校验失败统一返回 `400 invalid_request`，`message` 是一句给群友看的话，例如「标题至少 4 个字」，由 `platform/validation.ts` 按字段的中文名生成。新加的、群友会填的字段，在那里补上中文名。
+- 每个接口用 `platform/route.ts` 的 `createRoute(谁能调, 定义)` 声明，`summary` 是一句话的名字，`description` 写请求的要点、规则和错误码。OpenAPI 文档和[接口清单](endpoints.md)都从这里生成，不另外手写；改完运行 `pnpm docs:api`。JSON 请求体写 `jsonBody(schema)`，JSON 响应写 `jsonResponse(说明, schema)`，游标分页的列表写 `pageOf(条目)`，都在 `platform/http.ts`。路由用 `platform/http.ts` 的 `createRouter()` 创建，参数校验失败统一返回 `400 invalid_request`，`message` 是一句给群友看的话，例如「标题至少 4 个字」，由 `platform/validation.ts` 按字段的中文名生成。新加的、群友会填的字段，在那里补上中文名。
 - 字段的说明和示例写在 Zod 的 `.meta({ description })` 里：OpenAPI 文档和 MCP 工具的参数（Zod 自己生成的 JSON Schema）都从这里取。`.openapi()` 只用在 OpenAPI 独有的地方：给 schema 起名（`.openapi("Session")`；它的说明写在同一个调用里，起名后再接 `.meta()`，经过 `.optional()` 这类包装时名字会丢，比如发帖的 `poll`）和标出上传文件的类型。
 - 进查询的数字用 `platform/http.ts` 里的 schema：ID、楼层这类整数用 `Int`（路径和查询参数用 `IntParam`，单个 `id` 的路径用 `IdParam`），Unix 秒用 `UnixSeconds`（`UnixSecondsParam`）。它们把数字限制在 PostgreSQL 的 `integer` 和日期能存的范围里，超出时返回 `400`，不会让查询报错变成 `500`。
 - 认证、代操作（`X-Act-As`）、操作人（`X-Operator`）、幂等、限流和审计日志都是公共的中间件或步骤，不在每个接口里各写一遍。规则见[接口 §2](api.md#2-bot-认证与代操作)。
-  - 处理函数开头调用 `authorize(c, 范围)` 拿到当前用户，范围就是 bot token 的范围（`read`、`act`、`moderate` 等）。它统一检查 token 范围、冻结、代发开关、角色和操作人，规则是 `platform/access.ts` 里的纯函数。没调用它的接口 bot 只能当访客用；只给网页用的接口调用 `requireWeb(c)`。
+  - 谁能调这个接口是 `createRoute` 的第一个参数，从 `platform/route.ts` 的 `may` 里选：`may.guest`、`may.read`、`may.act`、`may.post`（没被禁言）、`may.moderate`、`may.owner`、`may.onWeb.act`（不收 token）、`may.bot.sync` 等，不写通不过类型检查。它在读请求体之前就检查 token 范围、冻结、代发开关、角色和操作人，规则是 `platform/access.ts` 里的纯函数；除了 `may.guest`，处理函数里的 `c.var.viewer` 一定有人。服务另外要求是楼主、作者这类的，用 `only("楼主、版主", may.act)` 写进清单。处理函数里只有看了请求才知道要更高权限时才再调 `authorize(c, 范围)`，比如 `PATCH /threads/{id}` 带了 `status`。
   - 限流调用 `platform/rate-limit.ts` 的 `rateLimit(键, 次数, 窗口)`，键用原值拼成，例如 `email:qq:123456:minute`；超出时抛 `429`，带 `Retry-After`。
   - 写操作的服务函数接收 `actorOf(c, viewer)` 得到的 `Actor`（以谁的身份、操作人、token、IP），需要审计时在同一个事务里调用 `recordAudit`。
 - `server/app.ts` 里的中间件也作用于页面请求。中间件要给响应加头（比如 Set-Cookie）时，写在 `await next()` 之后：页面由 React Router 返回它自己的 `Response`，`next()` 之前写的头会丢掉。
-- 错误码用英文 snake_case，发布后不再改；`message` 用中文，写给人看。新的错误码同时写进 api.md。
+- 错误码用英文 snake_case，发布后不再改；`message` 用中文，写给人看。新的错误码同时写进接口的 `description` 或 api.md。
 - QQ 号只返回给成员、bot 和管理员，访客和冻结的账号看不到。头像一律用 `/avatars/{id}.webp`，不直接用带 QQ 号的头像地址。
 - 只返回调用方用得上的字段，正文默认只给 `html`（见[接口 · 约定](api.md#1-约定)）。
 - 已发布的接口：加字段可以直接加；删字段、改含义、改错误码属于破坏性修改，先问用户。
@@ -85,11 +86,15 @@ test/                   Vitest 的全局准备：测试用的数据库
 - 只查需要的列。列表用游标分页，帖子内按楼层号定位，不用 OFFSET。列表要的关联数据一次查出来，不在循环里查库。
 - 新查询要有索引支撑，拿不准就看 `EXPLAIN`。新索引和用到它的查询在同一个改动里，并补进 data-model.md 的热点查询表。
 - 并发交给数据库处理：唯一约束、`ON CONFLICT`、带条件的 `UPDATE`、行锁。不要先查再写。
+- 锁一行再改用 `forNoKeyUpdate()`；`forUpdate()` 只在接着要删这一行时用。写入引用它的行（外键）时会给它加共享锁，`forUpdate()` 和这种锁冲突，两个事务容易互相等。一个事务不改好几个人的 `users` 行再锁自己的：两个人同时对着来就是死锁。
+- 公开、被采纳和北京时间各只有一处写法：帖子和楼层是否公开、算不算作者的、算不算回答，用 `threads/visibility.ts` 的 `isPublic`、`isShown`、`isCredited`、`isAnswer`；日期用 `platform/beijing.ts`。查询里不自己写条件，`server/conventions.test.ts` 会检查。
 - 计数和事件跟业务数据在同一个事务里写。事务里不做网络请求（发邮件、拉头像、下载图片），等事务提交以后再做。
 
 ## 4. 前端
 
-- 数据走 loader 和 action，提交用 `<Form>` 或 `useFetcher`。上传图片是例外：编辑器用 `app/browser-api.ts` 直接 `POST /api/v1/uploads`，文件大，经过 action 要多读一遍、多传一次。不用 `useEffect` 拉数据或同步派生状态，不引入全局状态库和请求库（Redux、Zustand、TanStack Query 等）。GET 的 `<Form>` 写明 `action`：不写时用当前地址，服务端会把查询串重新编码，地址里有空格、冒号这类字符时和浏览器里的对不上，页面激活时报不一致；查询串本来就会被表单字段换掉。
+- 页面打开时要显示的数据走 loader；自成一页的表单（登录、设置、后台、合并帖子）走 action，提交用 `<Form>` 或 `useFetcher`。
+- 页面上点一下、输入时发生的事（回应、关注、投票、发帖、往后的楼层、资料卡、预览、上传图片）在事件处理里用 `app/browser-api.ts` 的 `browserApi` 直接调 `/api/v1`，不为它们另写转一手的路由。等待、失败和先显示后保存由 `app/requests.ts` 的 `useSending`、`useLoaded`、`useSavedValue` 统一处理，出错时显示接口给的 `message`。
+- 不用 `useEffect` 拉数据或同步派生状态（编辑器随输入取预览和提及的名单是例外），不引入全局状态库和请求库（Redux、Zustand、TanStack Query 等）。GET 的 `<Form>` 写明 `action`：不写时用当前地址，服务端会把查询串重新编码，地址里有空格、冒号这类字符时和浏览器里的对不上，页面激活时报不一致；查询串本来就会被表单字段换掉。
 - React Compiler 已开启，不手写 `useMemo`、`useCallback`、`memo`。
 - 组件先用 shadcn/ui（用它的 CLI 加进仓库再改）；样式写 Tailwind 工具类，除了主题变量不写单独的 CSS。
 - 界面控件统一用 `components/ui/` 里的组件：按钮、输入框、下拉框、复选框、单选、开关、对话框、确认框和轻提示。页面里不直接写原生的 `<select>`、复选框和单选框，也不用浏览器的 `confirm`、`alert`、`prompt`：它们的样子跟着系统走，和站点对不上。缺的组件先补进 `components/ui/`，再在页面里用。下拉框（`Select`）和菜单一样，弹出的是站点自己的面板，不是系统的选择列表；确认和填理由用 `confirmDialog`、`promptDialog`，失败提示用 `toast`，都可以在事件处理里直接调用，lint 的 `no-alert` 会拦下浏览器自带的那几个。
@@ -121,6 +126,7 @@ test/                   Vitest 的全局准备：测试用的数据库
 - Vitest 写服务和接口测试；Playwright 只跑少数关键流程（登录、发帖、回复、后台设置），在 `e2e/`：对着构建好的论坛跑，端口 3300、数据库 `mousehole_e2e` 都是它自己的，每次重建，不碰本地数据；`pnpm e2e` 先构建再跑，第一次要 `pnpm exec playwright install chromium`，CI 在构建之后跑；`pnpm load-test`（`scripts/load-test.ts`）用于[总体设计 §11.4](design.md#114-验收) 的性能验收，不放进 CI。新加常用的页面或接口时，把它加进 `server/indexes.test.ts`，CI 会检查它的查询走索引。
 - 涉及数据库的测试连真实的 PostgreSQL 18，不 mock 数据库。`test/` 在全局准备时迁移一个模板库，每个测试文件开始前从模板复制一个自己的库，所以测试文件之间可以并行。模板库按 `DATABASE_URL` 里的库名命名（`<库名>_test`），各个 worktree 用各自的库，同时跑测试互不干扰；一次测试要用 50 个左右的连接，所以本地的 PostgreSQL 开到 300 个连接（`compose.yaml`）。同一个文件里的测试共用一个库：每个测试自己准备数据，不依赖其他测试的执行顺序。
 - 接口测试用 `hono/testing` 的 `testClient(app)` 发请求，走完整的中间件（认证、代操作、幂等），类型和页面用的客户端一致。带 Cookie 的写请求要像浏览器一样带上 `Origin`，否则会被 CSRF 检查拦下。bot 的完整流程用 `scripts/mock-bot` 跑：开着 `pnpm dev`，先 `pnpm mock-bot setup --owner <你的QQ号>`（建 token、关联演示群、推送假成员，token 存在不进仓库的 `.mock-bot.json`），`pnpm mock-bot seed` 建演示用的版块和标签，再 `pnpm mock-bot demo` 在新的群里逐项检查成员同步和登录流程。新的 bot 接口做好后，在 `demo` 里加上对应的步骤。
+- 发、删、审、合并内容的测试，在文件开头写 `afterAll(countsKept)`（`test/fixtures.ts`）：跑完后把存的计数重新数一遍，和 `pnpm check-counts` 是同一份。
 - 过期、冷却这类逻辑，直接构造已经过期的数据来测，不 `sleep` 等待。
 
 ## 6. 术语

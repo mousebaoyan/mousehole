@@ -20,13 +20,13 @@ import { ThemeToggle } from "~/components/theme-toggle";
 import { UserAvatar } from "~/components/user-avatar";
 import { buttonVariants } from "~/components/ui/button";
 import type { loader as threadLoader } from "~/routes/thread";
-import { MAIN_SITE, STAFF } from "../../server/platform/site.ts";
+import { MAIN_SITE, STAFF, type Role } from "../../server/platform/site.ts";
 
 type Me = {
   id: number;
   display_name: string;
   avatar_url: string | null;
-  role: string;
+  role: Role;
   coins: number;
 };
 

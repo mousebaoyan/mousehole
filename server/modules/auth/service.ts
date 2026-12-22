@@ -15,6 +15,7 @@ import { recordAudit } from "../audit/service.ts";
 import { recordLogin, recordSeen } from "../users/activity.ts";
 import { findMember } from "../users/service.ts";
 import { deviceSummary } from "./device.ts";
+import { localTime } from "../../platform/beijing.ts";
 
 export const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const LINK_TTL_MS = 10 * 60 * 1000;
@@ -92,9 +93,7 @@ async function assertNotBanned(executor: Kysely<DB>, userId: number) {
     .executeTakeFirstOrThrow();
   const restriction = restrictionOf(user.restriction, user.restricted_until);
   if (restriction?.type !== "ban") return;
-  const until = restriction.until
-    ? `，到 ${restriction.until.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })} 解封`
-    : "";
+  const until = restriction.until ? `，到 ${localTime(restriction.until)} 解封` : "";
   throw new AppError(403, "banned", `账号已被封禁${until}`);
 }
 

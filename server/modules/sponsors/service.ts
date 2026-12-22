@@ -8,6 +8,7 @@ import { recordAudit } from "../audit/service.ts";
 import { notifySponsorship } from "../notifications/service.ts";
 import { shownToGuests } from "../users/service.ts";
 import type { Method, Status } from "./rules.ts";
+import { dayStart, TODAY } from "../../platform/beijing.ts";
 
 // Sponsorships (design §8.21): paid into the payee's own codes, registered here by whoever paid,
 // confirmed by the payee or the owner.
@@ -55,11 +56,7 @@ export async function sponsorStatus() {
       sql<number>`count(*)::integer`.as("count"),
     ])
     .where("status", "=", "confirmed")
-    .where(
-      "paid_at",
-      ">=",
-      sql<Date>`date_trunc('year', now() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai'`,
-    )
+    .where("paid_at", ">=", dayStart(sql<Date>`date_trunc('year', ${TODAY}::timestamp)`))
     .executeTakeFirstOrThrow();
   return {
     payee: sponsor.payee,

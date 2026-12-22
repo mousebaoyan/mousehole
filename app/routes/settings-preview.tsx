@@ -15,6 +15,7 @@ import {
   THEMES,
   type Look,
 } from "../../server/modules/users/customization.ts";
+import type { Tier } from "../../server/platform/site.ts";
 
 // The settings' live preview (design §8.16): one's own card, or the head of their page, as the
 // form would save it, with a look tried on in place of the one picked.
@@ -25,7 +26,7 @@ export type TryOn = { look: Look; moving: boolean };
 type Settings = {
   background_urls: { card_url: string; profile_url: string } | null;
   shown_badge_ids: number[] | null;
-  badges: { id: number; name: string; tier: string }[];
+  badges: { id: number; name: string; tier: Tier }[];
   owned: { backgrounds: string[]; frames: string[] };
 };
 

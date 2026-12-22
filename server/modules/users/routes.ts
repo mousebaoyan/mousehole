@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { readFile } from "node:fs/promises";
 import { isMember, reachOf, type Restriction, restrictionOf } from "../../platform/access.ts";
@@ -6,7 +6,6 @@ import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import {
   actorOf,
-  authorize,
   createRouter,
   errorResponse,
   jsonBody,
@@ -14,44 +13,44 @@ import {
   pageOf,
   unix,
 } from "../../platform/http.ts";
+import { createRoute, may, only } from "../../platform/route.ts";
 import { getSettings as getSiteSettings } from "../../platform/settings.ts";
-import { SITE_NAME, STAFF } from "../../platform/site.ts";
+import { SITE_NAME, STAFF, MEMBER_STATUSES, ROLES, reaches } from "../../platform/site.ts";
 import { countUserBadges } from "../badges/service.ts";
 import { coinBalance } from "../coins/service.ts";
 import { notifyPrefs } from "../notifications/service.ts";
 import { countMine, listPins } from "../threads/lists.ts";
 import { AVATARS_DIR } from "./avatars.ts";
 import { backgroundOf, BACKGROUNDS_DIR, backgroundUrls } from "./backgrounds.ts";
-import {
-  BACKGROUND_PRESETS,
-  BACKGROUNDS,
-  reaches,
-  unlockedFrames,
-  UPLOAD_LEVEL,
-} from "./customization.ts";
+import { BACKGROUND_PRESETS, BACKGROUNDS, unlockedFrames, UPLOAD_LEVEL } from "./customization.ts";
 import { findUsers, listMembers, MEMBER_SORTS, searchUsers } from "./directory.ts";
-import { UserBriefSchema, UserRefSchema } from "./schemas.ts";
+import { UserBriefSchema, UserRefSchema, BadgeBriefSchema } from "./schemas.ts";
 import { findUserId, getProfile, getUser } from "./service.ts";
 import { getSettings, getShowcase, setQqBio } from "./settings.ts";
+
+const RestrictionSchema = z
+  .object({ type: z.enum(["mute", "ban"]), until: z.number().nullable() })
+  .nullable();
 
 const MeSchema = z
   .object({
     id: z.number(),
     display_name: z.string(),
     avatar_url: z.string().nullable(),
-    role: z.string(),
+    role: z.enum(ROLES),
     level: z.number(),
     qq: z.number().nullable().meta({ description: "站长账号没有 QQ 号，为 null" }),
-    member_status: z.string(),
-    restriction: z
-      .object({ type: z.enum(["mute", "ban"]), until: z.number().nullable() })
-      .nullable()
-      .meta({ description: "禁言（mute）或封禁（ban）和到期时间，没有为 null" }),
+    member_status: z.enum(MEMBER_STATUSES),
+    restriction: RestrictionSchema.meta({
+      description: "禁言（mute）或封禁（ban）和到期时间，没有为 null",
+    }),
     activated: z.boolean(),
     coins: z.number().meta({ description: "鼠币余额" }),
     counts: z
       .object({ posted: z.number(), bookmarked: z.number(), read: z.number(), badges: z.number() })
-      .meta({ description: "侧栏用：发过或回复过、收藏、读过的帖子数，得到的徽章有几种" }),
+      .meta({
+        description: "侧栏用：发过或回复过、收藏、读过的帖子数，只算看得到的；得到的徽章有几种",
+      }),
   })
   .openapi("Me");
 
@@ -85,17 +84,15 @@ const UserSchema = UserBriefSchema.extend({
     description:
       "qq 只给成员和 bot，站点设置为公开时也给访客，站长账号为 null；member_status、activated 只给成员和 bot",
   }),
-  restriction: z
-    .object({ type: z.string(), until: z.number().nullable() })
-    .nullable()
-    .optional()
-    .meta({ description: "禁言（mute）或封禁（ban）和到期时间；只给本人和版主" }),
+  restriction: RestrictionSchema.optional().meta({
+    description: "禁言（mute）或封禁（ban）和到期时间；只给本人和版主",
+  }),
   followed: z.boolean().optional().meta({ description: "自己是否关注了 TA；只在登录时有" }),
   endorsed: z.boolean().optional().meta({ description: "自己是否认可了 TA；只在登录时有" }),
-  member_status: z.string().optional(),
+  member_status: z.enum(MEMBER_STATUSES).optional(),
   activated: z.boolean().optional(),
   relations_public: z.boolean().optional().meta({ description: "TA 是否公开赞和关系；只给成员" }),
-  badges: z.array(z.object({ id: z.number(), name: z.string(), tier: z.string() })).meta({
+  badges: z.array(BadgeBriefSchema).meta({
     description: "TA 选的展示徽章，按选的顺序；没选过的最多 3 枚，金的在前，同档的最近得到的在前",
   }),
   stats: z.object({
@@ -149,15 +146,13 @@ export const SettingsSchema = z
       .nullable()
       .meta({ description: "当头衔的徽章；null 是 QQ 的专属头衔" }),
     title_badges: z
-      .array(z.object({ id: z.number(), name: z.string(), tier: z.string() }))
+      .array(BadgeBriefSchema)
       .meta({ description: "能当头衔的徽章：自己得到的金徽章和银徽章" }),
     shown_badge_ids: z
       .array(z.number())
       .nullable()
       .meta({ description: "资料卡上展示的徽章，按顺序；null 是没选过，按默认规则" }),
-    badges: z
-      .array(z.object({ id: z.number(), name: z.string(), tier: z.string() }))
-      .meta({ description: "自己得到的全部徽章，选展示徽章用" }),
+    badges: z.array(BadgeBriefSchema).meta({ description: "自己得到的全部徽章，选展示徽章用" }),
     theme: z.string().nullable().meta({ description: "主题色；null 是默认的海青" }),
     background: z
       .string()
@@ -190,7 +185,8 @@ export const SettingsSchema = z
     weekly_email: z.boolean().meta({ description: "收每周影响力邮件" }),
     notify_email: z.boolean().meta({ description: "邮件提醒的总开关；关掉后哪类通知都不发邮件" }),
     notify_prefs: z.record(z.string(), Switches).meta({
-      description: "每类通知的站内（site）和邮件（email）开关；自己没改过的跟着站长设的默认值",
+      description:
+        "每类通知的站内（site）和邮件（email）开关；自己没改过的跟着站长设的默认值，站长设为不发送的类型 email 是 null",
     }),
   })
   .openapi("MySettings");
@@ -221,10 +217,12 @@ export async function settingsJson(userId: number) {
 
 export const usersRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.read, {
       method: "get",
       path: "/users",
-      summary: "找成员，最多 8 个，匹配和排序同 /users/search，不含冻结的账号；编辑器的 @ 补全用",
+      summary: "找成员，编辑器的 @ 补全用",
+      description:
+        "`q`：最多 8 个，匹配和排序同 `/users/search`；不含冻结的账号。每项比用户简要信息多一个 `qq`",
       request: { query: z.object({ q: z.string().trim().min(1).max(20) }) },
       responses: {
         200: jsonResponse(
@@ -235,17 +233,17 @@ export const usersRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorize(c, "read");
       return c.json({ items: await searchUsers(c.req.valid("query").q) }, 200);
     },
   )
   // Before /users/{user}, which would take "search" for a user.
   .openapi(
-    createRoute({
+    createRoute(only("成员", may.read), {
       method: "get",
       path: "/users/search",
-      summary:
-        "搜索页找用户，每页 20 个：名字、所在群的群名片、QQ 昵称包含它，或者 5 位以上的数字是 QQ 号的开头；QQ 号正好是它的在前，再是还在群里的、名字以它开头的，再按最近活跃",
+      summary: "搜索页找人",
+      description:
+        '每页 20 个。`q`（最多 30 个字）、`cursor`。名字、所在群（启用的群、还没退）的群名片、QQ 昵称包含 `q` 的，`q` 是 5 位以上的数字时还有 QQ 号以它开头的；QQ 号正好是它的在前，再是还在群里的、名字以它开头的，再按最近活跃；不含 bot 和站长。每项比用户简要信息多 `qq`、`frozen`（已冻结）、`thread_count`、`post_count` 和 `match`：名字以外对上的，`{ field: "card", text, group }` 是 `group` 群里的群名片，`{ field: "qq_nickname", text, group: null }` 是 QQ 昵称，名字或 QQ 号对上的为 `null`。冻结的账号返回 `403`',
       request: {
         query: z.object({
           q: z.string().trim().min(1).max(30),
@@ -280,17 +278,19 @@ export const usersRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "read");
+      const { viewer } = c.var;
       if (!isMember(viewer, c.var.token)) throw new AppError(403, "forbidden", "仅成员可查看");
       const { q, cursor } = c.req.valid("query");
       return c.json(await findUsers(q, cursor), 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/users/{user}",
-      summary: "资料卡：群里的资料和论坛里的统计",
+      summary: "资料卡",
+      description:
+        "`members_only` 为 `false`。显示名、头像、角色、专属头衔、个性签名，以及统计（帖子数、回复数、获赞数、认可数、被采纳的回答数 `solved`、徽章有几种 `badges`、访问天数、阅读时间、读过的帖子和回复数、帮到的人 `people_reached`、被读次数 `reads`；本人另有最近 7 天的 `reads_week`），`badges`（本人选的展示徽章，按选的顺序；没选过的最多 3 枚，金的在前，同档的最近得到的在前），以及个性化（总体设计 §8.16）：`frame`、`user_status` 同楼层里的用户，`background`（预设的 `{ preset, moving }` 或上传的 `{ card_url, profile_url }`，没有为 `null`）、`background_opacity`（背景浓淡，20–100）、`theme`（`null` 是默认）；QQ 号，群名片、入群时间和最近发言时间（和名字取自同一个群），是否冻结、是否激活、是否公开赞和关系（`relations_public`）只给成员和 bot。统计里还有关注数、粉丝数和认可数；登录时带 `followed`、`endorsed`，表示自己是否关注、认可了 TA。本人设置了不给访客看时，访客只拿到 `id`、显示名、头像、角色和等级，`members_only` 为 `true`",
       request: { params: UserParam },
       responses: {
         200: jsonResponse(
@@ -361,7 +361,7 @@ export const usersRoutes = createRouter()
             solved: u.solved,
             badges: u.badge_count,
             people_reached: u.people_reached,
-            reads: u.reads_received,
+            reads: u.reads,
             ...(viewer?.id === u.id && { reads_week: u.reads_week }),
           },
         },
@@ -370,10 +370,12 @@ export const usersRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/users/{user}/showcase",
-      summary: "个人主页上的展柜和代表作（总体设计 §8.16）",
+      summary: "个人主页上的展柜和代表作",
+      description:
+        "总体设计 §8.16，资料卡用不到，所以单独取。`showcase_html`（渲染好的展柜，图片显示成链接，没有为 `null`）、`pins`（按 TA 排的顺序，每项 `{ id, title, board, reply_count, like_count }`；删除、隐藏了的和看的人打不开的不在里面）。TA 设置了不给访客看时，访客拿到的都是空的",
       request: { params: UserParam },
       responses: {
         200: jsonResponse(
@@ -417,11 +419,12 @@ export const usersRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.bot.sync, {
       method: "put",
       path: "/bot/users/{user}/bio",
-      summary:
-        "推送 QQ 的个性签名，超过 60 个字的截掉；本人没写过自己的就显示它。成员第一次登录（member.activated）时推送",
+      summary: "推送 QQ 的个性签名",
+      description:
+        "`{ bio }`，超过 60 个字的截掉；本人没写过自己的签名时显示它。插件在收到 `member.activated` 时查询后推送",
       request: {
         params: UserParam,
         body: jsonBody(z.object({ bio: z.string().max(1000) })),
@@ -429,17 +432,18 @@ export const usersRoutes = createRouter()
       responses: { 204: { description: "已更新" }, 404: errorResponse("用户不存在") },
     }),
     async (c) => {
-      const viewer = authorize(c, "sync");
+      const { viewer } = c.var;
       const userId = await findUserId(c.req.valid("param").user);
       await setQqBio(actorOf(c, viewer), userId, c.req.valid("json").bio);
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.profile, {
       method: "get",
       path: "/me",
-      summary: "当前用户；bot 代表某人时返回这个人",
+      summary: "当前用户",
+      description: "bot 代表某人时返回这个人",
       responses: {
         200: jsonResponse("当前用户", MeSchema),
         401: errorResponse("没有登录"),
@@ -447,7 +451,7 @@ export const usersRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "profile");
+      const { viewer } = c.var;
       const { id } = viewer;
       const [{ activated_at, ...profile }, coins, mine, badges] = await Promise.all([
         getProfile(id),
@@ -468,20 +472,21 @@ export const usersRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.moderate, {
       method: "get",
       path: "/admin/members",
-      summary:
-        "成员列表，每页 50 个：按名字、QQ 昵称或 QQ 号开头找，按成员资格、激活、角色、等级、受限、邮件开关和最近访问筛选，按任一列排序",
+      summary: "成员列表",
+      description:
+        "每页 50 个。`q`（名字或 QQ 昵称包含它；是数字时也按 QQ 号开头）、`status`（`member`、`frozen`）、`activated`（`true`、`false`）、`role`、`level`、`restricted`（只看禁言或封禁中的）、`email`（邮件提醒的总开关）、`seen_within`（N 天内访问过）、`unseen_for`（N 天以上没访问，含从没访问的）、`sort`（`created_at`，默认；`activated_at`、`last_seen_at`、`level`、`thread_count`、`post_count`、`like_received`、`people_reached`、`days_visited`）、`order`（`desc`，默认；`asc`；没有值的总排在最后）、`page`（从 1 起）；返回 `items`、`total`、`pages`，每人带 `level`、`level_locked`、`notify_email`、`created_at`、`activated_at`、`last_seen_at` 和能排序的几项计数",
       request: {
         query: z.object({
           q: z.string().trim().min(1).max(30).optional(),
-          status: z.enum(["member", "frozen"]).optional(),
+          status: z.enum(MEMBER_STATUSES).optional(),
           activated: z
             .enum(["true", "false"])
             .optional()
             .transform((v) => (v === undefined ? undefined : v === "true")),
-          role: z.enum(["user", "moderator", "admin", "owner", "bot"]).optional(),
+          role: z.enum(ROLES).optional(),
           level: z.coerce.number().int().min(0).max(5).optional(),
           restricted: z
             .enum(["true", "false"])
@@ -519,14 +524,12 @@ export const usersRoutes = createRouter()
                 display_name: z.string(),
                 avatar_url: z.string().nullable(),
                 qq: z.number().nullable(),
-                role: z.string(),
+                role: z.enum(ROLES),
                 role_locked: z.boolean(),
                 level: z.number(),
                 level_locked: z.boolean(),
-                member_status: z.string(),
-                restriction: z
-                  .object({ type: z.string(), until: z.number().nullable() })
-                  .nullable(),
+                member_status: z.enum(MEMBER_STATUSES),
+                restriction: RestrictionSchema,
                 notify_email: z.boolean(),
                 created_at: z.number(),
                 activated_at: z.number().nullable(),
@@ -546,7 +549,6 @@ export const usersRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorize(c, "moderate");
       const { items, total, pages } = await listMembers(c.req.valid("query"));
       return c.json(
         {

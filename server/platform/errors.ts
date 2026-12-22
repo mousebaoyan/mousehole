@@ -24,3 +24,7 @@ export class AppError extends Error {
     this.details = options.details ?? {};
   }
 }
+
+export function forbidden(message: string) {
+  return new AppError(403, "forbidden", message);
+}

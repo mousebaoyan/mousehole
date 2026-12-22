@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useDismiss } from "~/components/disclosure";
 import { ImageViewer, type ViewerImage } from "~/components/image-viewer";
-import { CardPanel } from "~/components/user-card";
+import { type Card, CardPanel, loadCard } from "~/components/user-card";
 
 const MENTION = /^\/u\/(\d+)$/;
 
@@ -22,7 +22,9 @@ async function copyCode(code: Element, button: Element) {
 export function PostBody({ html, className }: { html: string; className?: string }) {
   const area = useRef<HTMLDivElement>(null);
   const cardRoot = useRef<HTMLDivElement>(null);
-  const [card, setCard] = useState<{ id: number; top: number; left: number } | null>(null);
+  const [card, setCard] = useState<{ id: number; shows: Card; top: number; left: number } | null>(
+    null,
+  );
   const [viewing, setViewing] = useState<{ images: ViewerImage[]; start: number } | null>(null);
   const body = useRef<HTMLDivElement>(null);
   useDismiss(card !== null, () => setCard(null), cardRoot);
@@ -59,7 +61,8 @@ export function PostBody({ html, className }: { html: string; className?: string
       const at = link.getBoundingClientRect();
       const width = CARD_REM * parseFloat(getComputedStyle(document.documentElement).fontSize);
       const left = Math.max(0, Math.min(at.left - box.left, box.width - width));
-      setCard({ id: Number(mention[1]), top: at.bottom - box.top + 6, left });
+      const id = Number(mention[1]);
+      setCard({ id, shows: loadCard(id), top: at.bottom - box.top + 6, left });
       return;
     }
 
@@ -88,7 +91,7 @@ export function PostBody({ html, className }: { html: string; className?: string
       <div ref={body} className={className} dangerouslySetInnerHTML={{ __html: html }} />
       {card && (
         <div ref={cardRoot} className="absolute z-50" style={{ top: card.top, left: card.left }}>
-          <CardPanel key={card.id} id={card.id} />
+          <CardPanel key={card.id} card={card.shows} />
         </div>
       )}
       {viewing && <ImageViewer {...viewing} onClose={() => setViewing(null)} />}

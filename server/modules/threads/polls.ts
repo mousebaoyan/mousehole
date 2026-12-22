@@ -6,26 +6,12 @@ import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { userBriefs } from "../users/service.ts";
+import { isPublic } from "./visibility.ts";
+import type { PollSpec } from "./types.ts";
+import { assertAllowed, pollNotFound, threadRules, type ThreadState, type Who } from "./rights.ts";
 
 // The poll under a poll thread's opening post; see design §8.11. Written with the thread, and
 // fixed from then on but for votes and closing.
-
-export type PollSpec =
-  | {
-      preset?: undefined;
-      options: string[];
-      // Rows each rated with the options, one choice a row; null for a plain poll.
-      rows: string[] | null;
-      multiple: boolean;
-      // For a multiple choice, at most this many; null for any.
-      max_choices: number | null;
-      anonymous: boolean;
-      results: "voted" | "always";
-      // Unix seconds; null for never.
-      closes_at: number | null;
-    }
-  // 保研定位 (design §8.14): the poster names the schools, the forum sets the rest.
-  | { preset: "positioning"; rows: string[] };
 
 // How hard each school would be, easiest first; then 不清楚 for a voter who can't tell, which
 // counts as having voted but not toward the school's results.
@@ -123,26 +109,19 @@ function invalid(message: string) {
 }
 
 // The thread as the reader opened it, already checked for whether they may see it.
-type Opened = { id: number; author_id: number; status: string; locked: boolean };
-
-function pollNotFound() {
-  return new AppError(404, "poll_not_found", "这个帖子没有投票");
-}
+type Opened = ThreadState & { id: number };
 
 // Replaces the voter's choices; none takes their vote back. The poll's row is locked, so the
 // counts move one vote at a time.
-export async function vote(actor: Actor, thread: Opened, optionIds: number[]) {
-  if (thread.status !== "visible") {
-    throw new AppError(403, "forbidden", "帖子待审核或已隐藏，暂时不能投票");
-  }
-  if (thread.locked) throw new AppError(403, "thread_locked", "帖子已锁定");
+export async function vote(actor: Actor, who: Who, thread: Opened, optionIds: number[]) {
+  assertAllowed(threadRules.vote(who, thread));
   const chosen = [...new Set(optionIds)];
   await db.transaction().execute(async (trx) => {
     const poll = await trx
       .selectFrom("polls")
       .selectAll()
       .where("thread_id", "=", thread.id)
-      .forUpdate()
+      .forNoKeyUpdate()
       .executeTakeFirst();
     if (!poll) throw pollNotFound();
     if (isClosed(poll)) throw new AppError(403, "poll_closed", "投票已结束");
@@ -213,16 +192,14 @@ export async function vote(actor: Actor, thread: Opened, optionIds: number[]) {
 }
 
 // Before its time, by the author or a moderator; closing one that is over changes nothing.
-export async function closePoll(actor: Actor, moderator: boolean, thread: Opened) {
-  if (thread.author_id !== actor.userId && !moderator) {
-    throw new AppError(403, "forbidden", "只有楼主和版主能结束投票");
-  }
+export async function closePoll(actor: Actor, who: Who, thread: Opened) {
+  assertAllowed(threadRules.close_poll(who, thread));
   await db.transaction().execute(async (trx) => {
     const poll = await trx
       .selectFrom("polls")
       .select(["closes_at", "closed_at"])
       .where("thread_id", "=", thread.id)
-      .forUpdate()
+      .forNoKeyUpdate()
       .executeTakeFirst();
     if (!poll) throw pollNotFound();
     if (isClosed(poll)) return;
@@ -267,8 +244,7 @@ export async function listNewPolls(since: Date, until: Date) {
     .select(["threads.id", "threads.title", "polls.voter_count"])
     .where("threads.created_at", ">=", since)
     .where("threads.created_at", "<", until)
-    .where("threads.deleted_at", "is", null)
-    .where("threads.status", "=", "visible")
+    .where(isPublic("threads"))
     .where("threads.locked", "=", false)
     .where("boards.read_level", "=", 0)
     .where("polls.closed_at", "is", null)

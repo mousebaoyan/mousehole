@@ -93,7 +93,11 @@ const api = createRouter()
   .route("/", statsRoutes)
   .route("/", auditRoutes);
 
-api.doc31("/openapi.json", { openapi: "3.1.0", info: { title: SITE_NAME, version: "1" } });
+const DOCUMENT = { openapi: "3.1.0", info: { title: SITE_NAME, version: "1" } };
+api.doc31("/openapi.json", DOCUMENT);
+
+// What docs/endpoints.md is written from (scripts/endpoints.ts).
+export const describeApi = () => api.getOpenAPI31Document(DOCUMENT);
 
 api.all("*", (c) => c.json({ error: { code: "not_found", message: "接口不存在" } }, 404));
 
@@ -102,7 +106,7 @@ export type ApiType = typeof api;
 const checkOrigin = csrf({ origin: env.PUBLIC_URL });
 
 // Crawlers that train AI models or scrape heavily are turned away; the rest may read what guests
-// can, but not the pages that are someone's own or only fetched by the pages (design §11.2).
+// can, but not the pages that are someone's own (design §11.2).
 const ROBOTS = `${UNWELCOME_CRAWLERS.map((bot) => `User-agent: ${bot}`).join("\n")}
 Disallow: /
 
@@ -112,16 +116,12 @@ Disallow: /api/
 Disallow: /login
 Disallow: /logout
 Disallow: /my/
-Disallow: /new
 Disallow: /drafts
 Disallow: /notifications
 Disallow: /oauth/
 Disallow: /search
 Disallow: /settings
-Disallow: /preview
-Disallow: /mention
 Disallow: /t/*/
-Disallow: /u/*/
 
 Sitemap: ${env.PUBLIC_URL}/sitemap.xml
 `;

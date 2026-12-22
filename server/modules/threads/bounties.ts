@@ -3,6 +3,7 @@ import type { DB } from "../../../db/types.ts";
 import { db } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
 import { BOUNTY_DAYS } from "../coins/rules.ts";
+import { isPublic } from "./visibility.ts";
 
 // Bounties (design §8.19): questions and 保研定位 asked on the forum that nobody else answered for
 // a day, in boards all members read. The coins are settled with the others (coins module).
@@ -19,8 +20,7 @@ function unanswered(eb: ExpressionBuilder<DB, "threads">) {
         .whereRef("posts.thread_id", "=", "threads.id")
         .whereRef("posts.author_id", "<>", "threads.author_id")
         .where("posts.floor", ">", 1)
-        .where("posts.status", "=", "visible")
-        .where("posts.deleted_at", "is", null),
+        .where(isPublic("posts")),
     ),
   );
 }
@@ -30,8 +30,7 @@ function open() {
   return db
     .selectFrom("threads")
     .innerJoin("boards", "boards.id", "threads.board_id")
-    .where("threads.deleted_at", "is", null)
-    .where("threads.status", "=", "visible")
+    .where(isPublic("threads"))
     .where("boards.read_level", "=", 0)
     .where("threads.accepted_count", "=", 0)
     .where(unanswered);

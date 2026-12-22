@@ -1,4 +1,4 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import { isMember, reachOf } from "../../platform/access.ts";
 import { AppError } from "../../platform/errors.ts";
 import {
@@ -10,6 +10,7 @@ import {
   pageOf,
   unix,
 } from "../../platform/http.ts";
+import { createRoute, may, only } from "../../platform/route.ts";
 import { summaryLeads } from "../summaries/service.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { assertRelationsShown, relationsShown } from "../users/relations.ts";
@@ -73,10 +74,12 @@ export const ThreadListQuery = z.object({
 
 export const listRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/threads",
       summary: "帖子列表",
+      description:
+        "每页 30 个，`limit` 可以改小。`board`、`tag`、`author`、`kind`、`view`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签筛选时不置顶",
       request: {
         query: ThreadListQuery,
       },
@@ -96,10 +99,11 @@ export const listRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/users/{user}/threads",
-      summary: "某人发过的帖子，最新的在前，每页 30 个",
+      summary: "某人发过的帖子，最新的在前",
+      description: "每页 30 个，不含匿名内容",
       request: {
         params: z.object({ user: UserRefSchema }),
         query: z.object({ cursor: z.string().optional() }),
@@ -122,10 +126,12 @@ export const listRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/users/{user}/posts",
-      summary: "某人的回复（不含主楼），最新的在前，每页 30 个，正文只带前 140 个字",
+      summary: "某人的回复，最新的在前",
+      description:
+        "不含主楼，每页 30 个，`cursor` 是上一页最后一条的 ID。`solved=true` 只要在别人的问答帖里被采纳的回答。每条带所在的帖子和正文前 140 个字的纯文本，不含匿名内容",
       request: {
         params: z.object({ user: UserRefSchema }),
         query: z.object({
@@ -150,10 +156,12 @@ export const listRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("成员", may.read), {
       method: "get",
       path: "/users/{user}/likes",
-      summary: "某人留过表情回应的楼层，最新的在前，每页 30 个；只给成员看，本人关掉公开时只给本人",
+      summary: "某人留过表情回应的楼层，最新的在前",
+      description:
+        "每页 30 个，`cursor` 是已经列出的条数。每条同 `/users/{user}/posts`，另带 `emoji` 和 `liked_at`。TA 关掉了公开时只给本人，别人得到 `403 relations_hidden`（总体设计 §9）",
       request: {
         params: z.object({ user: UserRefSchema }),
         query: z.object({
@@ -170,7 +178,7 @@ export const listRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "read");
+      const { viewer } = c.var;
       if (!isMember(viewer, c.var.token)) throw new AppError(403, "forbidden", "仅成员可查看");
       const userId = await findUserId(c.req.valid("param").user);
       await assertRelationsShown(viewer.id, userId);
@@ -190,10 +198,12 @@ export const listRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/users/{user}/summary",
-      summary: "概要：获赞最多的 5 层；最常赞 TA 的人、TA 最常赞的人各 10 个，带次数",
+      summary: "某人的概要：获赞最多的楼层，和谁互相常赞",
+      description:
+        "`top_posts` 获赞最多的 5 层（含主楼）；`likers` 最常赞 TA 的人、`liked` TA 最常赞的人，各 10 个，每项是 `{ user, count }`。匿名楼层不算，关掉公开的人不出现；两份名单只给成员，TA 关掉公开时只给本人，其余为 `null`",
       request: { params: z.object({ user: UserRefSchema }) },
       responses: {
         200: jsonResponse(
@@ -223,10 +233,11 @@ export const listRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("成员", may.read), {
       method: "get",
       path: "/threads/counts",
-      summary: "当前范围里待投票、未读和待解答的帖子各有几个，列表的标签页和首页的提示用",
+      summary: "当前范围里未读、待解答和待投票的帖子各有几个",
+      description: "`board`、`tag`，返回 `{ unread, unsolved, unvoted }`",
       request: { query: z.object({ board: z.string().optional(), tag: z.string().optional() }) },
       responses: {
         200: jsonResponse(
@@ -242,17 +253,18 @@ export const listRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "read");
+      const { viewer } = c.var;
       const reach = reachOf(viewer, c.var.token);
       return c.json(await countTabs(reach, viewer.id, c.req.valid("query")), 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/threads/frequent",
-      summary:
-        "高频问题：至少 3 个人在至少 3 个不同的日子（北京时间）问过、近 90 天里还有人问的问答帖，按问过的人数排，每页 30 个",
+      summary: "高频问题",
+      description:
+        "总体设计 §8.22。至少 3 个人在至少 3 个不同的日子（北京时间）问过、近 90 天里还有人问的问答帖，问过的人多的在前，每小时重算一次。`tag`、`cursor`，每页 30 个；标签不存在返回 404。每项是 `thread`（同列表）、`askers`（问过的人数：楼主，和后来在别的日子又问了一遍、有别人回答的人；同一个人实名和匿名算两个）和 `lead`（AI 总结的第一句，没有、没打开或者访客不能看时为 `null`）；另带 `topics`：其中的话题标签和各有几个，多的在前",
       request: {
         query: z.object({
           tag: z.string().optional(),

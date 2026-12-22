@@ -1,14 +1,13 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import {
   actorOf,
-  authorize,
-  authorizeOwner,
   createRouter,
   errorResponse,
   jsonBody,
   jsonResponse,
   unix,
 } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { testMailboxes } from "../../platform/mail.ts";
 import { getSettings } from "../../platform/settings.ts";
 import { botListening } from "../events/service.ts";
@@ -99,10 +98,11 @@ const SettingsSchema = z
 
 export const adminRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/site",
-      summary: "页面要用的站点设置：公告横幅",
+      summary: "页面要用的站点设置",
+      description: "`{ banner }`，公告横幅，空字符串不显示",
       responses: {
         200: jsonResponse("站点设置", z.object({ banner: z.string() })),
       },
@@ -110,10 +110,12 @@ export const adminRoutes = createRouter()
     async (c) => c.json({ banner: (await getSettings()).site.banner }, 200),
   )
   .openapi(
-    createRoute({
+    createRoute(may.admin, {
       method: "get",
       path: "/admin/overview",
-      summary: "概览：成员、今天的内容、待处理的事、bot 的事件流和存储",
+      summary: "后台概览",
+      description:
+        "`members`（`total`、`activated`、`frozen`，不算 bot 和站长）、`content`（`threads_today`、`posts_today`：今天公开的帖子和回复，按北京时间；`pending`：待审核；`reports`：待处理的举报；`suggestions`：待处理的修改建议；`archive_flags`：被反馈收录有误、还公开着的楼层）、`events`（`streams`：现在连着的事件流；`polled_at`：最近一次按游标拉取的时间，进程重启后为 `null`）、`storage`（`database`、`uploads`：数据库和上传图片占用的字节数）；群的同步状态见 `/admin/groups`",
       responses: {
         200: jsonResponse(
           "群的同步状态见 /admin/groups",
@@ -148,7 +150,6 @@ export const adminRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorize(c, "admin");
       const [members, content, reports, archive_flags, suggestions, database, uploads] =
         await Promise.all([
           memberStats(),
@@ -175,17 +176,18 @@ export const adminRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.owner, {
       method: "get",
       path: "/admin/settings",
-      summary: "站点设置；密码只返回是否已设置",
+      summary: "站点设置",
+      description:
+        "按分组返回。`site`（`banner` 公告横幅，`qq_public` 访客能否看到 QQ 号，`summaries` 是否显示和生成 AI 总结）、`login`（三种登录方式的开关和口令提示）、`smtp`（`accounts`：发信邮箱，按使用的顺序，每个是 `host`、`port`、`secure`、`user`，密码只返回 `password_set`）、`bot`（`require_operator`）、`notify`（`email`：每类通知的邮件规则，`on` 默认发送、`off` 默认不发、`never` 不发送，成员也不能打开；`unactivated`：未激活的成员也发通知邮件和每周来信，默认 `false`）、`weekly`（每周来信：`enabled`，`min_reads`、`min_likes` 被读和获赞的门槛，`top_likes` 写进信里的楼层至少几个赞）、`sponsor`（赞助：`payee` 收款人，同用户简要信息，另带 `qq`，没设为 `null`；`wechat`、`alipay` 收款码的内容，没设为空字符串）",
       responses: {
         200: jsonResponse("当前设置", SettingsSchema),
         403: errorResponse("不是站长，或者用 bot token 调用"),
       },
     }),
     async (c) => {
-      authorizeOwner(c);
       const { site, login, smtp, bot, notify, weekly, sponsor } = await getSettings();
       const accounts = smtp.accounts.map(({ password, ...rest }) => ({
         ...rest,
@@ -209,11 +211,12 @@ export const adminRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.owner, {
       method: "patch",
       path: "/admin/settings",
-      summary:
-        "修改站点设置，立即生效；只改带了的字段，notify.email 只改带了的类型。发信邮箱整组替换，某个邮箱不带密码就沿用这个账号原来的。改了什么记进操作日志，密码只记哪个邮箱改了",
+      summary: "修改站点设置，立即生效",
+      description:
+        "只改带了的分组和字段。`smtp.accounts` 整组替换，最多 10 个；某个邮箱不带 `password` 就沿用这个账号原来的密码；`notify.email` 只改带了的类型；`sponsor.payee` 写用户（ID 或 `qq:号码`）或 `null`，只能是管理员，`wechat` 要以 `wxp://` 开头、`alipay` 要以 `https://qr.alipay.com/` 开头，都最多 200 个字，不对返回 `400`。改了的字段连同改前改后的值记进操作日志，密码只记哪个邮箱的改了",
       request: {
         body: jsonBody(
           z.object({
@@ -261,16 +264,18 @@ export const adminRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizeOwner(c);
+      const { viewer } = c.var;
       await updateSettings(actorOf(c, viewer), c.req.valid("json"));
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.owner, {
       method: "post",
       path: "/admin/settings/test-email",
-      summary: "每个发信邮箱各给 QQ号@qq.com 发一封测试邮件",
+      summary: "用发信邮箱发测试邮件",
+      description:
+        "`{ qq }`。每个发信邮箱各发一封测试邮件，返回 `results`，每项是 `user` 和失败的原因 `error`（成功为 `null`）；发出去的邮箱不再歇着；还没配置发信邮箱返回 `503 email_not_configured`",
       request: {
         body: jsonBody(z.object({ qq: z.number().int().min(10000) })),
       },
@@ -291,7 +296,6 @@ export const adminRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorizeOwner(c);
       const results = await testMailboxes(`${c.req.valid("json").qq}@qq.com`);
       return c.json({ results }, 200);
     },

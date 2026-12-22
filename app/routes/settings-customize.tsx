@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Link, useFetcher, useRevalidator } from "react-router";
+import { Link, useRevalidator } from "react-router";
 import { cn } from "~/cn";
 import { TIER_STYLES } from "~/components/badge-chip";
 import { EmojiButton } from "~/components/emoji-button";
@@ -27,7 +27,11 @@ import {
 import { BackgroundField, buyLook, FrameField } from "./settings-looks.tsx";
 import { LookPreview, type TryOn } from "./settings-preview.tsx";
 import type { loader as settingsLoader } from "./settings.tsx";
-import type { loader as userLoader } from "./user.tsx";
+import type { Tier } from "../../server/platform/site.ts";
+import type { InferResponseType } from "hono/client";
+import type { Api } from "~/api-types";
+import { browserApi } from "~/browser-api";
+import { answered, useSending } from "~/requests";
 
 // The settings page's 个性化 section (design §8.16).
 
@@ -52,7 +56,7 @@ function useFormValue<T>(initial: T) {
   return { value, change, input };
 }
 
-type Badge = { id: number; name: string; tier: string };
+type Badge = { id: number; name: string; tier: Tier };
 
 // The badges on their card: the best ones unless they pick, in the order picked; picking none
 // shows none. Sent as "auto" or the IDs.
@@ -218,14 +222,28 @@ type Pin = { id: number; title: string };
 function PinsField({ pins, userId }: { pins: Pin[]; userId: number }) {
   const { value, change, input } = useFormValue(pins);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [picking, setPicking] = useState(false);
+  const [own, setOwn] = useState<OwnThreads | null>(null);
+  const loading = useSending();
+  function load(cursor?: string) {
+    const { threads } = browserApi.users[":user"];
+    const param = { user: String(userId) };
+    void loading.send(
+      async () => (await answered(threads.$get({ param, query: { cursor } }))).json(),
+      (page) =>
+        setOwn((shown) => ({
+          ...page,
+          items: cursor && shown ? [...shown.items, ...page.items] : page.items,
+        })),
+    );
+  }
   function move(at: number, by: number) {
     const next = [...value];
     [next[at], next[at + by]] = [next[at + by], next[at]];
     change(next);
   }
   function open() {
-    setPicking(true);
+    setOwn(null);
+    load();
     dialog.current?.showModal();
   }
   return (
@@ -283,25 +301,35 @@ function PinsField({ pins, userId }: { pins: Pin[]; userId: number }) {
       <span className="text-meta text-muted-foreground">
         选择自己的帖子展示在个人主页上，最多 {PINS_MAX} 个
       </span>
-      <Dialog
-        ref={dialog}
-        onClose={() => setPicking(false)}
-        className="w-[min(28rem,calc(100%-2rem))]"
-      >
+      <Dialog ref={dialog} className="w-[min(28rem,calc(100%-2rem))]">
         <h2 className="font-semibold">添加代表作</h2>
-        {picking && (
-          <ul className="-mx-2 mt-3 max-h-[60svh] overflow-y-auto">
+        <ul className="-mx-2 mt-3 max-h-[60svh] overflow-y-auto">
+          {own && (
             <ThreadChoices
-              userId={userId}
-              cursor={null}
+              threads={own.items}
               chosen={value}
               onPick={(thread) => {
                 change([...value, thread]);
                 if (value.length + 1 >= PINS_MAX) dialog.current?.close();
               }}
             />
-          </ul>
-        )}
+          )}
+          {(own === null || own.next_cursor !== null) && (
+            <li className="px-2 py-2 text-center text-meta text-muted-foreground">
+              {loading.busy ? (
+                "加载中…"
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => load(own?.next_cursor ?? undefined)}
+                  className="hover:text-foreground"
+                >
+                  {loading.problem ? `${loading.problem}，点击重试` : "加载更多"}
+                </button>
+              )}
+            </li>
+          )}
+        </ul>
         <div className="mt-4 flex justify-end">
           <Button type="button" variant="ghost" onClick={() => dialog.current?.close()}>
             完成
@@ -312,33 +340,18 @@ function PinsField({ pins, userId }: { pins: Pin[]; userId: number }) {
   );
 }
 
-// Their own threads a page at a time, the next page loading when asked, as the user page lists
-// them.
+type OwnThreads = InferResponseType<Api["users"][":user"]["threads"]["$get"], 200>;
+
 function ThreadChoices({
-  userId,
-  cursor,
+  threads,
   chosen,
   onPick,
 }: {
-  userId: number;
-  cursor: string | null;
+  threads: Pin[];
   chosen: Pin[];
   onPick: (thread: Pin) => void;
 }) {
-  const { load, data, state } = useFetcher<typeof userLoader>();
-  const [more, setMore] = useState(false);
-  const href = `/u/${userId}${cursor === null ? "" : `?cursor=${cursor}`}`;
-  useEffect(() => {
-    void load(href);
-  }, [load, href]);
-  if (!data?.threads) {
-    return (
-      <li className="px-2 py-6 text-center text-meta text-muted-foreground">
-        {state === "loading" ? "加载中…" : "暂无帖子"}
-      </li>
-    );
-  }
-  if (cursor === null && data.threads.length === 0) {
+  if (threads.length === 0) {
     return (
       <li className="px-2 py-6 text-center text-meta text-muted-foreground">
         暂无可选的帖子，匿名帖子不可选
@@ -346,52 +359,26 @@ function ThreadChoices({
     );
   }
   const full = chosen.length >= PINS_MAX;
-  return (
-    <>
-      {data.threads.map((t) => {
-        const picked = chosen.some((p) => p.id === t.id);
-        return (
-          <li key={t.id}>
-            <button
-              type="button"
-              disabled={picked || full}
-              onClick={() => onPick({ id: t.id, title: t.title })}
-              className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-accent disabled:pointer-events-none"
-            >
-              <span
-                className={cn(
-                  "min-w-0 flex-1 truncate",
-                  (picked || full) && "text-muted-foreground",
-                )}
-              >
-                {t.title}
-              </span>
-              {picked && <Check className="size-4 shrink-0 text-success" />}
-            </button>
-          </li>
-        );
-      })}
-      {data.next_cursor !== null &&
-        (more ? (
-          <ThreadChoices
-            userId={userId}
-            cursor={data.next_cursor}
-            chosen={chosen}
-            onPick={onPick}
-          />
-        ) : (
-          <li className="py-2 text-center">
-            <button
-              type="button"
-              onClick={() => setMore(true)}
-              className="text-meta text-muted-foreground hover:text-foreground"
-            >
-              加载更多
-            </button>
-          </li>
-        ))}
-    </>
-  );
+  return threads.map((t) => {
+    const picked = chosen.some((p) => p.id === t.id);
+    return (
+      <li key={t.id}>
+        <button
+          type="button"
+          disabled={picked || full}
+          onClick={() => onPick({ id: t.id, title: t.title })}
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-accent disabled:pointer-events-none"
+        >
+          <span
+            className={cn("min-w-0 flex-1 truncate", (picked || full) && "text-muted-foreground")}
+          >
+            {t.title}
+          </span>
+          {picked && <Check className="size-4 shrink-0 text-success" />}
+        </button>
+      </li>
+    );
+  });
 }
 
 function ShowcaseField({ showcase }: { showcase: string | null }) {

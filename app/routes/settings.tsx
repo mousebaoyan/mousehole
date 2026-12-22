@@ -18,20 +18,16 @@ import { UserAvatar } from "~/components/user-avatar";
 import { useMe } from "~/forum";
 import type { Route } from "./+types/settings.ts";
 import { Checkbox } from "~/components/ui/checkbox";
-import {
-  NOTIFICATION_LABELS,
-  NOTIFICATION_TYPES,
-  SITE_ONLY,
-} from "../../server/modules/notifications/types.ts";
+import { NOTIFICATION_TYPES, NOTIFICATIONS } from "../../server/modules/notifications/types.ts";
 import {
   BOT_NAME,
   PLUGIN_ID,
   PLUGIN_REPO,
   PLUGIN_SKILL,
-  STAFF,
   TIER_NAMES,
+  AGENT_POSTING_LEVEL,
+  reaches,
 } from "../../server/platform/site.ts";
-import { AGENT_POSTING_LEVEL } from "../../server/platform/access.ts";
 import { Customize, DEFAULT_STATUS_EMOJI } from "./settings-customize.tsx";
 import { BuyButton, buyLook } from "./settings-looks.tsx";
 import { endOfDay, unixNow } from "~/time";
@@ -293,12 +289,13 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
               <tbody>
                 {NOTIFICATION_TYPES.map((type) => (
                   <tr key={type} className="border-t">
-                    <td className="py-2">{NOTIFICATION_LABELS[type]}</td>
+                    <td className="py-2">{NOTIFICATIONS[type].label}</td>
                     {(["site", "email"] as const).map((where) => {
                       const checked = settings.notify_prefs[type][where];
-                      const none = SITE_ONLY.has(type)
-                        ? "这类通知只在站内显示"
-                        : "站长关闭了这类邮件";
+                      const none =
+                        NOTIFICATIONS[type].email === "never"
+                          ? "这类通知只在站内显示"
+                          : "站长关闭了这类邮件";
                       return (
                         <td key={where}>
                           {checked === null ? (
@@ -308,7 +305,7 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
                             >
                               —
                               <span className="sr-only">
-                                {NOTIFICATION_LABELS[type]}：{none}
+                                {NOTIFICATIONS[type].label}：{none}
                               </span>
                             </span>
                           ) : (
@@ -316,7 +313,7 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
                             <label className="flex h-10 cursor-pointer items-center justify-center">
                               <Checkbox name={`${type}.${where}`} defaultChecked={checked} />
                               <span className="sr-only">
-                                {NOTIFICATION_LABELS[type]}：{where === "site" ? "站内" : "邮件"}
+                                {NOTIFICATIONS[type].label}：{where === "site" ? "站内" : "邮件"}
                               </span>
                             </label>
                           )}
@@ -451,7 +448,7 @@ function AgentTokens({ tokens, site }: { tokens: Token[]; site: string }) {
   }, [create.data]);
   if (!me) return null;
   const mayCreate = me.member_status === "member" && me.role !== "owner";
-  const belowLevel = me.level < AGENT_POSTING_LEVEL && !STAFF.includes(me.role);
+  const belowLevel = !reaches(me, AGENT_POSTING_LEVEL);
   return (
     <>
       {tokens.length === 0 ? (

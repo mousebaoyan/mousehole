@@ -1,15 +1,16 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import {
   createRouter,
   errorResponse,
   Int,
   jsonBody,
   jsonResponse,
-  requireWeb,
   unix,
 } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { MAX_BODY } from "../threads/posting.ts";
-import { deleteDraft, getDraft, listDrafts, saveDraft } from "./service.ts";
+import { deleteDraft, DRAFT_KINDS, getDraft, listDrafts, saveDraft } from "./service.ts";
+import { LOTTERY_ENTRIES, POLL_RESULTS } from "../threads/types.ts";
 
 // `new` for the new thread, or the ID of the thread a reply is for.
 const KeyParam = z.object({
@@ -25,7 +26,7 @@ const DraftPollSchema = z
     multiple: z.boolean(),
     max_choices: z.number().int().nullable(),
     anonymous: z.boolean(),
-    results: z.enum(["voted", "always"]),
+    results: z.enum(POLL_RESULTS),
     days: z.number().int().min(1).max(30).nullable().meta({ description: "选的是几天后截止" }),
     closes_at: z.number().int().nullable().meta({ description: "自定义的截止时间" }),
   })
@@ -39,7 +40,7 @@ const DraftLotterySchema = z
     prizes: z
       .array(z.object({ name: z.string().max(50), winners: z.number().int().min(1).max(100) }))
       .max(10),
-    entry: z.enum(["button", "reply"]),
+    entry: z.enum(LOTTERY_ENTRIES),
     min_level: z.number().int().min(0).max(5),
     days: z.number().int().min(1).max(30).nullable().meta({ description: "选的是几天后开奖" }),
     draws_at: z.number().int().nullable().meta({ description: "自定义的开奖时间" }),
@@ -65,7 +66,7 @@ const DraftSchema = z
     thread_id: z.number().nullable().meta({ description: "回复哪个帖子；null 是发帖" }),
     title: z.string(),
     board: z.string().nullable(),
-    kind: z.string().nullable(),
+    kind: z.enum(DRAFT_KINDS).nullable(),
     poll: DraftPollSchema.nullable(),
     lottery: DraftLotterySchema.nullable(),
     positioning: DraftPositioningSchema.nullable(),
@@ -86,10 +87,12 @@ const signedOut = errorResponse("没有登录；bot 返回 403");
 
 export const draftsRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.onWeb.read, {
       method: "get",
       path: "/me/drafts",
-      summary: "自己的草稿，最近改过的在前；只能在网页上",
+      summary: "自己的草稿，最近改过的在前",
+      description:
+        "`thread`（回复的帖子 `{ id, title, my_anonymity }`，`my_anonymity` 同帖子详情；发帖的为 `null`）、`title`、`excerpt`（正文前 100 个字）、`updated_at`",
       responses: {
         200: jsonResponse(
           "草稿",
@@ -117,15 +120,17 @@ export const draftsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const items = await listDrafts(requireWeb(c).id);
+      const items = await listDrafts(c.var.viewer.id);
       return c.json({ items: items.map((d) => ({ ...d, updated_at: unix(d.updated_at) })) }, 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.onWeb.read, {
       method: "get",
       path: "/me/drafts/{key}",
-      summary: "一份草稿：key 为 new 是发帖的，为帖子 ID 是回复这个帖子的",
+      summary: "一份草稿",
+      description:
+        "`key` 为 `new` 是发帖的，为帖子 ID 是回复这个帖子的；没有返回 `404 draft_not_found`",
       request: { params: KeyParam },
       responses: {
         200: jsonResponse("草稿", DraftSchema),
@@ -134,16 +139,17 @@ export const draftsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const draft = await getDraft(requireWeb(c).id, c.req.valid("param").key);
+      const draft = await getDraft(c.var.viewer.id, c.req.valid("param").key);
       return c.json({ ...draft, updated_at: unix(draft.updated_at) }, 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.onWeb.read, {
       method: "put",
       path: "/me/drafts/{key}",
-      summary:
-        "保存草稿，整份替换。编辑器停止输入 2 秒后调用，离开页面时用 keepalive 补发；发出去后由论坛删除",
+      summary: "保存草稿，整份替换",
+      description:
+        "`{ body, title?, board?, kind?, poll?, lottery?, positioning?, tags?, author_anonymous?, anonymous_replies?, reply_to_id? }`，回复的草稿用 `author_anonymous` 记这条回复是否匿名；回复的帖子不存在返回 `404`，不在这个帖子里的 `reply_to_id`、不存在的版块不保存。发帖、回复成功后论坛删掉对应的草稿，180 天没动过的每天清理",
       request: {
         params: KeyParam,
         body: jsonBody(
@@ -151,10 +157,7 @@ export const draftsRoutes = createRouter()
             body: z.string().max(MAX_BODY),
             title: z.string().max(80).optional(),
             board: z.string().nullable().optional(),
-            kind: z
-              .enum(["discussion", "question", "poll", "positioning", "lottery"])
-              .nullable()
-              .optional(),
+            kind: z.enum(DRAFT_KINDS).nullable().optional(),
             poll: DraftPollSchema.nullable().optional(),
             lottery: DraftLotterySchema.nullable().optional(),
             positioning: DraftPositioningSchema.nullable().optional(),
@@ -172,12 +175,12 @@ export const draftsRoutes = createRouter()
       },
     }),
     async (c) => {
-      await saveDraft(requireWeb(c).id, c.req.valid("param").key, c.req.valid("json"));
+      await saveDraft(c.var.viewer.id, c.req.valid("param").key, c.req.valid("json"));
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.onWeb.read, {
       method: "delete",
       path: "/me/drafts/{key}",
       summary: "放弃草稿",
@@ -185,7 +188,7 @@ export const draftsRoutes = createRouter()
       responses: { 204: { description: "已删除" }, 401: signedOut, 404: notFound },
     }),
     async (c) => {
-      await deleteDraft(requireWeb(c).id, c.req.valid("param").key);
+      await deleteDraft(c.var.viewer.id, c.req.valid("param").key);
       return c.body(null, 204);
     },
   );

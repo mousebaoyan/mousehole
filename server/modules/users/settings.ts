@@ -16,11 +16,12 @@ import {
   FRAMES,
   type Look,
   movingLook,
-  reaches,
   type Theme,
   unlockedFrames,
 } from "./customization.ts";
 import { findUserId, userNotFound } from "./service.ts";
+import { isPublic } from "../threads/visibility.ts";
+import { type Tier, reaches } from "../../platform/site.ts";
 
 // One's own settings: see design §6.1 and §9.
 
@@ -65,18 +66,18 @@ export async function getSettings(userId: number) {
       sql<{ id: number; title: string }[]>`(SELECT coalesce(json_agg(json_build_object(
           'id', t.id, 'title', t.title) ORDER BY array_position(users.pins, t.id)), '[]')
         FROM threads t
-        WHERE t.id = ANY(users.pins) AND t.deleted_at IS NULL AND t.status = 'visible')`.as("pins"),
+        WHERE t.id = ANY(users.pins) AND ${isPublic("t")})`.as("pins"),
       "showcase",
       "weekly_email",
       sql<
-        { id: number; name: string; tier: string }[]
+        { id: number; name: string; tier: Tier }[]
       >`(SELECT coalesce(json_agg(b ORDER BY b.tier DESC, b.name), '[]')
         FROM (SELECT DISTINCT badges.id, badges.name, badges.tier FROM user_badges
           JOIN badges ON badges.id = user_badges.badge_id
           WHERE user_badges.user_id = users.id AND badges.tier IN ('gold', 'silver')) b)`.as(
         "title_badges",
       ),
-      sql<{ id: number; name: string; tier: string }[]>`(SELECT coalesce(json_agg(b
+      sql<{ id: number; name: string; tier: Tier }[]>`(SELECT coalesce(json_agg(b
           ORDER BY array_position('{gold,silver,bronze}'::text[], b.tier), b.name), '[]')
         FROM (SELECT DISTINCT badges.id, badges.name, badges.tier FROM user_badges
           JOIN badges ON badges.id = user_badges.badge_id
@@ -189,7 +190,7 @@ async function assertBackground(
     .selectFrom("users")
     .select(["background", "level", "role"])
     .where("id", "=", userId)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirstOrThrow();
   if (next !== null && next !== user.background && !reaches(user, BACKGROUND_PRESETS[next].level)) {
     throw new AppError(403, "cosmetic_locked", "还没有解锁这个背景");
@@ -203,7 +204,7 @@ async function assertFrame(trx: Transaction<DB>, userId: number, next: Frame | n
     .selectFrom("users")
     .select(["frame", "level", "role"])
     .where("id", "=", userId)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirstOrThrow();
   if (next === null || next === user.frame) return;
   if (!unlockedFrames(user, await badgeUnlocks(trx, userId)).includes(next)) {
@@ -244,8 +245,7 @@ async function assertPinnable(trx: Transaction<DB>, userId: number, threadIds: n
     .where("id", "=", sql<number>`any(${threadIds}::integer[])`)
     .where("author_id", "=", userId)
     .where("author_anonymous", "=", false)
-    .where("deleted_at", "is", null)
-    .where("status", "=", "visible")
+    .where(isPublic("threads"))
     .executeTakeFirstOrThrow();
   if (pinnable !== threadIds.length) {
     throw new AppError(400, "thread_not_pinnable", "代表作只能选自己公开发布的帖子");

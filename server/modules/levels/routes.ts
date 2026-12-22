@@ -1,14 +1,14 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import { AppError } from "../../platform/errors.ts";
 import {
   actorOf,
-  authorize,
   can,
   createRouter,
   errorResponse,
   jsonBody,
   jsonResponse,
 } from "../../platform/http.ts";
+import { createRoute, may, only } from "../../platform/route.ts";
 import { UserRefSchema } from "../users/schemas.ts";
 import { findUserId } from "../users/service.ts";
 import { levelProgress, setLevel } from "./service.ts";
@@ -32,16 +32,17 @@ const ProgressSchema = z
         ),
       })
       .nullable()
-      .meta({ description: "L5 和锁定的等级为 null" }),
+      .meta({ description: "要的各项条件和现在的数；L5 和锁定的等级为 null" }),
   })
   .openapi("LevelProgress");
 
 export const levelsRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(only("本人、管理员", may.read), {
       method: "get",
       path: "/users/{user}/level",
-      summary: "等级和升级进度：下一级的每项条件和现在的数，L4 是保级的条件；本人和管理员能看",
+      summary: "某人的等级和升级进度",
+
       request: { params: UserParam },
       responses: {
         200: jsonResponse("进度", ProgressSchema),
@@ -50,7 +51,7 @@ export const levelsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "read");
+      const { viewer } = c.var;
       const id = await findUserId(c.req.valid("param").user);
       if (id !== viewer.id && !can(c, "admin")) {
         throw new AppError(403, "forbidden", "只能查看自己的升级进度");
@@ -59,10 +60,12 @@ export const levelsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.admin, {
       method: "put",
       path: "/users/{user}/level",
-      summary: "设定等级：L5 只能这样授予；locked 为 true 时不再自动升降。升级时本人收到通知",
+      summary: "设定某人的等级",
+      description:
+        "`{ level, locked }`，`level` 为 0–5，L5 只能这样授予；`locked` 为 `false` 时之后照常自动升降。升级时本人收到通知；记操作日志",
       request: {
         params: UserParam,
         body: jsonBody(z.object({ level: z.number().int().min(0).max(5), locked: z.boolean() })),
@@ -74,7 +77,7 @@ export const levelsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "admin");
+      const { viewer } = c.var;
       const id = await findUserId(c.req.valid("param").user);
       await setLevel(actorOf(c, viewer), id, c.req.valid("json"));
       return c.body(null, 204);

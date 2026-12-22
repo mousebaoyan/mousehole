@@ -95,13 +95,6 @@ describe("活跃用户", () => {
     await db.updateTable("posts").set({ anonymous: true }).where("id", "=", hidden).execute();
     const collected = await reply(viaBot(writer.qq), question, archived());
     await reply(viaBot(writer.qq), question);
-    for (const post of [answer, own]) {
-      const res = await api.threads[":id"].answers[":post"].$put(
-        { param: { id: String(question), post: String(post) } },
-        asker.who,
-      );
-      expect(res.status).toBe(200);
-    }
     // The fan: a like and a boost on the site, a vote; and through the bot, from the group.
     const react = (post: number, who: Who, more = {}) =>
       api.posts[":id"].reaction.$put(
@@ -129,7 +122,20 @@ describe("活跃用户", () => {
     );
     expect(vote.status).toBe(200);
     // A moderator who replied the most.
-    for (let i = 0; i < 4; i++) await reply(moderator.who, question);
+    let theirs = 0;
+    for (let i = 0; i < 4; i++) theirs = await reply(moderator.who, question);
+    // Neither the asker's own reply nor one its author accepted counts as an answer.
+    for (const [post, by] of [
+      [answer, asker],
+      [own, moderator],
+      [theirs, moderator],
+    ] as const) {
+      const res = await api.threads[":id"].answers[":post"].$put(
+        { param: { id: String(question), post: String(post) } },
+        by.who,
+      );
+      expect(res.status).toBe(200);
+    }
 
     const ids = (items: Awaited<ReturnType<typeof listed>>) => items.map((i) => i.user.id);
     const all = await listed({});

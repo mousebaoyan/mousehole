@@ -1,12 +1,12 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import {
-  authorize,
   createRouter,
   errorResponse,
   jsonResponse,
   unix,
   UnixSecondsParam,
 } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { AnonymousSchema } from "../users/schemas.ts";
 import { weeklyStats } from "./stats.ts";
 
@@ -55,10 +55,12 @@ const StatsSchema = z
   .openapi("WeeklyStats");
 
 export const weeklyRoutes = createRouter().openapi(
-  createRoute({
+  createRoute(may.bot.read, {
     method: "get",
     path: "/bot/stats/weekly",
-    summary: "一周的统计，给插件排周榜图片：概况、帖子榜、人的榜单和金徽章",
+    summary: "一周的统计，给插件排周榜图片",
+    description:
+      "总体设计 §8.15。`until`（Unix 秒，统计 `[until - 7 天, until)`，默认现在）。返回 `since`、`until`（统计的起止，Unix 秒），`overview`（`threads`、`posts`（含收录的）、`archived`（收录了几层）、`active`（发过内容的人数）、`activated`（第一次登录的人数）、`badges`（发出的徽章数））；`threads`：`most_liked`、`most_replied`、`most_read`，各前 5，每项 `{ thread: { id, title, url }, board, author, count }`；`people`：`most_liked`、`most_accepted`、`most_replies`，各前 5，每项 `{ user, count }`；`gold_badges`：`[{ user, badge }]`。用户对象是 `{ id, display_name, qq, avatar_url }`，匿名的楼主是匿名用户对象。只算阅读门槛为访客或成员的版块，人的榜单不算匿名的内容，bot 和站长不上榜",
     request: {
       query: z.object({
         until: UnixSecondsParam.optional().meta({
@@ -72,7 +74,6 @@ export const weeklyRoutes = createRouter().openapi(
     },
   }),
   async (c) => {
-    authorize(c, "read");
     const { until } = c.req.valid("query");
     const stats = await weeklyStats(until === undefined ? new Date() : new Date(until * 1000));
     return c.json({ ...stats, since: unix(stats.since), until: unix(stats.until) }, 200);

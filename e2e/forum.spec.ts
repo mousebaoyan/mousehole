@@ -160,3 +160,158 @@ test("站长登记鼠钟；登录了的打开授权页直接带着授权码回�
   await guest.waitForURL((url) => url.pathname === "/login");
   expect(new URL(guest.url()).searchParams.get("next")).toMatch(/^\/oauth\/authorize\?/);
 });
+
+test("在帖子里投票、回应、短评、收藏、关注和编辑，刷新后都在；没存上的退回原样并说明", async ({
+  page,
+}) => {
+  const db = new Client({ connectionString: SERVER_ENV.DATABASE_URL });
+  await db.connect();
+  const { rows } = await db.query<{ id: number }>(`
+    WITH author AS (INSERT INTO users (qq, display_name) VALUES (20002, '发投票的人') RETURNING id),
+      board AS (INSERT INTO boards (slug, name) VALUES ('polls', '投票') RETURNING id),
+      thread AS (
+        INSERT INTO threads (board_id, author_id, title, last_poster_id, kind, floor_count)
+        SELECT board.id, author.id, '去哪个城市', author.id, 'poll', 50 FROM board, author
+        RETURNING id, author_id),
+      poll AS (INSERT INTO polls (thread_id) SELECT id FROM thread RETURNING thread_id),
+      options AS (
+        INSERT INTO poll_options (thread_id, position, label)
+        SELECT thread_id, position, label
+        FROM poll, (VALUES (1, '北京'), (2, '上海')) o (position, label)),
+      floors AS (
+        INSERT INTO posts (thread_id, floor, author_id, body, html)
+        SELECT id, floor, author_id, '第 ' || floor || ' 层', '<p>第 ' || floor || ' 层</p>'
+        FROM thread, generate_series(1, 50) floor)
+    SELECT id FROM thread`);
+  await db.end();
+  const thread = `/t/${rows[0]?.id}`;
+  const floor = page.locator("#floor-2");
+
+  await signIn(page, ["--qq", "10004"]);
+  await page.goto(thread);
+  await page.getByLabel("北京").check();
+  await page.getByRole("button", { name: "投票", exact: true }).click();
+  await expect(page.getByText("1 人投票")).toBeVisible();
+  await floor.getByRole("button", { name: "赞", exact: true }).click();
+  await floor.getByRole("button", { name: "短评", exact: true }).click();
+  await floor.getByRole("textbox", { name: "短评" }).fill("说得好");
+  await floor.getByRole("button", { name: "发送" }).click();
+  await floor.getByRole("button", { name: "发投票的人 的资料卡" }).click();
+  await floor.getByRole("button", { name: "关注", exact: true }).click();
+  await expect(floor.getByRole("button", { name: "已关注" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await floor.getByRole("button", { name: "更多" }).click();
+  await floor.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.getByLabel("修改内容").fill("改过的**第二层**");
+  await expect(page.locator("section[aria-label=编辑] strong")).toHaveText("第二层");
+  await page.locator("footer").getByRole("button", { name: "保存" }).click();
+  await expect(floor.locator("strong")).toHaveText("第二层");
+
+  // The rest of the floors join as the reader gets to them.
+  await page.locator("#floor-20").scrollIntoViewIfNeeded();
+  await page.locator("#floor-40").scrollIntoViewIfNeeded();
+  await page.locator("#floor-50").scrollIntoViewIfNeeded();
+  await page.getByRole("button", { name: "收藏", exact: true }).click();
+  await expect(page.getByRole("button", { name: "已收藏" })).toBeVisible();
+
+  await page.goto(thread);
+  await expect(page.getByText("1 人投票")).toBeVisible();
+  await expect(floor.getByRole("button", { name: /^已回应/ })).toBeVisible();
+  await expect(floor).toContainText("说得好");
+  await floor.getByRole("button", { name: "1 个表情回应，查看名单" }).click();
+  await expect(floor.getByRole("link", { name: "10004" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await floor.getByRole("button", { name: "发投票的人 的资料卡" }).click();
+  await expect(floor.getByRole("button", { name: "已关注" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.route("**/api/v1/posts/*/reaction", (route) => route.abort());
+  await floor.getByRole("button", { name: /^已回应/ }).click();
+  await expect(page.getByText("网络异常，请稍后重试")).toBeVisible();
+  await expect(floor.getByRole("button", { name: /^已回应/ })).toBeVisible();
+});
+
+test("图片上传时接着写的标题和正文都在；编辑还没打开就改编辑别的楼层，或者离开了的，不再打开", async ({
+  page,
+}) => {
+  const db = new Client({ connectionString: SERVER_ENV.DATABASE_URL });
+  await db.connect();
+  const { rows } = await db.query<{ thread_id: number; id: number }>(`
+    WITH author AS (INSERT INTO users (qq, display_name) VALUES (20003, '写错字的人') RETURNING id),
+      board AS (INSERT INTO boards (slug, name) VALUES ('slow', '网速慢') RETURNING id),
+      thread AS (
+        INSERT INTO threads (board_id, author_id, title, last_poster_id, floor_count)
+        SELECT board.id, author.id, '有错字的帖子', author.id, 2 FROM board, author
+        RETURNING id, author_id),
+      floors AS (
+        INSERT INTO posts (thread_id, floor, author_id, body, html)
+        SELECT id, floor, author_id, '错字 ' || floor, '<p>错字</p>'
+        FROM thread, generate_series(1, 2) floor
+        RETURNING thread_id, id, floor)
+    SELECT thread_id, id FROM floors WHERE floor = 1`);
+  await db.end();
+  await signIn(page, ["--qq", "10005"]);
+
+  const uploaded = Promise.withResolvers<void>();
+  let uploads = 0;
+  await page.route("**/api/v1/uploads", async (route) => {
+    await uploaded.promise;
+    uploads += 1;
+    await route.fulfill({ status: 201, json: { url: `/uploads/${uploads}.webp` } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "发帖" }).click();
+  const image = { mimeType: "image/png", buffer: Buffer.from("png") };
+  await page.locator('input[type="file"]').setInputFiles([
+    { name: "左.png", ...image },
+    { name: "右.png", ...image },
+  ]);
+  const body = page.getByLabel("正文");
+  await expect(body).toHaveValue("![上传中：左.png…]()\n![上传中：右.png…]()");
+  await page.getByLabel("标题").fill("传图时写的标题");
+  await body.press("ControlOrMeta+End");
+  await body.pressSequentially("和正文");
+  uploaded.resolve();
+  await expect(body).toHaveValue("![左](/uploads/1.webp)\n![右](/uploads/2.webp)和正文");
+  await expect(page.getByLabel("标题")).toHaveValue("传图时写的标题");
+
+  await page.goto(`/t/${rows[0]?.thread_id}`);
+  const markdown = `**/api/v1/posts/${rows[0]?.id}?body=markdown`;
+  let answered = Promise.withResolvers<void>();
+  const edit = async (floor: number) => {
+    const card = page.locator(`#floor-${floor}`);
+    await card.getByRole("button", { name: "更多" }).click();
+    await card.getByRole("button", { name: "编辑", exact: true }).click();
+  };
+  // Edits the first floor, does something else while its Markdown is on the way, and waits for it.
+  const editSlowly = async (meanwhile: () => Promise<void>) => {
+    answered = Promise.withResolvers<void>();
+    const slow = page.waitForRequest(markdown);
+    await edit(1);
+    const request = await slow;
+    await meanwhile();
+    answered.resolve();
+    await (await request.response())?.finished();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  };
+  await page.route(markdown, async (route) => {
+    await answered.promise;
+    await route.continue();
+  });
+  const editor = page.getByLabel("修改内容");
+  await editSlowly(async () => {
+    await edit(2);
+    await expect(editor).toHaveValue("错字 2");
+    await editor.fill("改好的 2");
+  });
+  await expect(editor).toHaveValue("改好的 2");
+  await editor.fill("错字 2");
+  await page.getByRole("region", { name: "编辑" }).getByRole("button", { name: "关闭" }).click();
+  await expect(editor).toHaveCount(0);
+
+  await editSlowly(async () => {
+    await page.getByRole("link", { name: "全部帖子" }).click();
+    await page.waitForURL("/");
+  });
+  await expect(editor).toHaveCount(0);
+});

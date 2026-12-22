@@ -1,12 +1,7 @@
-import { STAFF } from "../../platform/site.ts";
+import { type Role, type Tier, reaches } from "../../platform/site.ts";
 
 // What people can make their card and page look like (design §8.16). Pages import this too, so
 // it holds only constants and what follows from them; the database keeps the keys.
-
-// Looks unlocked by level are open to moderators and admins, as levels' permissions are.
-export function reaches(user: { level: number; role: string }, level: number) {
-  return user.level >= level || STAFF.includes(user.role);
-}
 
 // Accent colours besides the site's own sea teal, which is no theme at all. app.css has them.
 export const THEMES = [
@@ -148,8 +143,8 @@ export function frameUnlockLabel(frame: Frame) {
 
 // Which frames someone may pick, given the badges they have.
 export function unlockedFrames(
-  user: { level: number; role: string },
-  badges: { slug: string | null; tier: string; frame: string | null }[],
+  user: { level: number; role: Role },
+  badges: { slug: string | null; tier: Tier; frame: string | null }[],
 ) {
   return FRAMES.filter((key) => {
     const { unlock } = FRAME_LOOKS[key];

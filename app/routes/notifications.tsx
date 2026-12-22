@@ -65,22 +65,6 @@ export async function action({ request, context }: Route.ActionArgs) {
 
 type Item = Route.ComponentProps["loaderData"]["items"][number];
 
-const ICONS: Record<string, typeof Reply> = {
-  reply: Reply,
-  mention: AtSign,
-  like: Heart,
-  boost: Rocket,
-  watching: BellRing,
-  following: UserPlus,
-  solved: CircleCheck,
-  moderation: ShieldCheck,
-  suggestion: FilePen,
-  level: TrendingUp,
-  lottery: Gift,
-  badge: Award,
-  sponsor: HandHeart,
-};
-
 // How a lottery went, for whom; see design §8.13.
 const LOTTERY: Record<string, string> = {
   won: "你中奖了",
@@ -105,45 +89,57 @@ const SUGGESTED: Record<string, string> = {
   applied: "按修改建议修改了你的帖子",
 };
 
+function whoOf(n: Item) {
+  return n.actor?.display_name ?? "有人";
+}
+
 // What happened, in a sentence; merged ones count people or floors.
-function headline(n: Item) {
-  const who = n.actor?.display_name ?? "有人";
-  const many = n.count > 1;
-  switch (n.type) {
-    case "reply":
-      return `${who} 回复了你`;
-    case "thread_reply":
-      return many ? `你的帖子有 ${n.count} 条新回复` : `${who} 回复了你的帖子`;
-    case "mention":
-      return `${who} 提到了你`;
-    case "like":
-      return many ? `${who} 等 ${n.count} 人赞了你` : `${who} 赞了你`;
-    case "boost":
-      return `${many ? `${who} 等 ${n.count} 人` : who} 给你留了短评：${n.data.body}`;
-    case "watching":
-      return many ? `你关注的帖子有 ${n.count} 条新回复` : `${who} 回复了你关注的帖子`;
-    case "solved":
-      return `${who} 采纳了你的回答`;
-    case "moderation":
-      if (n.data.action === "merge") return `${who} 把你的帖子合并到了另一个帖子`;
-      return `${who} ${MODERATED[n.data.action] ?? "处理了你的"}${n.post?.floor === 1 ? "帖子" : "回复"}${n.data.reason ? `：${n.data.reason}` : ""}`;
-    case "suggestion":
-      return `${who} ${SUGGESTED[n.data.kind]}`;
-    case "level":
-      return `你已升级到 ${levelName(Number(n.data.level))}`;
-    case "lottery":
-      return `${LOTTERY[n.data.result]}${n.data.prize ? `：${n.data.prize}` : ""}`;
-    case "badge":
-      return `你获得了徽章「${n.data.name}」`;
-    case "sponsor": {
-      const amount = `¥${yuan(Number(n.data.amount))}`;
-      if (n.data.action === "pending") return `${who} 登记了一笔 ${amount} 的赞助`;
-      if (n.data.action === "confirmed") return `你赞助的 ${amount} 已确认，衷心感谢你的支持`;
-      return `收款人未查到你登记的 ${amount} 赞助${n.data.reason ? `：${n.data.reason}` : ""}`;
-    }
-    default:
-      return `${who} 发了新帖`;
-  }
+const SHOWN: Record<Item["type"], { icon: typeof Reply; headline: (n: Item) => string }> = {
+  reply: { icon: Reply, headline: (n) => `${whoOf(n)} 回复了你` },
+  thread_reply: {
+    icon: Reply,
+    headline: (n) =>
+      n.count > 1 ? `你的帖子有 ${n.count} 条新回复` : `${whoOf(n)} 回复了你的帖子`,
+  },
+  mention: { icon: AtSign, headline: (n) => `${whoOf(n)} 提到了你` },
+  like: {
+    icon: Heart,
+    headline: (n) => (n.count > 1 ? `${whoOf(n)} 等 ${n.count} 人赞了你` : `${whoOf(n)} 赞了你`),
+  },
+  boost: {
+    icon: Rocket,
+    headline: (n) =>
+      `${n.count > 1 ? `${whoOf(n)} 等 ${n.count} 人` : whoOf(n)} 给你留了短评：${n.data.body}`,
+  },
+  watching: {
+    icon: BellRing,
+    headline: (n) =>
+      n.count > 1 ? `你关注的帖子有 ${n.count} 条新回复` : `${whoOf(n)} 回复了你关注的帖子`,
+  },
+  following: { icon: UserPlus, headline: (n) => `${whoOf(n)} 发了新帖` },
+  solved: { icon: CircleCheck, headline: (n) => `${whoOf(n)} 采纳了你的回答` },
+  moderation: {
+    icon: ShieldCheck,
+    headline: (n) =>
+      n.data.action === "merge"
+        ? `${whoOf(n)} 把你的帖子合并到了另一个帖子`
+        : `${whoOf(n)} ${MODERATED[n.data.action] ?? "处理了你的"}${n.post?.floor === 1 ? "帖子" : "回复"}${n.data.reason ? `：${n.data.reason}` : ""}`,
+  },
+  suggestion: { icon: FilePen, headline: (n) => `${whoOf(n)} ${SUGGESTED[n.data.kind]}` },
+  level: { icon: TrendingUp, headline: (n) => `你已升级到 ${levelName(Number(n.data.level))}` },
+  lottery: {
+    icon: Gift,
+    headline: (n) => `${LOTTERY[n.data.result]}${n.data.prize ? `：${n.data.prize}` : ""}`,
+  },
+  badge: { icon: Award, headline: (n) => `你获得了徽章「${n.data.name}」` },
+  sponsor: { icon: HandHeart, headline: sponsorHeadline },
+};
+
+function sponsorHeadline(n: Item) {
+  const amount = `¥${yuan(Number(n.data.amount))}`;
+  if (n.data.action === "pending") return `${whoOf(n)} 登记了一笔 ${amount} 的赞助`;
+  if (n.data.action === "confirmed") return `你赞助的 ${amount} 已确认，衷心感谢你的支持`;
+  return `收款人未查到你登记的 ${amount} 赞助${n.data.reason ? `：${n.data.reason}` : ""}`;
 }
 
 // The pages of notifications each entry of the history showed (components/pages.tsx).
@@ -207,7 +203,7 @@ const readHere = new Set<number>();
 function Row({ item: n, now }: { item: Item; now: number }) {
   const submit = useSubmit();
   const me = useMe();
-  const Icon = ICONS[n.type] ?? Reply;
+  const { icon: Icon, headline } = SHOWN[n.type];
   const read = n.read || readHere.has(n.id);
   // A lottery goes to its thread, and a badge earned for a floor to that floor; other badges to
   // the badge's page; a sponsorship to be confirmed to the admin's list of them, and one's own

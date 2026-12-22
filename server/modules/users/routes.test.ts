@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { as, createUser, login, nextQq } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
+import type { MemberStatus, Role } from "../../platform/site.ts";
 
 const api = testClient(app).api.v1;
 
@@ -12,7 +13,10 @@ beforeAll(async () => {
   member = as(await login((await createUser()).id));
 });
 
-async function named(display_name: string, change: { role?: string; member_status?: string } = {}) {
+async function named(
+  display_name: string,
+  change: { role?: Role; member_status?: MemberStatus } = {},
+) {
   await db
     .insertInto("users")
     .values({ qq: nextQq(), display_name, ...change })

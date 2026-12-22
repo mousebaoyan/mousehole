@@ -5,7 +5,8 @@ import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { cropImage, type Region } from "../../platform/images.ts";
 import { recordAudit } from "../audit/service.ts";
-import { BACKGROUND_CROPS, BACKGROUNDS, reaches, UPLOAD_LEVEL } from "./customization.ts";
+import { BACKGROUND_CROPS, BACKGROUNDS, UPLOAD_LEVEL } from "./customization.ts";
+import { reaches } from "../../platform/site.ts";
 
 // Uploaded backgrounds (design §8.16): two files per person, which the next upload overwrites.
 // The version in their addresses changes with each, so they can be cached for good.

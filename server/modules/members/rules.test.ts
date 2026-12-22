@@ -79,7 +79,7 @@ describe("由群记录推导账号", () => {
   });
 
   test("不在任何启用的群里就冻结，角色变回普通用户，名字保留", () => {
-    const moderator = { ...account, role: "moderator" };
+    const moderator: Account = { ...account, role: "moderator" };
     const gone = [
       group({ role: "admin", left_at: new Date() }),
       group({ role: "admin", enabled: false }),
@@ -92,15 +92,20 @@ describe("由群记录推导账号", () => {
   });
 
   test("锁定的角色不跟随群角色，QQ 机器人是 bot", () => {
-    const locked = { ...account, role: "admin", role_locked: true };
+    const locked: Account = { ...account, role: "admin", role_locked: true };
     expect(deriveAccount(locked, [group({})], undefined).role).toBe("admin");
     expect(deriveAccount(account, [group({ role: "admin" })], true).role).toBe("bot");
-    const knownBot = { ...account, role: "bot" };
+    const knownBot: Account = { ...account, role: "bot" };
     expect(deriveAccount(knownBot, [group({})], undefined).role).toBe("bot");
   });
 
   test("没有任何群记录的账号保持原样", () => {
-    const admin = { ...account, role: "admin", role_locked: true, member_status: "member" };
+    const admin: Account = {
+      ...account,
+      role: "admin",
+      role_locked: true,
+      member_status: "member",
+    };
     expect(deriveAccount(admin, [], undefined)).toMatchObject({
       member_status: "member",
       role: "admin",

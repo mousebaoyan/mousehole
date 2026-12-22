@@ -1,10 +1,9 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { GUEST, type Reader } from "../../platform/access.ts";
 import { env } from "../../platform/env.ts";
 import {
   actorOf,
-  authorize,
   clientIp,
   createRouter,
   errorResponse,
@@ -13,9 +12,10 @@ import {
   IntParam,
   jsonResponse,
   readerOf,
-  requireWeb,
   unix,
+  whoIs,
 } from "../../platform/http.ts";
+import { createRoute, may, only } from "../../platform/route.ts";
 import { excerpt } from "../../platform/markdown.ts";
 import { liveStream } from "../../platform/sse.ts";
 import { listBoards } from "../boards/service.ts";
@@ -41,6 +41,8 @@ import {
 } from "./schemas.ts";
 import { getPost, getThread, listPosts, listReplies, revealAliases } from "./service.ts";
 import { threadSuggestions } from "./suggestions.ts";
+import { NOTIFY_LEVELS, STATUSES, VIAS, POST_ACTIONS, THREAD_ACTIONS } from "./types.ts";
+import { postCan, threadCan, type Who } from "./rights.ts";
 
 const ThreadDetailSchema = ThreadSchema.extend({
   url: z.string(),
@@ -48,7 +50,7 @@ const ThreadDetailSchema = ThreadSchema.extend({
     .array(z.number())
     .meta({ description: "被采纳、公开的回答在第几楼，从小到大" }),
   excerpt: z.string().meta({ description: "主楼正文的前 100 个字，分享卡片用" }),
-  status: z.string().meta({
+  status: z.enum(STATUSES).meta({
     description: "visible 公开；pending 待审核、hidden 已隐藏，这两种只有作者和版主打得开",
   }),
   author_anonymous: z.boolean().meta({ description: "楼主匿名" }),
@@ -69,9 +71,13 @@ const ThreadDetailSchema = ThreadSchema.extend({
     .optional()
     .meta({ description: "读过的楼层区间，含两端，例如 [[1, 20], [480, 495]]；只在登录时有" }),
   bookmarked: z.boolean().optional().meta({ description: "自己是否收藏了；只在登录时有" }),
-  notify_level: z.string().optional().meta({
+  notify_level: z.enum(NOTIFY_LEVELS).optional().meta({
     description:
       "自己的关注级别：watching 每个新楼层都通知，normal 回复我、@我时通知，muted 都不通知；只在登录时有",
+  }),
+  can: z.array(z.enum(THREAD_ACTIONS)).meta({
+    description:
+      "自己能对帖子做什么，按身份、等级和帖子现在的状态算，访客为空：edit 改标题和标签，suggest 建议修改，decide 处理修改建议，move 移动版块，lock 锁定和解锁，feature 置顶和加精，review 审核和隐藏，merge 合并，delete 删除，reply 回复，accept 采纳回答，vote 投票，close_poll 结束投票，enter_lottery 参与抽奖（等级和是否开奖另看 lottery），cancel_lottery 取消抽奖。账号被禁言、冻结，或者 token 没有权限时仍会被拒绝",
   }),
   suggestions: z
     .array(SuggestionSchema)
@@ -94,9 +100,12 @@ const PostSchema = z
     author: WriterSchema,
     html: z.string().optional().meta({ description: "渲染好的正文；带 ?body=markdown 时没有" }),
     body: z.string().optional().meta({ description: "Markdown 原文；只在 ?body=markdown 时有" }),
-    via: z.string().meta({ description: "web、bot、qq 或 agent（成员的 Agent 发的）" }),
-    reply_to: z.object({ id: z.number(), floor: z.number(), author: WriterSchema }).nullable(),
-    reply_count: z.number(),
+    via: z.enum(VIAS).meta({ description: "web、bot、qq 或 agent（成员的 Agent 发的）" }),
+    reply_to: z
+      .object({ id: z.number(), floor: z.number(), author: WriterSchema })
+      .nullable()
+      .meta({ description: "回复的是哪一层，没有为 null" }),
+    reply_count: z.number().meta({ description: "有几条回复它" }),
     like_count: z.number(),
     reactions: z
       .record(z.string(), z.number())
@@ -112,10 +121,14 @@ const PostSchema = z
     members_only: z.boolean().meta({
       description: "作者设置了不给访客看：访客拿到的这一层没有正文、表情和短评",
     }),
-    status: z.string().meta({
+    status: z.enum(STATUSES).meta({
       description: "visible 公开；pending 待审核、hidden 已隐藏，这两种只有作者和版主看得到",
     }),
     accepted: z.boolean().meta({ description: "问答帖里被采纳为答案" }),
+    can: z.array(z.enum(POST_ACTIONS)).meta({
+      description:
+        "自己能对这一层做什么，算法同帖子的 can：edit 编辑，delete 删除（主楼随帖子删除），history 看编辑记录，accept 采纳或取消采纳，review 审核和隐藏，remove_boosts 移除别人的短评",
+    }),
     edited_at: z.number().nullable(),
     created_at: z.number(),
   })
@@ -169,9 +182,9 @@ export async function readerExtras(reader: Reader, posts: Post[]) {
 
 type Extras = Awaited<ReturnType<typeof readerExtras>>;
 
-export function threadDetailJson(t: Thread, signedIn: boolean) {
+export function threadDetailJson(t: Thread, who: Who | null) {
   return {
-    ...threadJson(t, signedIn),
+    ...threadJson(t, who !== null),
     url: `${env.PUBLIC_URL}/t/${t.id}`,
     accepted_floors: t.accepted_floors,
     excerpt: excerpt(t.opening_html, SHARE_EXCERPT),
@@ -181,7 +194,8 @@ export function threadDetailJson(t: Thread, signedIn: boolean) {
     my_anonymity: t.my_anonymity,
     poll: t.poll && pollJson(t.poll),
     lottery: t.lottery && lotteryJson(t.lottery),
-    ...(signedIn && {
+    can: threadCan(who, t),
+    ...(who && {
       my_alias: t.my_alias,
       read_floors: t.read_floors,
       bookmarked: t.bookmarked_at !== null,
@@ -191,7 +205,7 @@ export function threadDetailJson(t: Thread, signedIn: boolean) {
 }
 
 // Only one form of the body travels: the HTML for pages, the Markdown for editing and for bots.
-export function postJson(p: Post, form: "html" | "markdown", extras: Extras) {
+export function postJson(p: Post, form: "html" | "markdown", who: Who | null, extras: Extras) {
   const deleted = p.deleted_at !== null;
   const withheld = deleted || p.members_only;
   const text = withheld ? "" : form === "html" ? p.html : p.body;
@@ -215,6 +229,7 @@ export function postJson(p: Post, form: "html" | "markdown", extras: Extras) {
     members_only: p.members_only,
     status: p.status,
     accepted: p.accepted,
+    can: postCan(who, p),
     edited_at: p.edited_at && unix(p.edited_at),
     created_at: unix(p.created_at),
   };
@@ -263,10 +278,12 @@ export const PostsQuery = BodyQuery.extend({
 
 export const threadsRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/threads/{id}",
-      summary: "帖子详情；楼层用 /threads/{id}/posts 取",
+      summary: "帖子详情",
+      description:
+        "楼层（包括主楼）用 `/threads/{id}/posts` 取。合并到了别的帖子的返回 `404 thread_merged`，带 `thread_id`、`floor`：它的主楼现在在哪个帖子的第几楼，看不到那个帖子的人得到 `404 thread_not_found`。楼主设置了不给访客看时，访客得到 `401 login_required`",
       request: { params: IdParam },
       responses: {
         200: threadResponse,
@@ -290,7 +307,7 @@ export const threadsRoutes = createRouter()
       const summarized = await threadSummary(id, reader);
       return c.json(
         {
-          ...threadDetailJson(thread, viewer !== null),
+          ...threadDetailJson(thread, viewer && whoIs(c, viewer)),
           ...(decides && { suggestions: (await threadSuggestions(id)).map(suggestionJson) }),
           ...(summarized && {
             summary: summarized.summary && summaryJson(summarized.summary),
@@ -302,11 +319,12 @@ export const threadsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/threads/{id}/stream",
-      summary:
-        "SSE：这个帖子的新楼层、编辑和删除，事件名同事件流（post.created 等），data 是楼层号",
+      summary: "帖子的事件流（SSE）",
+      description:
+        "这个帖子的新回复、编辑和删除，事件名是 `post.created`、`post.updated`、`post.deleted`，`data` 是楼层号；每 20 秒一条心跳注释",
       request: { params: IdParam },
       responses: {
         200: {
@@ -339,10 +357,12 @@ export const threadsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/threads/{id}/posts",
-      summary: "楼层，按楼层号升序，每次最多 20 层；after 和 before 二选一，都不带时从主楼开始",
+      summary: "楼层，按楼层号升序",
+      description:
+        "每次最多 20 层。`after=N` 取第 N 楼之后的（默认 0，从主楼开始），`before=N` 取第 N 楼之前的，二选一；不足 20 层说明这个方向到头了。删除的楼层也在，带 `deleted: true`；待审核和已隐藏的楼层只给作者和版主，别人看到的楼层号会跳过它们。合并到了别的帖子的返回 `404 thread_merged`，带 `thread_id`、`floor`：要的那一楼（`after` 的下一楼或 `before` 的上一楼）现在在哪，看不到那个帖子的人得到 `404 thread_not_found`",
       request: {
         params: IdParam,
         query: PostsQuery,
@@ -359,28 +379,34 @@ export const threadsRoutes = createRouter()
       const range = before === undefined ? { after: after ?? 0 } : { before };
       const posts = await listPosts(c.req.valid("param").id, readerOf(c), range);
       const extras = await readerExtras(readerOf(c), posts);
-      return c.json({ items: posts.map((p) => postJson(p, body, extras)) }, 200);
+      const who = c.var.viewer && whoIs(c, c.var.viewer);
+      return c.json({ items: posts.map((p) => postJson(p, body, who, extras)) }, 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/posts/{id}",
-      summary: "单条回复",
+      summary: "单个楼层",
       request: { params: IdParam, query: BodyQuery },
       responses: { 200: postResponse, 404: errorResponse("回复不存在") },
     }),
     async (c) => {
       const post = await getPost(c.req.valid("param").id, readerOf(c));
       const extras = await readerExtras(readerOf(c), [post]);
-      return c.json(postJson(post, c.req.valid("query").body, extras), 200);
+      const { viewer } = c.var;
+      return c.json(
+        postJson(post, c.req.valid("query").body, viewer && whoIs(c, viewer), extras),
+        200,
+      );
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.guest, {
       method: "get",
       path: "/posts/{id}/replies",
-      summary: "回复这一条的楼层，按楼层号升序，每次最多 20 层；after 是上一批最后一层的楼层号",
+      summary: "回复这一层的楼层，按楼层号升序",
+      description: "每次最多 20 层。`after=N` 取第 N 楼之后的，不足 20 层说明取完了",
       request: {
         params: IdParam,
         query: BodyQuery.extend({ after: IntParam.min(0).default(0) }),
@@ -394,14 +420,16 @@ export const threadsRoutes = createRouter()
       const { after, body } = c.req.valid("query");
       const replies = await listReplies(c.req.valid("param").id, readerOf(c), after);
       const extras = await readerExtras(readerOf(c), replies);
-      return c.json({ items: replies.map((p) => postJson(p, body, extras)) }, 200);
+      const who = c.var.viewer && whoIs(c, c.var.viewer);
+      return c.json({ items: replies.map((p) => postJson(p, body, who, extras)) }, 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("作者、版主", may.read), {
       method: "get",
       path: "/posts/{id}/revisions",
       summary: "编辑记录，最近的在前",
+      description: "每次修改之前的 `body`，改标题时还有旧的 `title`，以及修改人",
       request: { params: IdParam },
       responses: {
         200: jsonResponse("每次修改之前的版本", z.object({ items: z.array(RevisionSchema) })),
@@ -410,18 +438,19 @@ export const threadsRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "read");
+      const { viewer } = c.var;
       const revisions = await listRevisions(viewer, readerOf(c), c.req.valid("param").id);
       const items = revisions.map((r) => ({ ...r, created_at: unix(r.created_at) }));
       return c.json({ items }, 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.onWeb.admin, {
       method: "get",
       path: "/threads/{id}/aliases",
-      summary:
-        "匿名的人各是谁：编号和真实的用户。只有管理员能在网页上看，每次看都记操作日志（design §8.12）",
+      summary: "匿名的人各是谁",
+      description:
+        "总体设计 §8.12。`{ items: [{ number, user }] }`，按编号排；每次查看记操作日志 `thread.reveal`",
       request: { params: IdParam },
       responses: {
         200: jsonResponse(
@@ -435,8 +464,7 @@ export const threadsRoutes = createRouter()
       },
     }),
     async (c) => {
-      requireWeb(c);
-      const viewer = authorize(c, "admin");
+      const { viewer } = c.var;
       const items = await revealAliases(actorOf(c, viewer), c.req.valid("param").id);
       return c.json({ items }, 200);
     },

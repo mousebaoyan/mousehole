@@ -1,16 +1,15 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import { SCOPES } from "../../platform/access.ts";
 import {
   actorOf,
-  authorizeOwner,
   createRouter,
   errorResponse,
   IdParam,
   jsonBody,
   jsonResponse,
-  requireWeb,
   unix,
 } from "../../platform/http.ts";
+import { createRoute, may, only } from "../../platform/route.ts";
 import {
   createBotToken,
   createMemberToken,
@@ -35,7 +34,7 @@ const BotTokenSchema = z
 const MemberTokenSchema = z
   .object({
     id: z.number(),
-    name: z.string(),
+    name: z.string().meta({ description: "个人令牌是自己起的名字，应用的是应用名" }),
     scopes: z.array(z.string()),
     app: z
       .object({ name: z.string(), first_party: z.boolean() })
@@ -49,10 +48,11 @@ const MemberTokenSchema = z
 // Bot tokens are managed by admins on the web only: a bot must not mint or revoke tokens.
 export const tokenRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.owner, {
       method: "get",
       path: "/admin/tokens",
-      summary: "bot token 列表，包括已吊销的；只能在网页上操作",
+      summary: "bot token 列表，包括已吊销的",
+      description: "不含 token 本身",
       responses: {
         200: jsonResponse("最新的在前", z.object({ items: z.array(BotTokenSchema) })),
         401: errorResponse("没有登录"),
@@ -60,7 +60,6 @@ export const tokenRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorizeOwner(c);
       const tokens = await listBotTokens();
       const items = tokens.map((t) => ({
         id: t.id,
@@ -75,10 +74,11 @@ export const tokenRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.owner, {
       method: "post",
       path: "/admin/tokens",
-      summary: "创建 bot token；token 只在这次返回",
+      summary: "创建 bot token",
+      description: "`{ name, bot_qq, scopes }`，返回 `{ id, token }`，token 只出现这一次",
       request: {
         body: jsonBody(
           z.object({
@@ -99,14 +99,14 @@ export const tokenRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizeOwner(c);
+      const { viewer } = c.var;
       const { name, bot_qq, scopes } = c.req.valid("json");
       const created = await createBotToken(actorOf(c, viewer), { name, botQq: bot_qq, scopes });
       return c.json(created, 201);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.owner, {
       method: "delete",
       path: "/admin/tokens/{id}",
       summary: "吊销 bot token",
@@ -119,7 +119,7 @@ export const tokenRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizeOwner(c);
+      const { viewer } = c.var;
       await revokeBotToken(actorOf(c, viewer), c.req.valid("param").id);
       return c.body(null, 204);
     },
@@ -129,10 +129,11 @@ export const tokenRoutes = createRouter()
 // can't make or revoke tokens.
 export const memberTokenRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.onWeb.read, {
       method: "get",
       path: "/me/tokens",
-      summary: "自己有效的令牌，最近用过的在前；只能在网页上",
+      summary: "自己有效的令牌，最近用过的在前",
+      description: "见 api.md 第 8 节",
       responses: {
         200: jsonResponse("令牌", z.object({ items: z.array(MemberTokenSchema) })),
         401: errorResponse("没有登录"),
@@ -140,7 +141,7 @@ export const memberTokenRoutes = createRouter()
       },
     }),
     async (c) => {
-      const tokens = await listMemberTokens(requireWeb(c).id);
+      const tokens = await listMemberTokens(c.var.viewer.id);
       const items = tokens.map((t) => ({
         id: t.id,
         name: t.name,
@@ -153,10 +154,12 @@ export const memberTokenRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("成员", may.onWeb.read), {
       method: "post",
       path: "/me/tokens",
-      summary: "生成个人令牌；令牌只在这次返回",
+      summary: "生成个人令牌",
+      description:
+        '`{ name, scopes }`，`name` 最多 24 个字，`scopes` 为 `["read"]` 或 `["read", "act"]`；返回 `{ id, token }`，令牌只出现这一次。冻结的账号和站长返回 `403 forbidden`',
       request: {
         body: jsonBody(
           z.object({
@@ -175,16 +178,17 @@ export const memberTokenRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = requireWeb(c);
+      const { viewer } = c.var;
       const created = await createMemberToken(actorOf(c, viewer), viewer, c.req.valid("json"));
       return c.json(created, 201);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.onWeb.read, {
       method: "delete",
       path: "/me/tokens/{id}",
-      summary: "撤销自己的令牌，立即失效",
+      summary: "撤销自己的令牌",
+      description: "个人令牌和应用的都可以，立即失效",
       request: { params: IdParam },
       responses: {
         204: { description: "已撤销" },
@@ -194,7 +198,7 @@ export const memberTokenRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = requireWeb(c);
+      const { viewer } = c.var;
       await revokeMemberToken(actorOf(c, viewer), c.req.valid("param").id);
       return c.body(null, 204);
     },

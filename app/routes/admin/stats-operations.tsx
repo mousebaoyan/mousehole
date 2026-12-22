@@ -1,5 +1,5 @@
 import { Section } from "~/components/form-parts";
-import { NOTIFICATION_LABELS } from "../../../server/modules/notifications/types.ts";
+import { NOTIFICATION_TYPES, NOTIFICATIONS } from "../../../server/modules/notifications/types.ts";
 import { LineChart } from "./stats-chart.tsx";
 import { Delta, Figure, number, percent, type Stats } from "./stats-parts.tsx";
 
@@ -14,7 +14,7 @@ export function OperationsTab({ stats }: { stats: Stats }) {
 
 // Each kind of mail as the settings call it.
 const MAIL_KINDS: Partial<Record<string, string>> = {
-  ...NOTIFICATION_LABELS,
+  ...Object.fromEntries(NOTIFICATION_TYPES.map((type) => [type, NOTIFICATIONS[type].label])),
   weekly: "每周来信",
   login: "登录验证码",
   test: "测试邮件",

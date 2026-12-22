@@ -1,6 +1,5 @@
 import { Hono } from "hono";
 import { AGENT_PER_DAY } from "../modules/threads/posting.ts";
-import { AGENT_POSTING_LEVEL } from "../platform/access.ts";
 import { env } from "../platform/env.ts";
 import { handleError, type AppEnv } from "../platform/http.ts";
 import {
@@ -9,6 +8,7 @@ import {
   PLUGIN_SKILL,
   SITE_DESCRIPTION,
   SITE_NAME,
+  AGENT_POSTING_LEVEL,
 } from "../platform/site.ts";
 import { MCP_SCOPES, serveMcp } from "./mcp.ts";
 

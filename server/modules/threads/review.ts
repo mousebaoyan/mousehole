@@ -2,7 +2,6 @@ import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import type { Actor, Reader, Viewer } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
-import { AppError } from "../../platform/errors.ts";
 import { excerpt, renderMarkdown } from "../../platform/markdown.ts";
 import { STAFF } from "../../platform/site.ts";
 import { recordAudit } from "../audit/service.ts";
@@ -12,23 +11,17 @@ import { showImages } from "../uploads/service.ts";
 import { userBriefs, writer } from "../users/service.ts";
 import { countReply, countThread } from "./counters.ts";
 import { postCreated, postDeleted, threadCreated, threadDeleted } from "./events.ts";
-import {
-  assertPublic,
-  assertVisible,
-  EXCERPT,
-  getPost,
-  getThread,
-  levelPower,
-  postNotFound,
-} from "./service.ts";
+import { EXCERPT, getPost, getThread, postNotFound } from "./service.ts";
+import { isPublic } from "./visibility.ts";
+import { dayStart, TODAY } from "../../platform/beijing.ts";
+import type { Status } from "./types.ts";
+import { assertAllowed, levelPower, postRules } from "./rights.ts";
 
 // Review: see design §8.4. In a board reviewed before publishing, what anyone but a
 // moderator posts waits as pending. Content becoming visible is counted, indexed and told of;
 // hidden again, it is taken back out of all of these.
 
-type Status = "visible" | "pending" | "hidden";
-
-export function statusFor(reviewMode: string, viewer: Viewer): Status {
+export function statusFor(reviewMode: "after" | "before", viewer: Viewer): Status {
   return reviewMode === "before" && !STAFF.includes(viewer.role) ? "pending" : "visible";
 }
 
@@ -175,9 +168,8 @@ async function mentionsOf(body: string) {
 
 // An L4 reporting a floor by someone below them hides it until a moderator looks (design §6.6):
 // whether this report would. Not the opening post, which goes with its thread.
-export async function reportHolds(viewer: Viewer, post: Awaited<ReturnType<typeof getPost>>) {
-  if (post.floor === 1 || post.status !== "visible") return false;
-  return (await levelPower(viewer, post.author_id, "anonymous" in post.author)) >= 4;
+export function reportHolds(viewer: Viewer, post: Awaited<ReturnType<typeof getPost>>) {
+  return post.floor > 1 && post.status === "visible" && levelPower(viewer, post) >= 4;
 }
 
 // Whether it held it: one hidden or deleted meanwhile is left as it is.
@@ -186,8 +178,7 @@ export async function holdReported(trx: Transaction<DB>, postId: number, reporte
     .updateTable("posts")
     .set({ status: "hidden" })
     .where("id", "=", postId)
-    .where("status", "=", "visible")
-    .where("deleted_at", "is", null)
+    .where(isPublic("posts"))
     .returning("id")
     .executeTakeFirst();
   if (held) await withdrawPost(trx, postId, reporterId, "被举报，等待版主处理");
@@ -238,7 +229,7 @@ export async function setThreadStatus(
       .updateTable("threads")
       .set({ status })
       .where("id", "=", threadId)
-      .returning(sql<string>`old.status`.as("from"))
+      .returning(sql<Status>`old.status`.as("from"))
       .executeTakeFirstOrThrow();
     if (from === status) return;
     const action = statusAction(from, status);
@@ -276,10 +267,7 @@ export async function setPostStatus(
   const reader: Reader = { reach, id: viewer.id, staff: true };
   const post = await getPost(postId, reader);
   if (post.deleted_at !== null) throw postNotFound();
-  if (post.floor === 1) {
-    throw new AppError(400, "invalid_request", "主楼的状态随帖子变化，请修改帖子的状态");
-  }
-  assertPublic(await assertVisible(post.thread_id, reader));
+  assertAllowed(postRules.review({ viewer, staff: true }, post));
   await db.transaction().execute(async (trx) => {
     // As in setThreadStatus; deleted meanwhile, it is gone.
     const changed = await trx
@@ -287,7 +275,7 @@ export async function setPostStatus(
       .set({ status })
       .where("id", "=", postId)
       .where("deleted_at", "is", null)
-      .returning(sql<string>`old.status`.as("from"))
+      .returning(sql<Status>`old.status`.as("from"))
       .executeTakeFirst();
     if (!changed) throw postNotFound();
     if (changed.from === status) return;
@@ -361,17 +349,14 @@ export async function listModerated(status: "pending" | "hidden", cursor: number
 
 // For the admin overview: what was published today, Beijing time, and what waits for review.
 export async function contentStats() {
-  const today = sql<Date>`date_trunc('day', now() AT TIME ZONE 'Asia/Shanghai')
-    AT TIME ZONE 'Asia/Shanghai'`;
   const published = await db
     .selectFrom("posts")
     .select([
       sql<number>`count(*) FILTER (WHERE floor = 1)::integer`.as("threads"),
       sql<number>`count(*) FILTER (WHERE floor > 1)::integer`.as("posts"),
     ])
-    .where("created_at", ">=", today)
-    .where("status", "=", "visible")
-    .where("deleted_at", "is", null)
+    .where("created_at", ">=", dayStart(TODAY))
+    .where(isPublic("posts"))
     .executeTakeFirstOrThrow();
   const { pending } = await db
     .selectFrom("posts")

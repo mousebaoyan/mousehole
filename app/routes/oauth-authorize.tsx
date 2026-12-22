@@ -5,8 +5,7 @@ import { LogoMark } from "~/components/logo";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import type { Route } from "./+types/oauth-authorize.ts";
-import { AGENT_POSTING_LEVEL } from "../../server/platform/access.ts";
-import { SITE_NAME, STAFF } from "../../server/platform/site.ts";
+import { SITE_NAME, AGENT_POSTING_LEVEL, reaches } from "../../server/platform/site.ts";
 
 export function meta() {
   return [{ title: pageTitle("授权应用") }];
@@ -81,7 +80,7 @@ export default function OAuthAuthorize({ loaderData, actionData }: Route.Compone
   const given = agent.scopes.filter(
     (s) => s !== "act" && !(s === "profile" && agent.scopes.includes("read")),
   );
-  const belowLevel = agent.level < AGENT_POSTING_LEVEL && !STAFF.includes(agent.role);
+  const belowLevel = !reaches(agent, AGENT_POSTING_LEVEL);
   return (
     <>
       <LogoMark className="size-12" />

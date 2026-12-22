@@ -2,6 +2,7 @@ import { sql, type RawBuilder } from "kysely";
 import { db } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
 import { anonymousBrief, userBriefs } from "../users/service.ts";
+import { isAnswer, isPublic, isShown } from "../threads/visibility.ts";
 
 // A week of the forum, for the plugin's weekly poster in the groups (design §8.15). Only boards
 // every member reads count: the poster goes to the whole group. People's lists leave out what
@@ -14,8 +15,7 @@ const PLACES = 5;
 // Boards every member reads, as b.
 const OPEN_BOARD = sql`(b.visibility = 'public' OR b.read_level = 0)`;
 // Public floors in public threads of such boards, as p in t in b.
-const VISIBLE = sql`p.status = 'visible' AND p.deleted_at IS NULL
-  AND t.status = 'visible' AND t.deleted_at IS NULL AND ${OPEN_BOARD}`;
+const VISIBLE = sql`${isShown("p", "t")} AND ${OPEN_BOARD}`;
 const SHOWN = sql`posts p JOIN threads t ON t.id = p.thread_id JOIN boards b ON b.id = t.board_id
   WHERE ${VISIBLE}`;
 const PERSON = sql`p.author_id NOT IN (SELECT id FROM users WHERE role IN ('bot', 'owner'))`;
@@ -67,7 +67,7 @@ export async function weeklyStats(until: Date) {
     // Readers who read some of it this week.
     most_read: await ranked(sql`SELECT t.id, count(*)::integer AS count FROM thread_users tu
       JOIN threads t ON t.id = tu.thread_id JOIN boards b ON b.id = t.board_id
-      WHERE t.status = 'visible' AND t.deleted_at IS NULL AND ${OPEN_BOARD}
+      WHERE ${isPublic("t")} AND ${OPEN_BOARD}
         AND tu.user_id <> t.author_id AND ${within(sql`tu.last_read_at`)}
       GROUP BY t.id ORDER BY count DESC, t.id DESC LIMIT ${PLACES}`),
   };
@@ -77,8 +77,8 @@ export async function weeklyStats(until: Date) {
       FROM ${likes} AND ${named}
       GROUP BY p.author_id ORDER BY count DESC, p.author_id LIMIT ${PLACES}`),
     most_accepted: await ranked(sql`SELECT p.author_id AS id, count(*)::integer AS count
-      FROM ${SHOWN} AND ${named} AND ${within(sql`p.accepted_at`)} AND p.author_id <> t.author_id
-        AND p.accepted_by <> p.author_id
+      FROM ${SHOWN} AND ${named} AND ${within(sql`p.accepted_at`)}
+        AND ${isAnswer("p", "t")}
       GROUP BY p.author_id ORDER BY count DESC, p.author_id LIMIT ${PLACES}`),
     most_replies: await ranked(sql`SELECT p.author_id AS id, count(*)::integer AS count
       FROM ${SHOWN} AND ${named} AND p.floor > 1 AND ${within(sql`p.created_at`)}

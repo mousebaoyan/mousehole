@@ -1,6 +1,8 @@
 // What coins come from and go to (design §8.17), without the database, so pages can say so too.
 // The numbers are constants, to be tuned once the forum is in use.
 
+export const REASONS = ["check_in", "liked", "accepted", "bounty", "question", "look"] as const;
+
 export const CHECK_IN = 2;
 // Each person reacting to someone's floors in a day.
 export const PER_LIKER = 1;

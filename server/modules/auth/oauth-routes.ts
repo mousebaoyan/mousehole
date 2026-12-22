@@ -1,10 +1,9 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import {
   actorOf,
-  authorizeOwner,
   clientIp,
   createRouter,
   errorResponse,
@@ -13,6 +12,7 @@ import {
   jsonResponse,
   unix,
 } from "../../platform/http.ts";
+import { createRoute, may } from "../../platform/route.ts";
 import { rateLimit } from "../../platform/rate-limit.ts";
 import {
   APP_SCOPES,
@@ -26,6 +26,7 @@ import {
   renewAppSecret,
   updateApp,
 } from "./oauth.ts";
+import { ROLES } from "../../platform/site.ts";
 
 const RedirectUri = z.url().refine((uri) => {
   const { protocol, hostname } = new URL(uri);
@@ -50,7 +51,7 @@ const AppSchema = z
     client_id: z.string(),
     name: z.string(),
     redirect_uris: z.array(z.string()),
-    scopes: z.array(z.string()),
+    scopes: z.array(z.string()).meta({ description: "能要的范围" }),
     tokens: z.number().meta({ description: "有效的令牌数，每人一个" }),
     last_used_at: z.number().nullable(),
     disabled: z.boolean(),
@@ -76,11 +77,12 @@ const GoBack = z.object({ redirect_url: z.string() });
 // where to send the browser back.
 export const oauthRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.onWeb.guest, {
       method: "get",
       path: "/oauth/authorize",
-      summary:
-        "授权页加载时调用：校验授权请求，返回要显示的应用和权限；请求有误，或者没登录又带了 prompt=none，返回带着错误跳回应用的地址",
+      summary: "校验授权请求，返回授权页要显示的",
+      description:
+        "参数见 api.md 8.3 节。返回 `app`（`{ name, first_party }`）、`redirect_host`（回调地址的主机名）、`local`（回调是不是本机）、`scopes`（请求的范围）、`level` 和 `role`（自己的等级和角色，提示发内容要 L3）。请求有误要带着错误跳回时，返回 `{ redirect_url }`。`client_id`、`redirect_uri` 不对或应用已停用返回 `400 invalid_client`；没登录时同 POST；冻结的账号和站长授权 Agent 的应用返回 `403 forbidden`，授权页显示原因",
       request: { query: AuthorizationRequestSchema },
       responses: {
         200: jsonResponse(
@@ -93,7 +95,7 @@ export const oauthRoutes = createRouter()
               local: z.boolean().meta({ description: "回调是不是本机的程序" }),
               scopes: z.array(z.string()).meta({ description: "应用要的范围" }),
               level: z.number().meta({ description: "自己的等级，发内容要 L3" }),
-              role: z.string().meta({ description: "自己的角色，版主和管理员发内容不看等级" }),
+              role: z.enum(ROLES).meta({ description: "自己的角色，版主和管理员发内容不看等级" }),
             }),
           ]),
         ),
@@ -103,16 +105,16 @@ export const oauthRoutes = createRouter()
       },
     }),
     async (c) => {
-      if (c.var.token) throw new AppError(403, "forbidden", "只能在网页上操作");
       return c.json(await describeAuthorization(c.var.viewer, c.req.valid("query")), 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.onWeb.guest, {
       method: "post",
       path: "/oauth/authorize",
-      summary:
-        "本人允许或拒绝，自家应用在授权页加载时直接调用：返回带着授权码或错误跳回应用的地址；没登录又没带 prompt=none 时返回 401",
+      summary: "允许或拒绝授权",
+      description:
+        "参数同校验授权请求，加 `approve`（是否允许，Agent 的应用要带，不是 `true` 就带着 `access_denied` 跳回）和 `scopes`（本人选定的范围，只能比请求的少，多了返回 `400`；不带时就是请求的）；返回 `{ redirect_url }`：带着授权码或错误的回跳地址。自家应用的授权页加载时直接调用它，不看这两项。没登录时，带 `prompt=none` 的返回带着 `error=login_required` 的地址，不带的返回 `401`，授权页转去登录页",
       request: {
         body: jsonBody(
           AuthorizationRequestSchema.extend({
@@ -136,7 +138,6 @@ export const oauthRoutes = createRouter()
       },
     }),
     async (c) => {
-      if (c.var.token) throw new AppError(403, "forbidden", "只能在网页上操作");
       const { viewer } = c.var;
       const { approve, scopes, ...request } = c.req.valid("json");
       const redirect_url = await authorizeApp(
@@ -148,10 +149,11 @@ export const oauthRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.owner, {
       method: "get",
       path: "/admin/apps",
-      summary: "站长登记的自家应用，最新的在前；只能在网页上操作",
+      summary: "站长登记的自家应用，最新的在前",
+      description: "见 api.md 8.3 节。Agent 注册的应用不在这里，成员在设置里管自己授权过的",
       responses: {
         200: jsonResponse("应用", z.object({ items: z.array(AppSchema) })),
         401: errorResponse("没有登录"),
@@ -159,7 +161,6 @@ export const oauthRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorizeOwner(c);
       const apps = await listApps();
       const items = apps.map(({ disabled_at, last_used_at, ...app }) => ({
         ...app,
@@ -170,10 +171,12 @@ export const oauthRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.owner, {
       method: "post",
       path: "/admin/apps",
-      summary: "登记自家应用；密钥只在这次返回",
+      summary: "登记自家应用",
+      description:
+        "`{ name, redirect_uris, scopes }`，`redirect_uris` 1–5 个，都是 https，本地开发可以是本机的 http 地址；返回 `{ id, client_id, client_secret }`，密钥只出现这一次",
       request: {
         body: jsonBody(AppFields),
       },
@@ -191,15 +194,17 @@ export const oauthRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizeOwner(c);
+      const { viewer } = c.var;
       return c.json(await createApp(actorOf(c, viewer), c.req.valid("json")), 201);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.owner, {
       method: "patch",
       path: "/admin/apps/{id}",
-      summary: "修改自家应用，只改带了的字段；停用后它的令牌都失效",
+      summary: "修改自家应用，只改带了的字段",
+      description:
+        "`name`、`redirect_uris`、`scopes`、`disabled`。停用后它的令牌都失效，也不能再授权；再启用时大家重新登录",
       request: {
         params: IdParam,
         body: jsonBody(
@@ -216,16 +221,17 @@ export const oauthRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizeOwner(c);
+      const { viewer } = c.var;
       await updateApp(actorOf(c, viewer), c.req.valid("param").id, c.req.valid("json"));
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.owner, {
       method: "post",
       path: "/admin/apps/{id}/secret",
-      summary: "给自家应用换一个密钥，旧的立即失效；新密钥只在这次返回",
+      summary: "给自家应用换一个密钥",
+      description: "旧的立即失效；返回 `{ client_secret }`",
       request: { params: IdParam },
       responses: {
         200: jsonResponse("新密钥", z.object({ client_secret: z.string() })),
@@ -235,7 +241,7 @@ export const oauthRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizeOwner(c);
+      const { viewer } = c.var;
       return c.json(await renewAppSecret(actorOf(c, viewer), c.req.valid("param").id), 200);
     },
   );

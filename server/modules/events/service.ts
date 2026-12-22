@@ -61,7 +61,7 @@ export async function nextEvents(since: number, ms: number, signal: AbortSignal)
 
 // After the cursor, in ID order. Events are numbered as they commit, so none still to come can
 // take an ID below one read; see docs/data-model.md.
-export async function readEvents(after: number, types: string[] | null, limit: number) {
+export async function readEvents(after: number, types: EventType[] | null, limit: number) {
   let query = db
     .selectFrom("events")
     .select(["id", "type", sql<Record<string, unknown>>`data`.as("data"), "created_at"])

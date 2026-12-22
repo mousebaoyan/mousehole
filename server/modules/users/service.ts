@@ -6,6 +6,9 @@ import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { avatarUrl } from "./avatars.ts";
 import { frameMoves, FRAMES, type Look, SHOWN_BADGES } from "./customization.ts";
+import { TODAY } from "../../platform/beijing.ts";
+import { isAnswer, isCredited } from "../threads/visibility.ts";
+import type { MemberStatus, Role, Tier } from "../../platform/site.ts";
 
 // For the bootstrap command: the owner sets the site up before any group is synced (design
 // §10). There is one, with no QQ number.
@@ -105,8 +108,8 @@ export async function ensureMembers(
 
 export type Standing = {
   id: number;
-  member_status: string;
-  role: string;
+  member_status: MemberStatus;
+  role: Role;
   display_name: string;
 };
 
@@ -221,11 +224,12 @@ export async function getUser(ref: UserRef, viewerId: number | null) {
       "users.days_visited",
       "users.read_seconds",
       "users.posts_read",
-      "users.reads_received",
+      sql<number>`users.older_reads + (SELECT coalesce(sum(reads), 0)::integer FROM user_reads
+        WHERE user_reads.user_id = users.id)`.as("reads"),
       "users.people_reached",
       sql<number>`(SELECT coalesce(sum(reads), 0)::integer FROM user_reads
         WHERE user_reads.user_id = users.id
-          AND day > (now() AT TIME ZONE 'Asia/Shanghai')::date - 7)`.as("reads_week"),
+          AND day > ${TODAY} - 7)`.as("reads_week"),
       sql<number>`(SELECT count(*)::integer FROM thread_users
         WHERE thread_users.user_id = users.id AND last_read_at IS NOT NULL)`.as("threads_read"),
       sql<number>`(SELECT count(*)::integer FROM user_follows
@@ -236,17 +240,15 @@ export async function getUser(ref: UserRef, viewerId: number | null) {
         WHERE endorsements.user_id = users.id)`.as("endorsements"),
       sql<number>`(SELECT count(*)::integer FROM posts
         JOIN threads ON threads.id = posts.thread_id
-        WHERE posts.author_id = users.id AND posts.accepted_at IS NOT NULL
-          AND posts.author_id <> threads.author_id AND posts.accepted_by <> posts.author_id
-          AND posts.status = 'visible' AND posts.deleted_at IS NULL AND NOT posts.anonymous
-          AND threads.status = 'visible' AND threads.deleted_at IS NULL)`.as("solved"),
+        WHERE posts.author_id = users.id AND ${isAnswer("posts", "threads")}
+          AND ${isCredited("posts", "threads")})`.as("solved"),
       sql<number>`(SELECT count(DISTINCT badge_id)::integer FROM user_badges
         WHERE user_badges.user_id = users.id)`.as("badge_count"),
       sql<boolean>`EXISTS (SELECT 1 FROM user_follows
         WHERE followee_id = users.id AND follower_id = ${viewerId})`.as("followed"),
       sql<boolean>`EXISTS (SELECT 1 FROM endorsements
         WHERE endorsements.user_id = users.id AND endorser_id = ${viewerId})`.as("endorsed"),
-      sql<{ id: number; name: string; tier: string }[]>`CASE
+      sql<{ id: number; name: string; tier: Tier }[]>`CASE
         WHEN users.shown_badge_ids IS NULL THEN (SELECT coalesce(json_agg(b), '[]')
           FROM (SELECT badges.id, badges.name, badges.tier FROM user_badges
             JOIN badges ON badges.id = user_badges.badge_id
@@ -342,12 +344,12 @@ export async function saveLevel(
 
 // Written by members: a role set by hand is locked, so syncing leaves it; none unlocks it, and
 // the groups decide again. Returns the role before and whether it was locked.
-export async function saveRole(trx: Transaction<DB>, userId: number, role: string | null) {
+export async function saveRole(trx: Transaction<DB>, userId: number, role: Role | null) {
   return trx
     .updateTable("users")
     .set(role === null ? { role_locked: false } : { role, role_locked: true })
     .where("id", "=", userId)
-    .returning([sql<string>`old.role`.as("from"), sql<boolean>`old.role_locked`.as("locked")])
+    .returning([sql<Role>`old.role`.as("from"), sql<boolean>`old.role_locked`.as("locked")])
     .executeTakeFirstOrThrow();
 }
 
@@ -401,6 +403,8 @@ export function anonymousBrief(number: number) {
 type UserBrief = ReturnType<Awaited<ReturnType<typeof userBriefs>>>;
 
 // Who wrote something, as shown: their number in the thread when they wrote it anonymously.
+export type Writer = ReturnType<typeof writer>;
+
 export function writer(user: (id: number) => UserBrief, id: number, alias: number | null) {
   return alias === null ? user(id) : anonymousBrief(alias);
 }

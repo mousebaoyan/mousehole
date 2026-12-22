@@ -1,9 +1,8 @@
-import { createRoute, z } from "@hono/zod-openapi";
-import type { Context } from "hono";
+import { z } from "@hono/zod-openapi";
 import { reachOf } from "../../platform/access.ts";
 import {
   actorOf,
-  type AppEnv,
+  type Asking,
   authorize,
   authorizePosting,
   createRouter,
@@ -13,7 +12,9 @@ import {
   jsonBody,
   jsonResponse,
   readerOf,
+  whoIs,
 } from "../../platform/http.ts";
+import { createRoute, may, only } from "../../platform/route.ts";
 import { renderMarkdown } from "../../platform/markdown.ts";
 import { rateLimit } from "../../platform/rate-limit.ts";
 import { CREATED_WITH_SOURCE, CreatedAt, createdWithSource, Source } from "../qq/schemas.ts";
@@ -29,6 +30,7 @@ import {
   threadResponse,
 } from "./routes.ts";
 import { getPost, getThread } from "./service.ts";
+import { LOTTERY_ENTRIES, POLL_RESULTS, THREAD_KINDS } from "./types.ts";
 
 // Abuse limits on posting (design §13): generous for a person, and for a bot token across everyone
 // it posts for, so a runaway plugin stops there.
@@ -38,14 +40,14 @@ const THREADS_PER_HOUR = 20;
 const REPLIES_PER_10_MINUTES = 60;
 const BOT_POSTS_PER_MINUTE = 600;
 
-function limitBot(c: Context<AppEnv>) {
+function limitBot(c: Asking) {
   const { token } = c.var;
   if (token?.kind === "bot") rateLimit(`bot:${token.id}`, BOT_POSTS_PER_MINUTE, MINUTE);
 }
 
 // What the bot archives was said in the group already, perhaps long ago and all at once: no one
 // posting fast, so only the bot's limit holds it.
-function archivedByBot(c: Context<AppEnv>, archived: boolean) {
+function archivedByBot(c: Asking, archived: boolean) {
   return archived && c.var.token?.kind === "bot";
 }
 
@@ -125,7 +127,7 @@ const CustomPoll = z
       .default(null)
       .meta({ description: "多选时最多选几项；null 不限" }),
     anonymous: z.boolean().default(false).meta({ description: "匿名投票" }),
-    results: z.enum(["voted", "always"]).default("voted").meta({
+    results: z.enum(POLL_RESULTS).default("voted").meta({
       description: "voted 投过票或结束后才看得到结果，always 随时公开",
     }),
     closes_at: PollCloses,
@@ -163,7 +165,7 @@ const LotteryInput = z
       .min(1)
       .max(10)
       .meta({ description: "奖项，按顺序开奖：参与的人排出先后后，先抽满第一个" }),
-    entry: z.enum(["button", "reply"]).default("button").meta({
+    entry: z.enum(LOTTERY_ENTRIES).default("button").meta({
       description: "button 点按钮参与，reply 开奖前回复过帖子就算参与",
     }),
     min_level: z.number().int().min(0).max(5).default(0).meta({ description: "参与要几级" }),
@@ -184,7 +186,7 @@ export const NewThread = z
     board: z.string(),
     title: Title,
     content: Content,
-    kind: z.enum(["discussion", "question", "poll", "lottery"]).optional(),
+    kind: z.enum(THREAD_KINDS).optional(),
     poll: PollInput.optional().meta({ description: "投票帖必带，其他类型不能带" }),
     lottery: LotteryInput.optional().meta({
       description: "抽奖帖必带，其他类型不能带",
@@ -228,10 +230,12 @@ export const NewReply = z
 
 export const postingRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.archive, {
       method: "post",
       path: "/threads",
-      summary: "发帖；kind 不带时用版块的默认类型",
+      summary: "发帖",
+      description:
+        "`board`、`title`（4–80 个字）、`content`、`kind`（不带时用版块的默认类型）、`tags`（最多 5 个，只能用已有的）、`source` 和 `created_at`（api.md 2.5 节）、`anonymous`（楼主匿名）、`anonymous_replies`（楼主以外的人回复时匿名），后两个发出后不能改。`kind` 为 `poll` 时要带 `poll`（对象 PollInput），为 `lottery` 时要带 `lottery`（对象 LotteryInput）而且不能匿名，别的类型不能带；都是发出后不能改。L2 起才能发投票帖和抽奖帖（保研定位除外），否则返回 `403 level_required`。`kind` 为 `question` 时消耗 1 鼠币（总体设计 §8.17），不够返回 `403 coins_insufficient`；带 `source` 的不扣。只有版主能发的版块返回 `403 forbidden`。先审后发的版块里，版主以外的人发的帖子 `status` 为 `pending`，通过后才公开",
       request: {
         body: jsonBody(NewThread),
       },
@@ -250,14 +254,16 @@ export const postingRoutes = createRouter()
       limitBot(c);
       const reach = reachOf(viewer, c.var.token);
       const thread = await createThread(actorOf(c, viewer), viewer, reach, c.req.valid("json"));
-      return c.json(threadDetailJson(thread, true), 201);
+      return c.json(threadDetailJson(thread, whoIs(c, viewer)), 201);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.archive, {
       method: "post",
       path: "/threads/{id}/posts",
-      summary: "回复；reply_to_id 是回复同一帖子里的哪一条",
+      summary: "回复帖子",
+      description:
+        "`content`、`reply_to_id`（回复同一帖子里的哪一层，可选）、`anonymous`（只开了楼主匿名的帖子里，楼主以外的人这条回复是否匿名，不带是实名；别的情况带了返回 `400 invalid_request`）、`source` 和 `created_at`（api.md 2.5 节）；锁定的帖子只有版主能回复，否则返回 `403 thread_locked`；帖子待审核或已隐藏时不能回复（`403 forbidden`）。先审后发的版块里，版主以外的人发的回复 `status` 为 `pending`",
       request: {
         params: IdParam,
         body: jsonBody(NewReply),
@@ -283,14 +289,19 @@ export const postingRoutes = createRouter()
         c.req.valid("param").id,
         c.req.valid("json"),
       );
-      return c.json(postJson(post, "html", await readerExtras(readerOf(c), [])), 201);
+      return c.json(
+        postJson(post, "html", whoIs(c, viewer), await readerExtras(readerOf(c), [])),
+        201,
+      );
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("楼主、版主、L4", may.post), {
       method: "patch",
       path: "/threads/{id}",
-      summary: "修改帖子：作者可以改标题和标签；版主还可以移动版块、置顶、加精、锁定",
+      summary: "修改帖子，只改带了的字段",
+      description:
+        "楼主可以改 `title`、`tags`；版主还可以改 `board`（移动版块）、`pinned`（0–2）、`featured`、`locked`、`status`（`visible` 或 `hidden`，审核见 api.md 第 3 节）和 `reason`（隐藏的理由，最多 200 个字，会告诉作者）。L4 起可以改等级比自己低的人的 `title`、`tags`、`board`（只能移到自己能发帖的版块），L5 还可以改 `locked`；版主的和匿名的帖子不行（总体设计 §6.6）。改标题记在主楼的编辑记录里；锁定后只有版主和 L5 能改",
       request: {
         params: IdParam,
         body: jsonBody(
@@ -313,7 +324,7 @@ export const postingRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizePosting(c);
+      const { viewer } = c.var;
       const { status, reason, ...change } = c.req.valid("json");
       const reach = reachOf(viewer, c.var.token);
       const id = c.req.valid("param").id;
@@ -325,14 +336,15 @@ export const postingRoutes = createRouter()
         Object.keys(change).length === 0
           ? await getThread(id, readerOf(c))
           : await editThread(actorOf(c, viewer), viewer, readerOf(c), id, change);
-      return c.json(threadDetailJson(thread, true), 200);
+      return c.json(threadDetailJson(thread, whoIs(c, viewer)), 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("楼主、版主", may.act), {
       method: "delete",
       path: "/threads/{id}",
-      summary: "删除帖子；有人回复后作者不能删，只有版主能删",
+      summary: "删除帖子",
+      description: "有人回复后楼主不能删，只有版主能删",
       request: { params: IdParam },
       responses: {
         204: { description: "已删除" },
@@ -341,17 +353,18 @@ export const postingRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "act");
+      const { viewer } = c.var;
       await deleteThread(actorOf(c, viewer), viewer, readerOf(c), c.req.valid("param").id);
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("作者、版主", may.archive), {
       method: "patch",
       path: "/posts/{id}",
-      summary:
-        "修改回复或主楼的正文，旧的正文进编辑记录；收录的楼层可以带上完整的来源消息；版主还可以审核通过、隐藏或恢复（主楼随帖子）",
+      summary: "修改楼层",
+      description:
+        "`content`：Markdown 或 OneBot 消息段，旧的正文进编辑记录。收录的楼层更新时带上 `source`，是这一层整理自的全部消息，替换原来的，其中有消息属于别的楼层时返回 `409 source_exists`；版主也能改别人的，L5 能改等级比自己低的人的（不含版主的和匿名的），版主还可以改 `status` 和 `reason`，同帖子。主楼的状态跟着帖子（`400`）；帖子待审核或已隐藏时不能改回复的状态（`403`）；锁定的帖子只有版主能改",
       request: {
         params: IdParam,
         body: jsonBody(
@@ -393,14 +406,18 @@ export const postingRoutes = createRouter()
         });
       }
       const post = await getPost(id, readerOf(c));
-      return c.json(postJson(post, "html", await readerExtras(readerOf(c), [post])), 200);
+      return c.json(
+        postJson(post, "html", whoIs(c, viewer), await readerExtras(readerOf(c), [post])),
+        200,
+      );
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("作者、版主", may.act), {
       method: "delete",
       path: "/posts/{id}",
-      summary: "删除回复；楼层号保留，显示为已删除。主楼不能单独删除",
+      summary: "删除回复",
+      description: '楼层号保留，显示"该楼已删除"。主楼不能单独删除（`400`），要删就删整个帖子',
       request: { params: IdParam },
       responses: {
         204: { description: "已删除" },
@@ -410,16 +427,18 @@ export const postingRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "act");
+      const { viewer } = c.var;
       await deletePost(actorOf(c, viewer), viewer, readerOf(c), c.req.valid("param").id);
       return c.body(null, 204);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.post, {
       method: "post",
       path: "/preview",
-      summary: "预览：把 Markdown 渲染成发布后的 HTML，编辑器边写边看",
+      summary: "预览 Markdown",
+      description:
+        "`{ markdown }`。渲染成发布后的 HTML，返回 `{ html }`，编辑器预览用；每人每分钟最多 120 次",
       request: { body: jsonBody(z.object({ markdown: z.string().max(MAX_BODY) })) },
       responses: {
         200: jsonResponse("渲染结果", z.object({ html: z.string() })),
@@ -428,7 +447,7 @@ export const postingRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizePosting(c);
+      const { viewer } = c.var;
       rateLimit(`preview:${viewer.id}`, 120, 60_000);
       const { html } = await renderMarkdown(c.req.valid("json").markdown, showImages);
       return c.json({ html }, 200);

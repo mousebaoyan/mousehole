@@ -1,15 +1,14 @@
-import { createRoute, z } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
 import {
   actorOf,
-  authorize,
-  authorizePosting,
-  can,
   createRouter,
   errorResponse,
   IdParam,
   jsonResponse,
   readerOf,
+  whoIs,
 } from "../../platform/http.ts";
+import { createRoute, may, only } from "../../platform/route.ts";
 import { UserBriefSchema } from "../users/schemas.ts";
 import { cancelLottery, enter, getLottery, leave, listEntries } from "./lotteries.ts";
 import { lotteryJson, LotterySchema } from "./schemas.ts";
@@ -21,10 +20,12 @@ const notFound = errorResponse("帖子不存在，或者不是抽奖帖");
 
 export const lotteryRoutes = createRouter()
   .openapi(
-    createRoute({
+    createRoute(may.post, {
       method: "put",
       path: "/threads/{id}/lottery/entry",
-      summary: "参与抽奖；已经参与的不变。只用于点按钮参与的抽奖",
+      summary: "参与抽奖",
+      description:
+        "已经参与的不变。只用于 `entry` 为 `button` 的抽奖，回复参与的返回 `403`。楼主、帖子锁定（`thread_locked`）、待审核或已隐藏返回 `403`，等级不够返回 `403 level_required`，已开奖、过了开奖时间或已取消返回 `403 lottery_closed`；不是抽奖帖返回 `404 lottery_not_found`。返回抽奖",
       request: { params: IdParam },
       responses: {
         200: lotteryResponse,
@@ -35,17 +36,18 @@ export const lotteryRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorizePosting(c);
+      const { viewer } = c.var;
       const thread = await getThread(c.req.valid("param").id, readerOf(c));
-      await enter(actorOf(c, viewer), viewer, thread);
+      await enter(actorOf(c, viewer), whoIs(c, viewer), thread);
       return c.json(lotteryJson(await getLottery(thread.id, viewer.id)), 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(may.act, {
       method: "delete",
       path: "/threads/{id}/lottery/entry",
-      summary: "退出抽奖；没参与的不变",
+      summary: "退出抽奖",
+      description: "没参与的不变。错误同参与抽奖。返回抽奖",
       request: { params: IdParam },
       responses: {
         200: lotteryResponse,
@@ -54,17 +56,18 @@ export const lotteryRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "act");
+      const { viewer } = c.var;
       const thread = await getThread(c.req.valid("param").id, readerOf(c));
       await leave(actorOf(c, viewer), viewer, thread);
       return c.json(lotteryJson(await getLottery(thread.id, viewer.id)), 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("楼主、版主", may.act), {
       method: "post",
       path: "/threads/{id}/lottery/cancel",
-      summary: "开奖前取消抽奖；楼主和版主",
+      summary: "开奖前取消抽奖",
+      description: "参与的人收到站内通知。已开奖或已取消返回 `403 lottery_closed`。返回抽奖",
       request: { params: IdParam },
       responses: {
         200: lotteryResponse,
@@ -73,17 +76,19 @@ export const lotteryRoutes = createRouter()
       },
     }),
     async (c) => {
-      const viewer = authorize(c, "act");
+      const { viewer } = c.var;
       const thread = await getThread(c.req.valid("param").id, readerOf(c));
-      await cancelLottery(actorOf(c, viewer), can(c, "moderate"), thread);
+      await cancelLottery(actorOf(c, viewer), whoIs(c, viewer), thread);
       return c.json(lotteryJson(await getLottery(thread.id, viewer.id)), 200);
     },
   )
   .openapi(
-    createRoute({
+    createRoute(only("成员", may.read), {
       method: "get",
       path: "/threads/{id}/lottery/entries",
-      summary: "参与的人：开奖前按参与的先后，开奖后按抽中的先后，带 prize（中了第几个奖项）",
+      summary: "参与抽奖的人",
+      description:
+        "`{ items: [{ user, prize }] }`，`prize` 是中了第几个奖项（从 0 数），没中为 `null`。开奖前按参与的先后，开奖后按抽中的先后，就是复核时排出的顺序",
       request: { params: IdParam },
       responses: {
         200: jsonResponse(
@@ -105,7 +110,6 @@ export const lotteryRoutes = createRouter()
       },
     }),
     async (c) => {
-      authorize(c, "read");
       const { id } = c.req.valid("param");
       const thread = await getThread(id, readerOf(c));
       return c.json({ items: await listEntries(thread.lottery, id) }, 200);

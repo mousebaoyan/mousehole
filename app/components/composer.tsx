@@ -4,6 +4,7 @@ import {
   type ReactNode,
   use,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -72,11 +73,14 @@ const SAVE_AFTER_MS = 2000;
 
 const ComposerContext = createContext<{
   open: (target: ComposerTarget, collapsed?: boolean) => void;
+  // For what has to be fetched first: what this returns opens it, unless something else was asked
+  // for meanwhile.
+  openLater: () => (target: ComposerTarget) => void;
   drafts: Map<string, ThreadRef | null>;
-}>({ open: () => {}, drafts: new Map() });
+}>({ open: () => {}, openLater: () => () => {}, drafts: new Map() });
 
 export function useComposer() {
-  return use(ComposerContext).open;
+  return use(ComposerContext);
 }
 
 // The reader's drafts by key, with the thread each reply is for.
@@ -112,6 +116,13 @@ export function ComposerProvider({
   children: ReactNode;
 }) {
   const [writing, setWriting] = useState<Writing | null>(null);
+  // How many were opened so far: what one closed still has under way is not for the next.
+  const [nth, setNth] = useState(0);
+  const latest = useRef({ writing, nth });
+  useLayoutEffect(() => {
+    latest.current = { writing, nth };
+  }, [writing, nth]);
+  const asked = useRef(0);
   const [saveState, setSaveState] = useState<SaveState>(null);
   // The layout lists the drafts again after each submission; saves in between add and remove.
   const [drafts, setDrafts] = useState(() => ({ listed, keys: keyed(listed) }));
@@ -175,6 +186,15 @@ export function ComposerProvider({
     timer.current = setTimeout(flush, SAVE_AFTER_MS);
   }
 
+  // For an image uploaded to the nth writing, which may have changed or been closed since.
+  function replace(of: number, part: string, by: string) {
+    const now = latest.current;
+    if (!now.writing || now.nth !== of) return;
+    const { content } = now.writing;
+    const text = content.text.replace(part, () => by);
+    change({ ...now.writing, content: { ...content, text } });
+  }
+
   useEffect(() => {
     const leaving = () => flush(true);
     addEventListener("pagehide", leaving);
@@ -185,15 +205,25 @@ export function ComposerProvider({
     requestAnimationFrame(() => textarea.current?.focus());
   }
 
+  function openLater() {
+    asked.current += 1;
+    const ask = asked.current;
+    return (target: ComposerTarget) => {
+      if (asked.current === ask) open(target);
+    };
+  }
+
   function open(target: ComposerTarget, collapsed = false) {
     if (!me) {
       void navigate("/login");
       return;
     }
+    asked.current += 1;
     const key = draftKey(target);
-    if (writing && key !== null && draftKey(writing.target) === key) {
+    const now = latest.current.writing;
+    if (now && key !== null && draftKey(now.target) === key) {
       // The same draft: replying to another floor of the thread changes whom it answers.
-      change({ ...writing, target, collapsed });
+      change({ ...now, target, collapsed });
       if (!collapsed) focus();
       return;
     }
@@ -214,6 +244,7 @@ export function ComposerProvider({
   function show(opened: Writing) {
     setSaveState(null);
     setWriting(opened);
+    setNth((n) => n + 1);
     const key = draftKey(opened.target);
     if (key !== null && drafts.keys.has(key)) setRestoring(key);
   }
@@ -310,16 +341,17 @@ export function ComposerProvider({
   }
 
   return (
-    <ComposerContext value={{ open, drafts: drafts.keys }}>
+    <ComposerContext value={{ open, openLater, drafts: drafts.keys }}>
       {children}
       {writing && (
         <ComposerPanel
-          // Whether it starts full-screen depends on what is being written.
-          key={writing.target.mode}
+          // Whether it starts full-screen, and what is still on its way, go with this writing.
+          key={nth}
           writing={writing}
           saveState={draftKey(writing.target) === null ? null : saveState}
           textarea={textarea}
           onChange={(content) => change({ ...writing, content })}
+          onReplace={(part, by) => replace(nth, part, by)}
           onCollapse={(collapsed) => {
             setWriting({ ...writing, collapsed });
             if (!collapsed) focus();

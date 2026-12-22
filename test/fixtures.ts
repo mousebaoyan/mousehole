@@ -1,3 +1,5 @@
+import { expect } from "vitest";
+import { wrongCounts } from "../scripts/check-counts.ts";
 import { app } from "../server/app.ts";
 import { issueLoginLink } from "../server/modules/auth/service.ts";
 import { db } from "../server/platform/db.ts";
@@ -67,4 +69,10 @@ export async function readStream(path: string, headers: Record<string, string>) 
     next: async () => decoder.decode((await reader.read()).value),
     close: () => reader.cancel(),
   };
+}
+
+// For afterAll where content is posted, reviewed, merged and taken away: every count kept with it
+// is still what a recount gives.
+export async function countsKept() {
+  expect(await wrongCounts()).toEqual({});
 }

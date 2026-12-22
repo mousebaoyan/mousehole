@@ -4,9 +4,9 @@ import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { log } from "../../platform/log.ts";
 import { excerpt, RENDER_VERSION, renderMarkdown } from "../../platform/markdown.ts";
-import { STAFF } from "../../platform/site.ts";
+import { reaches } from "../../platform/site.ts";
 import { recordAudit } from "../audit/service.ts";
-import { findTags, getBoard, setThreadTags } from "../boards/service.ts";
+import { findTags, getBoard, setThreadTags, postingRefusal } from "../boards/service.ts";
 import { QUESTION_COST } from "../coins/rules.ts";
 import { spendCoins } from "../coins/service.ts";
 import { discardDraft } from "../drafts/service.ts";
@@ -18,19 +18,14 @@ import { countActive } from "../users/activity.ts";
 import { membersByQq } from "../users/service.ts";
 import { replyAnonymity } from "./anonymity.ts";
 import { contentPending } from "./events.ts";
-import { createLottery, type LotterySpec } from "./lotteries.ts";
-import { createPoll, type PollSpec } from "./polls.ts";
+import { createLottery } from "./lotteries.ts";
+import { createPoll } from "./polls.ts";
 import { addReadFloors, readFloors } from "./reading.ts";
 import { publishPost, publishThread, statusFor } from "./review.ts";
-import {
-  aliasIn,
-  assertMayPost,
-  assertPublic,
-  assertVisible,
-  getPost,
-  getThread,
-  levelRequired,
-} from "./service.ts";
+import { aliasIn, assertVisible, getPost, getThread, levelRequired } from "./service.ts";
+import { dayStart, TODAY } from "../../platform/beijing.ts";
+import { type LotterySpec, type PollSpec, type ThreadKind, KIND_LEVEL } from "./types.ts";
+import { assertAllowed, threadRules } from "./rights.ts";
 
 // Longest Markdown a post may have.
 export const MAX_BODY = 30_000;
@@ -90,8 +85,6 @@ function via(actor: Actor, source: Source | undefined) {
 }
 
 // What levels allow (design §6.6). Moderators and admins aren't held by any of it.
-// Polls and lotteries.
-const KIND_LEVEL = 2;
 // L0's limits, which content synced from the groups doesn't count towards: links in a floor, as
 // posted or edited, and floors posted a day.
 const L0_LINKS = 2;
@@ -104,7 +97,7 @@ export async function assertWithinL0(
   links: string[],
   kind: "thread" | "reply" | null,
 ) {
-  if (viewer.level > 0 || STAFF.includes(viewer.role) || source) return;
+  if (reaches(viewer, 1) || source) return;
   if (links.length > L0_LINKS) {
     throw levelRequired(`L0 每层最多 ${L0_LINKS} 个站外链接，升到 L1 后不限`);
   }
@@ -116,7 +109,7 @@ export async function assertWithinL0(
     .where("deleted_at", "is", null)
     .where("via", "<>", "qq")
     .where("floor", kind === "thread" ? "=" : ">", 1)
-    .where("created_at", ">=", sql<Date>`date_trunc('day', now(), 'Asia/Shanghai')`)
+    .where("created_at", ">=", dayStart(TODAY))
     .executeTakeFirstOrThrow();
   if (today.count >= L0_PER_DAY[kind]) {
     const what = kind === "thread" ? "个帖子" : "条回复";
@@ -130,19 +123,18 @@ export const AGENT_PER_DAY = { thread: 5, reply: 30 };
 
 async function assertWithinAgentLimit(actor: Actor, kind: "thread" | "reply") {
   if (actor.via !== "agent") return;
-  const dayStart = sql<Date>`date_trunc('day', now(), 'Asia/Shanghai')`;
   const today = await db
     .selectFrom("posts")
     .select([
       sql<number>`count(*)::integer`.as("count"),
-      sql<number>`ceil(extract(epoch FROM ${dayStart} + interval '1 day' - now()))::integer`.as(
+      sql<number>`ceil(extract(epoch FROM ${dayStart(TODAY)} + interval '1 day' - now()))::integer`.as(
         "left",
       ),
     ])
     .where("author_id", "=", actor.userId)
     .where("via", "=", "agent")
     .where("floor", kind === "thread" ? "=" : ">", 1)
-    .where("created_at", ">=", dayStart)
+    .where("created_at", ">=", dayStart(TODAY))
     .executeTakeFirstOrThrow();
   if (today.count < AGENT_PER_DAY[kind]) return;
   const what = kind === "thread" ? "个帖子" : "条回复";
@@ -159,7 +151,7 @@ export async function createThread(
     board: string;
     title: string;
     content: Content;
-    kind?: string;
+    kind?: ThreadKind;
     poll?: PollSpec;
     lottery?: LotterySpec;
     tags: string[];
@@ -173,10 +165,10 @@ export async function createThread(
   const at = postedAt(actor, input.created_at);
   const board = await getBoard(input.board, reach);
   const anonymous = input.anonymous ?? false;
-  assertMayPost(viewer, board);
+  assertAllowed(postingRefusal(viewer, board));
   // 保研定位 is for newcomers above all (design §8.14).
   const leveled = input.lottery || (input.poll && input.poll.preset !== "positioning");
-  if (leveled && viewer.level < KIND_LEVEL && !STAFF.includes(viewer.role)) {
+  if (leveled && !reaches(viewer, KIND_LEVEL)) {
     throw levelRequired(`L${KIND_LEVEL} 起才能发${input.poll ? "投票帖" : "抽奖帖"}`);
   }
   const tagIds = await findTags(input.tags);
@@ -275,16 +267,13 @@ export async function createPost(
   const reader: Reader = { reach, id: viewer.id, staff: false };
   const at = postedAt(actor, input.created_at);
   const thread = await assertVisible(threadId, reader);
-  assertPublic(thread);
+  assertAllowed(threadRules.reply({ viewer, staff: false }, thread));
   const anonymity = replyAnonymity(thread, viewer.id);
   if (input.anonymous !== undefined && anonymity !== "optional") {
     throw new AppError(400, "invalid_request", "这个帖子里不能自己选择是否匿名");
   }
   const anonymous =
     anonymity === "optional" ? (input.anonymous ?? false) : anonymity === "anonymous";
-  if (thread.locked && !STAFF.includes(viewer.role)) {
-    throw new AppError(403, "thread_locked", "帖子已锁定");
-  }
   if (input.source) await assertNotLinked(input.source, null);
   const { markdown, replyToId } = await resolveContent(
     viewer,

@@ -1,8 +1,11 @@
 import { testClient } from "hono/testing";
-import { beforeAll, describe, expect, test } from "vitest";
-import { as, createUser, login } from "../../../test/fixtures.ts";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { as, createUser, login, countsKept, nextQq } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
+import { createBotToken } from "../auth/tokens.ts";
+
+afterAll(countsKept);
 
 const api = testClient(app).api.v1;
 
@@ -37,6 +40,14 @@ function restrict(id: number, type: "mute" | "ban", who: Who, until: number | nu
     { param: { user: String(id) }, json: { type, until, reason: "刷屏" } },
     who,
   );
+}
+
+async function bot(scope: "admin" | "moderate") {
+  const { token } = await createBotToken(
+    { userId: moderatorId, operatorId: null, tokenId: null, via: "web", ip: null, userAgent: null },
+    { name: scope, botQq: nextQq(), scopes: [scope] },
+  );
+  return { headers: { authorization: `Bearer ${token}` } };
 }
 
 function reply(who: Who) {
@@ -105,6 +116,15 @@ describe("禁言和封禁", () => {
       204,
     );
     await login(m.id);
+  });
+
+  test("bot 的令牌只有 admin 时能封禁，不能禁言；只有 moderate 时反过来", async () => {
+    const [bans, mutes] = [await bot("admin"), await bot("moderate")];
+    const m = await member();
+    expect((await restrict(m.id, "mute", bans)).status).toBe(403);
+    expect((await restrict(m.id, "ban", mutes)).status).toBe(403);
+    expect((await restrict(m.id, "mute", mutes)).status).toBe(204);
+    expect((await restrict(m.id, "ban", bans)).status).toBe(204);
   });
 
   test("版主和管理员不能被禁言", async () => {

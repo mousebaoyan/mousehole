@@ -1,6 +1,5 @@
 import { createContext, use } from "react";
 import type { UserBrief, Writer } from "~/api-types";
-import { STAFF } from "../../server/platform/site.ts";
 
 // Who each number in a thread is, for an admin who chose to see it there (design §8.12).
 export const RevealContext = createContext<Map<number, UserBrief> | null>(null);
@@ -12,15 +11,6 @@ export function isMine(
   myAlias: number | null,
 ) {
   return "anonymous" in writer ? writer.number === myAlias : writer.id === me?.id;
-}
-
-// What the reader's level lets them do to someone else's content, as the server decides it
-// (design §6.6): their level, from L3 up, over people below it who aren't moderators or admins,
-// else 0. Nothing anonymous.
-export function levelPower(writer: Writer, me: { id: number; level: number } | null) {
-  if (!me || me.level < 3 || "anonymous" in writer || writer.id === me.id) return 0;
-  const staff = STAFF.includes(writer.role);
-  return writer.level < me.level && !staff ? me.level : 0;
 }
 
 export function sameWriter(a: Writer, b: Writer) {
