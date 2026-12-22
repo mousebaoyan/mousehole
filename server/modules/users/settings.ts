@@ -189,7 +189,7 @@ async function assertBackground(
     .selectFrom("users")
     .select(["background", "level", "role"])
     .where("id", "=", userId)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirstOrThrow();
   if (next !== null && next !== user.background && !reaches(user, BACKGROUND_PRESETS[next].level)) {
     throw new AppError(403, "cosmetic_locked", "还没有解锁这个背景");
@@ -203,7 +203,7 @@ async function assertFrame(trx: Transaction<DB>, userId: number, next: Frame | n
     .selectFrom("users")
     .select(["frame", "level", "role"])
     .where("id", "=", userId)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirstOrThrow();
   if (next === null || next === user.frame) return;
   if (!unlockedFrames(user, await badgeUnlocks(trx, userId)).includes(next)) {

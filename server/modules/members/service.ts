@@ -23,7 +23,7 @@ async function lockGroup(trx: Transaction<DB>, groupId: number) {
     .selectFrom("qq_groups")
     .select(["id", "full_synced_at", "delta_synced_at", "shrink_held_at"])
     .where("id", "=", groupId)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirst();
   if (!group) throw new AppError(404, "group_not_linked", "该群尚未在后台关联");
   return group;

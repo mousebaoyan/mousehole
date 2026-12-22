@@ -303,7 +303,12 @@ export async function assertVisible(threadId: number, reader: Reader, floor = 1)
 // Someone's number in a thread: the one they have, or the next. The thread's row is locked so
 // that two people can't take the same number.
 export async function aliasIn(trx: Transaction<DB>, threadId: number, userId: number) {
-  await trx.selectFrom("threads").select("id").where("id", "=", threadId).forUpdate().execute();
+  await trx
+    .selectFrom("threads")
+    .select("id")
+    .where("id", "=", threadId)
+    .forNoKeyUpdate()
+    .execute();
   await trx
     .insertInto("thread_aliases")
     .values((eb) => ({

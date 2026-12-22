@@ -122,7 +122,7 @@ export async function updateBoard(
       .select(["id", "slug"])
       .orderBy("position")
       .orderBy("id")
-      .forUpdate()
+      .forNoKeyUpdate()
       .execute();
     const board = boards.find((b) => b.slug === slug);
     if (!board) throw boardNotFound();

@@ -604,6 +604,7 @@ export interface Users {
   member_status: Generated<string>;
   notify_email: Generated<boolean>;
   notify_prefs: Generated<Json>;
+  older_reads: Generated<number>;
   people_reached: Generated<number>;
   pins: Generated<number[]>;
   post_count: Generated<number>;
@@ -612,7 +613,6 @@ export interface Users {
   qq_bio: Generated<string>;
   qq_nickname: Generated<string>;
   read_seconds: Generated<number>;
-  reads_received: Generated<number>;
   relations_public: Generated<boolean>;
   restricted_through: Timestamp | null;
   restricted_until: Timestamp | null;

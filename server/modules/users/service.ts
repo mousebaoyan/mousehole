@@ -221,7 +221,8 @@ export async function getUser(ref: UserRef, viewerId: number | null) {
       "users.days_visited",
       "users.read_seconds",
       "users.posts_read",
-      "users.reads_received",
+      sql<number>`users.older_reads + (SELECT coalesce(sum(reads), 0)::integer FROM user_reads
+        WHERE user_reads.user_id = users.id)`.as("reads"),
       "users.people_reached",
       sql<number>`(SELECT coalesce(sum(reads), 0)::integer FROM user_reads
         WHERE user_reads.user_id = users.id

@@ -142,7 +142,7 @@ export async function vote(actor: Actor, thread: Opened, optionIds: number[]) {
       .selectFrom("polls")
       .selectAll()
       .where("thread_id", "=", thread.id)
-      .forUpdate()
+      .forNoKeyUpdate()
       .executeTakeFirst();
     if (!poll) throw pollNotFound();
     if (isClosed(poll)) throw new AppError(403, "poll_closed", "投票已结束");
@@ -222,7 +222,7 @@ export async function closePoll(actor: Actor, moderator: boolean, thread: Opened
       .selectFrom("polls")
       .select(["closes_at", "closed_at"])
       .where("thread_id", "=", thread.id)
-      .forUpdate()
+      .forNoKeyUpdate()
       .executeTakeFirst();
     if (!poll) throw pollNotFound();
     if (isClosed(poll)) return;

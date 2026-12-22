@@ -186,7 +186,7 @@ export async function saveThreadChange(
     .selectFrom("threads")
     .select(["title", "board_id", "reply_count"])
     .where("id", "=", thread.id)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirstOrThrow();
 
   let retitled: number | null = null;

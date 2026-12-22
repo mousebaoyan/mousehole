@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { as, createUser, login } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
-import { recountPeopleReached } from "../users/activity.ts";
+import { clearOldDays, recountPeopleReached } from "../users/activity.ts";
 
 const api = testClient(app).api.v1;
 
@@ -251,27 +251,23 @@ describe("影响力", () => {
       { param: { id: String(thread) }, json: { content: { markdown: "别人的回复" } } },
       admin,
     );
-    const impact = () =>
-      db
-        .selectFrom("users")
-        .select([
-          "reads_received",
-          "people_reached",
-          sql<number>`(SELECT coalesce(sum(reads), 0)::integer FROM user_reads
-            WHERE user_id = users.id)`.as("days"),
-        ])
-        .where("id", "=", writer.id)
-        .executeTakeFirstOrThrow();
+    const impact = async () => {
+      const card = await api.users[":user"].$get({ param: { user: String(writer.id) } }, admin);
+      if (!card.ok) throw new Error(`status ${card.status}`);
+      const profile = await card.json();
+      if (profile.members_only) throw new Error("members only");
+      return { reads: profile.stats.reads, people_reached: profile.stats.people_reached };
+    };
 
     await report(thread, [[1, 3]], 10);
     await report(thread, [[1, 3]], 10);
     await report(thread, [[1, 3]], 10, writerWho);
-    expect(await impact()).toMatchObject({ reads_received: 2, days: 2 });
+    expect(await impact()).toMatchObject({ reads: 2 });
 
     const other = as(await login((await createUser()).id));
     await report(thread, [[2, 2]], 10, other);
     await recountPeopleReached();
-    expect(await impact()).toMatchObject({ reads_received: 3, people_reached: 2 });
+    expect(await impact()).toEqual({ reads: 3, people_reached: 2 });
 
     const hidden = await api.threads.$post(
       {
@@ -286,6 +282,34 @@ describe("影响力", () => {
     );
     if (!hidden.ok) throw new Error(`status ${hidden.status}`);
     await report((await hidden.json()).id, [[1, 1]], 10);
-    expect(await impact()).toMatchObject({ reads_received: 3 });
+    expect(await impact()).toMatchObject({ reads: 3 });
+
+    // Still counted once the days they were read on are cleared.
+    await db
+      .updateTable("user_reads")
+      .set({ day: sql<Date>`day - 60` })
+      .where("user_id", "=", writer.id)
+      .execute();
+    await clearOldDays();
+    expect(await impact()).toMatchObject({ reads: 3 });
+  });
+
+  test("两个人同时读对方的帖子，两边的上报都记下", async () => {
+    const people = await Promise.all(
+      [await createUser(), await createUser()].map(async (u) => as(await login(u.id))),
+    );
+    for (let round = 0; round < 5; round++) {
+      const threads: number[] = [];
+      for (const who of people) {
+        const res = await api.threads.$post(
+          { json: { board: "reading", title: "互相读的帖子", content: { markdown: "主楼" } } },
+          who,
+        );
+        if (!res.ok) throw new Error(`status ${res.status}`);
+        threads.unshift((await res.json()).id);
+      }
+      const sent = await Promise.all(people.map((who, i) => report(threads[i], [[1, 1]], 1, who)));
+      expect(sent.map((res) => res.status)).toEqual([204, 204]);
+    }
   });
 });

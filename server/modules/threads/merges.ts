@@ -77,7 +77,7 @@ export async function mergeThread(
         ])
         .where("id", "=", id)
         .where("deleted_at", "is", null)
-        .forUpdate()
+        .forNoKeyUpdate()
         .executeTakeFirst();
       if (!row) throw new AppError(404, "thread_not_found", "帖子不存在");
       const why = whyUnmergeable(row);
@@ -227,7 +227,7 @@ export async function renumberThread(actor: Actor, reader: Reader, threadId: num
       .selectFrom("threads")
       .select("id")
       .where("id", "=", threadId)
-      .forUpdate()
+      .forNoKeyUpdate()
       .executeTakeFirstOrThrow();
     const floors = await trx
       .selectFrom("posts")

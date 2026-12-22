@@ -361,7 +361,7 @@ export const usersRoutes = createRouter()
             solved: u.solved,
             badges: u.badge_count,
             people_reached: u.people_reached,
-            reads: u.reads_received,
+            reads: u.reads,
             ...(viewer?.id === u.id && { reads_week: u.reads_week }),
           },
         },

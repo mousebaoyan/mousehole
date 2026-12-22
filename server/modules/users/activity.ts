@@ -111,7 +111,7 @@ export async function countReading(
       sql<number | null>`floor(extract(epoch FROM now() - last_seen_at))::integer`.as("since"),
     )
     .where("id", "=", userId)
-    .forUpdate()
+    .forNoKeyUpdate()
     .executeTakeFirstOrThrow();
   const counted = { posts: read.posts, seconds: Math.min(read.seconds, since ?? read.seconds) };
   const days = await recordDay(trx, userId, "site", counted);
@@ -127,17 +127,22 @@ export async function countReading(
 }
 
 // Levels look back RECENT_DAYS and the weekly mail one week; a few more are kept so a day is never
-// cut short.
+// cut short. The reads of the days cleared stay in their authors' totals.
 export async function clearOldDays() {
   const before = sql<Date>`(now() AT TIME ZONE 'Asia/Shanghai')::date - ${RECENT_DAYS + 5}::integer`;
   await db.deleteFrom("user_days").where("day", "<", before).execute();
-  await db.deleteFrom("user_reads").where("day", "<", before).execute();
+  await sql`
+    WITH cleared AS (DELETE FROM user_reads WHERE day < ${before} RETURNING user_id, reads)
+    UPDATE users SET older_reads = older_reads + old.reads
+    FROM (SELECT user_id, sum(reads)::integer AS reads FROM cleared GROUP BY user_id) old
+    WHERE users.id = old.user_id`.execute(db);
 }
 
 // ---- Impact (design §8.15)
 
 // Floors someone just read for the first time count as read for their authors: public ones, not
-// anonymous, not the reader's own. `floors` is an int4multirange.
+// anonymous, not the reader's own. `floors` is an int4multirange. Leaves the authors' own rows in
+// users alone: people reading each other's floors at once would wait for each other's.
 export async function countReadsReceived(
   trx: Transaction<DB>,
   readerId: number,
@@ -154,6 +159,8 @@ export async function countReadsReceived(
     .where("anonymous", "=", false)
     .where("author_id", "<>", readerId)
     .groupBy("author_id")
+    // In one order for everyone, so two readers of the same thread don't wait for each other.
+    .orderBy("author_id")
     .execute();
   if (authors.length === 0) return;
   await trx
@@ -171,13 +178,6 @@ export async function countReadsReceived(
       }),
     )
     .execute();
-  for (const a of authors) {
-    await trx
-      .updateTable("users")
-      .set((eb) => ({ reads_received: eb("reads_received", "+", a.reads) }))
-      .where("id", "=", a.author_id)
-      .execute();
-  }
 }
 
 // Hourly: how many people have read the floors of those read today, each reader once.
