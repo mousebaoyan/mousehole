@@ -28,10 +28,9 @@ import { BackgroundField, buyLook, FrameField } from "./settings-looks.tsx";
 import { LookPreview, type TryOn } from "./settings-preview.tsx";
 import type { loader as settingsLoader } from "./settings.tsx";
 import type { Tier } from "../../server/platform/site.ts";
-import type { InferResponseType } from "hono/client";
-import type { Api } from "~/api-types";
 import { browserApi } from "~/browser-api";
-import { answered, useSending } from "~/requests";
+import { answered, useLoadedPages } from "~/requests";
+import { LoadMore } from "~/components/load-more";
 
 // The settings page's 个性化 section (design §8.16).
 
@@ -222,28 +221,19 @@ type Pin = { id: number; title: string };
 function PinsField({ pins, userId }: { pins: Pin[]; userId: number }) {
   const { value, change, input } = useFormValue(pins);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [own, setOwn] = useState<OwnThreads | null>(null);
-  const loading = useSending();
-  function load(cursor?: string) {
+  const own = useLoadedPages(async (cursor: string | null) => {
     const { threads } = browserApi.users[":user"];
-    const param = { user: String(userId) };
-    void loading.send(
-      async () => (await answered(threads.$get({ param, query: { cursor } }))).json(),
-      (page) =>
-        setOwn((shown) => ({
-          ...page,
-          items: cursor && shown ? [...shown.items, ...page.items] : page.items,
-        })),
-    );
-  }
+    const request = { param: { user: String(userId) }, query: { cursor: cursor ?? undefined } };
+    const page = await (await answered(threads.$get(request))).json();
+    return { items: page.items, next: page.next_cursor };
+  });
   function move(at: number, by: number) {
     const next = [...value];
     [next[at], next[at + by]] = [next[at + by], next[at]];
     change(next);
   }
   function open() {
-    setOwn(null);
-    load();
+    own.load();
     dialog.current?.showModal();
   }
   return (
@@ -304,7 +294,7 @@ function PinsField({ pins, userId }: { pins: Pin[]; userId: number }) {
       <Dialog ref={dialog} className="w-[min(28rem,calc(100%-2rem))]">
         <h2 className="font-semibold">添加代表作</h2>
         <ul className="-mx-2 mt-3 max-h-[60svh] overflow-y-auto">
-          {own && (
+          {own.items && (
             <ThreadChoices
               threads={own.items}
               chosen={value}
@@ -314,21 +304,9 @@ function PinsField({ pins, userId }: { pins: Pin[]; userId: number }) {
               }}
             />
           )}
-          {(own === null || own.next_cursor !== null) && (
-            <li className="px-2 py-2 text-center text-meta text-muted-foreground">
-              {loading.busy ? (
-                "加载中…"
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => load(own?.next_cursor ?? undefined)}
-                  className="hover:text-foreground"
-                >
-                  {loading.problem ? `${loading.problem}，点击重试` : "加载更多"}
-                </button>
-              )}
-            </li>
-          )}
+          <li className="px-2 py-2 text-center empty:hidden">
+            <LoadMore list={own} />
+          </li>
         </ul>
         <div className="mt-4 flex justify-end">
           <Button type="button" variant="ghost" onClick={() => dialog.current?.close()}>
@@ -339,8 +317,6 @@ function PinsField({ pins, userId }: { pins: Pin[]; userId: number }) {
     </div>
   );
 }
-
-type OwnThreads = InferResponseType<Api["users"][":user"]["threads"]["$get"], 200>;
 
 function ThreadChoices({
   threads,

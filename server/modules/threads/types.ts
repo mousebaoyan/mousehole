@@ -81,3 +81,6 @@ export type LotterySpec = {
   // Unix seconds.
   draws_at: number;
 };
+
+// Floors loaded at a time.
+export const FLOOR_BATCH = 20;

@@ -419,7 +419,7 @@ function Device({ session: s }: { session: Session }) {
         <signOut.Form method="post">
           <input type="hidden" name="intent" value="sign-out" />
           <input type="hidden" name="id" value={s.id} />
-          <Button variant="ghost" size="sm" disabled={signOut.state !== "idle"}>
+          <Button type="submit" variant="ghost" size="sm" disabled={signOut.state !== "idle"}>
             <LogOut /> 下线
           </Button>
         </signOut.Form>
@@ -660,6 +660,7 @@ function TokenItem({ token: t }: { token: Token }) {
         <input type="hidden" name="intent" value="revoke-token" />
         <input type="hidden" name="id" value={t.id} />
         <Button
+          type="submit"
           variant="ghost"
           size="sm"
           disabled={!hydrated || revoke.state !== "idle"}

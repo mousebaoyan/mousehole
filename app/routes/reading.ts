@@ -34,7 +34,7 @@ function rangesOf(floors: Set<number>) {
 // Sends what the thread on screen has read and not yet reported. The page's own cleanup runs only
 // once the next page has loaded, too late for a list it leads back to, so root.tsx calls this
 // before each navigation loads.
-let flush: (() => Promise<unknown> | undefined) | undefined;
+let flush: (() => Promise<void>) | undefined;
 
 export function sendReading() {
   return flush?.();
@@ -63,18 +63,22 @@ export function useReading(threadId: number, initial: Ranges | undefined) {
     let lastActive = Date.now();
     let lastSent = Date.now();
 
-    function send() {
+    async function send() {
       const seconds = Math.floor(unsentMs / 1000);
-      if (unsent.size === 0 && seconds === 0) return undefined;
-      const floors = rangesOf(unsent);
+      if (unsent.size === 0 && seconds === 0) return;
+      const floors = unsent;
       unsent = new Set();
       unsentMs -= seconds * 1000;
       lastSent = Date.now();
       // Kept alive so it still goes out when the page is closing.
-      return browserApi.threads[":id"].read.$post(
-        { param: { id: String(threadId) }, json: { floors, seconds } },
+      const res = await browserApi.threads[":id"].read.$post(
+        { param: { id: String(threadId) }, json: { floors: rangesOf(floors), seconds } },
         { init: { keepalive: true } },
       );
+      // Not reaching the server, it goes along with the next report.
+      if (res.ok || (await res.json()).error.code !== "unreachable") return;
+      for (const floor of floors) unsent.add(floor);
+      unsentMs += seconds * 1000;
     }
 
     function tick() {

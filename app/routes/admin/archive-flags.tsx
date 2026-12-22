@@ -92,10 +92,24 @@ export default function ArchiveFlags({ loaderData, actionData }: Route.Component
               <input type="hidden" name="id" value={post.id} />
               <input type="hidden" name="thread_id" value={post.thread.id} />
               <input type="hidden" name="floor" value={post.floor} />
-              <Button name="intent" value="hide" size="sm" variant="outline" disabled={busy}>
+              <Button
+                type="submit"
+                name="intent"
+                value="hide"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+              >
                 <EyeOff /> {post.floor === 1 ? "隐藏帖子" : "隐藏这一层"}
               </Button>
-              <Button name="intent" value="dismiss" size="sm" variant="ghost" disabled={busy}>
+              <Button
+                type="submit"
+                name="intent"
+                value="dismiss"
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+              >
                 <Check /> 没有问题
               </Button>
             </Form>

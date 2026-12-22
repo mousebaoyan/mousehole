@@ -71,6 +71,7 @@ export default function Drafts({ loaderData: { drafts, now } }: Route.ComponentP
             <Form method="post">
               <input type="hidden" name="key" value={thread?.id ?? "new"} />
               <Button
+                type="submit"
                 variant="ghost"
                 size="icon-sm"
                 aria-label="删除这份草稿"

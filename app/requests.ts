@@ -82,6 +82,35 @@ export function useLoaded<T>(load: () => Promise<T>, tell?: (problem: string) =>
   };
 }
 
+// A list loaded a page at a time, once it is asked for; `from` is where a page starts, `next`
+// where the one after it does, null after the last.
+export function useLoadedPages<T, From>(
+  loadPage: (from: From | null) => Promise<{ items: T[]; next: From | null }>,
+) {
+  const [list, setList] = useState<{ items: T[]; next: From | null } | null>(null);
+  const { busy, problem, send } = useSending();
+  function load(from: From | null) {
+    if (busy) return;
+    void send(
+      () => loadPage(from),
+      (page) =>
+        setList((shown) => ({
+          next: page.next,
+          items: from !== null && shown ? [...shown.items, ...page.items] : page.items,
+        })),
+    );
+  }
+  return {
+    items: list?.items ?? null,
+    done: list !== null && list.next === null,
+    busy,
+    problem,
+    // From the start again.
+    load: () => load(null),
+    loadMore: () => load(list?.next ?? null),
+  };
+}
+
 // A value the reader changes: it shows as changed at once. One the server refuses goes back to
 // the value saved before, saying why. Changes are sent one after another, so the last one made is
 // the last one saved. `told`, when given, is what to say once a value is saved.

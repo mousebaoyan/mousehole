@@ -159,7 +159,7 @@ export function ImageViewer({
         if (e.key === "ArrowLeft" && images.length > 1) go(-1);
         if (e.key === "ArrowRight" && images.length > 1) go(1);
       }}
-      className="m-0 h-dvh max-h-none w-dvw max-w-none bg-black/95 p-0 text-white backdrop:bg-transparent open:animate-in open:fade-in"
+      className="m-0 size-full max-h-none max-w-none bg-black/95 p-0 text-white backdrop:bg-transparent open:animate-in open:fade-in"
     >
       <div
         ref={stage}

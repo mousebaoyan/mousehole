@@ -171,7 +171,7 @@ export default function Notifications({ loaderData }: Route.ComponentProps) {
           ))}
         </nav>
         <Form method="post" className="ml-auto">
-          <Button variant="ghost" size="sm" disabled={navigation.state !== "idle"}>
+          <Button type="submit" variant="ghost" size="sm" disabled={navigation.state !== "idle"}>
             <CheckCheck /> 全部标为已读
           </Button>
         </Form>

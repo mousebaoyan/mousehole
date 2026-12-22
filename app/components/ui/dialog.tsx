@@ -133,7 +133,13 @@ function Asking({ question }: { question: Question }) {
         )}
         <div className="mt-4 flex justify-end gap-2">
           {question.choices.map((c) => (
-            <Button key={c.label} value={c.value} variant={c.variant} formNoValidate={!c.value}>
+            <Button
+              type="submit"
+              key={c.label}
+              value={c.value}
+              variant={c.variant}
+              formNoValidate={!c.value}
+            >
               {c.label}
             </Button>
           ))}

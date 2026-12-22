@@ -6,8 +6,8 @@ import type { PostItem } from "~/api-types";
 import { useDismiss } from "~/components/disclosure";
 import { UserAvatar } from "~/components/user-avatar";
 import { browserApi } from "~/browser-api";
-import { answered, useLoaded, useSavedValue } from "~/requests";
-import { LoadingNote } from "~/components/loading-note";
+import { answered, useLoadedPages, useSavedValue } from "~/requests";
+import { LoadMore } from "~/components/load-more";
 
 export const REACTIONS = [
   { key: "heart", emoji: "❤️", label: "赞" },
@@ -69,16 +69,10 @@ export function ReactionSummary({
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const list = useLoaded(async () => {
-    const param = { id: String(postId) };
-    const res = await answered(browserApi.posts[":id"].reactions.$get({ param, query: {} }));
-    return (await res.json()).items;
-  });
   useDismiss(open, () => setOpen(false), root);
   if (sorted.length === 0) return null;
 
   const total = sorted.reduce((sum, [, n]) => sum + n, 0);
-  const reactors = (list.data ?? []).filter((r) => tab === null || r.emoji === tab);
 
   return (
     <div ref={root} className="relative">
@@ -86,10 +80,7 @@ export function ReactionSummary({
         type="button"
         aria-expanded={open}
         aria-label={`${total} 个表情回应，查看名单`}
-        onClick={() => {
-          if (!open) list.load();
-          setOpen(!open);
-        }}
+        onClick={() => setOpen(!open)}
         className="flex h-7 items-center gap-1.5 rounded-lg px-1.5 text-meta text-muted-foreground tabular-nums hover:bg-accent"
       >
         <span className="flex -space-x-0.5 text-base">
@@ -116,28 +107,42 @@ export function ReactionSummary({
               </button>
             ))}
           </div>
-          <ul className="max-h-72 overflow-y-auto overscroll-contain py-1">
-            {!list.data && (
-              <li className="px-3 py-2">
-                <LoadingNote problem={list.problem} />
-              </li>
-            )}
-            {reactors.map((r) => (
-              <li key={r.user.id}>
-                <Link
-                  to={`/u/${r.user.id}`}
-                  className="flex items-center gap-3 px-3 py-2 hover:bg-accent"
-                >
-                  <UserAvatar user={r.user} className="size-8" />
-                  <div className="min-w-0 flex-1 truncate font-medium">{r.user.display_name}</div>
-                  <span className="text-lg">{emojiOf(r.emoji)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <Reactors key={tab} postId={postId} emoji={REACTIONS.find((r) => r.key === tab)?.key} />
         </div>
       )}
     </div>
+  );
+}
+
+// Who reacted, the latest first, with this emoji only when there is one.
+function Reactors({ postId, emoji }: { postId: number; emoji: ReactionKey | undefined }) {
+  const list = useLoadedPages(async (cursor: string | null) => {
+    const { reactions } = browserApi.posts[":id"];
+    const request = {
+      param: { id: String(postId) },
+      query: { emoji, cursor: cursor ?? undefined },
+    };
+    const page = await (await answered(reactions.$get(request))).json();
+    return { items: page.items, next: page.next_cursor };
+  });
+  return (
+    <ul className="max-h-72 overflow-y-auto overscroll-contain py-1">
+      {list.items?.map((r) => (
+        <li key={r.user.id}>
+          <Link
+            to={`/u/${r.user.id}`}
+            className="flex items-center gap-3 px-3 py-2 hover:bg-accent"
+          >
+            <UserAvatar user={r.user} className="size-8" />
+            <div className="min-w-0 flex-1 truncate font-medium">{r.user.display_name}</div>
+            <span className="text-lg">{emojiOf(r.emoji)}</span>
+          </Link>
+        </li>
+      ))}
+      <li className="px-3 py-2 empty:hidden">
+        <LoadMore list={list} seen />
+      </li>
+    </ul>
   );
 }
 

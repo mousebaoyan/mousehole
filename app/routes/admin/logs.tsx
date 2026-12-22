@@ -141,6 +141,7 @@ export default function Logs({ loaderData }: Route.ComponentProps) {
         <label className="col-span-2 flex h-9 min-w-40 flex-1 items-center gap-2 rounded-lg border px-3 focus-within:ring-2 focus-within:ring-ring/40">
           <Search className="size-4 text-muted-foreground" />
           <input
+            key={actor}
             name="actor"
             defaultValue={actor}
             placeholder="操作人：用户 ID 或 qq:QQ号"
@@ -150,6 +151,7 @@ export default function Logs({ loaderData }: Route.ComponentProps) {
         </label>
         <label className="flex h-9 items-center gap-2 sm:w-44 rounded-lg border px-3 focus-within:ring-2 focus-within:ring-ring/40">
           <input
+            key={ip}
             name="ip"
             defaultValue={ip}
             placeholder="IP"

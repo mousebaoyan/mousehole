@@ -63,10 +63,17 @@ export default function Suggestions({ loaderData, actionData }: Route.ComponentP
             </div>
             <Form method="post" className="mt-3 flex gap-2">
               <input type="hidden" name="id" value={s.id} />
-              <Button name="status" value="accepted" size="sm" disabled={busy}>
+              <Button type="submit" name="status" value="accepted" size="sm" disabled={busy}>
                 <Check /> 同意
               </Button>
-              <Button name="status" value="rejected" size="sm" variant="outline" disabled={busy}>
+              <Button
+                type="submit"
+                name="status"
+                value="rejected"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+              >
                 <X /> 不同意
               </Button>
             </Form>

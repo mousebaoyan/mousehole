@@ -10,9 +10,9 @@ import { replyAnonymity } from "./anonymity.ts";
 import { threadNotFound } from "./lock.ts";
 import { getLottery } from "./lotteries.ts";
 import { getPoll } from "./polls.ts";
+import { FLOOR_BATCH } from "./types.ts";
 import { isPublic } from "./visibility.ts";
 
-export const FLOOR_BATCH = 20;
 // Characters of a reply shown where it is listed away from its thread.
 export const EXCERPT = 140;
 

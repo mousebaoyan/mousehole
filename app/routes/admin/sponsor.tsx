@@ -236,7 +236,14 @@ function Row({ item: r }: { item: Item }) {
           disabled={busy}
           className="min-h-0 flex-1"
         />
-        <Button name="intent" value="message" size="sm" variant="outline" disabled={busy}>
+        <Button
+          type="submit"
+          name="intent"
+          value="message"
+          size="sm"
+          variant="outline"
+          disabled={busy}
+        >
           保存留言
         </Button>
       </Form>
@@ -258,7 +265,13 @@ function Row({ item: r }: { item: Item }) {
             className="w-24"
           />
         </span>
-        <Button name="intent" value={confirmed ? "amount" : "confirm"} size="sm" disabled={busy}>
+        <Button
+          type="submit"
+          name="intent"
+          value={confirmed ? "amount" : "confirm"}
+          size="sm"
+          disabled={busy}
+        >
           {confirmed ? (
             "修改金额"
           ) : (
@@ -279,6 +292,7 @@ function Row({ item: r }: { item: Item }) {
           </Button>
         )}
         <Button
+          type="submit"
           name="intent"
           value="anonymous"
           size="sm"
@@ -293,6 +307,7 @@ function Row({ item: r }: { item: Item }) {
           {r.anonymous ? "显示名字" : "改为匿名"}
         </Button>
         <Button
+          type="submit"
           name="intent"
           value="show_amount"
           size="sm"
@@ -307,6 +322,7 @@ function Row({ item: r }: { item: Item }) {
           {r.show_amount ? "隐藏金额" : "显示金额"}
         </Button>
         <Button
+          type="submit"
           name="intent"
           value="delete"
           size="sm"
@@ -348,7 +364,7 @@ function Add({ now }: { now: number }) {
         <Field label="留言">
           <Input name="message" maxLength={MAX_MESSAGE} />
         </Field>
-        <Button className="self-end justify-self-start" disabled={busy}>
+        <Button type="submit" className="self-end justify-self-start" disabled={busy}>
           补录
         </Button>
       </Form>

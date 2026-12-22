@@ -120,10 +120,17 @@ export default function Reports({ loaderData }: Route.ComponentProps) {
             {status === "open" && (
               <Form method="post" className="mt-3 flex gap-2">
                 <input type="hidden" name="id" value={r.id} />
-                <Button name="status" value="resolved" size="sm" disabled={busy}>
+                <Button type="submit" name="status" value="resolved" size="sm" disabled={busy}>
                   <Check /> 已处理
                 </Button>
-                <Button name="status" value="dismissed" size="sm" variant="outline" disabled={busy}>
+                <Button
+                  type="submit"
+                  name="status"
+                  value="dismissed"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                >
                   <X /> 驳回
                 </Button>
               </Form>

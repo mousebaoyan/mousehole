@@ -34,7 +34,7 @@ import type { Api, PostItem } from "~/api-types";
 import { browserApi } from "~/browser-api";
 import { useMe } from "~/forum";
 import { toast } from "~/components/ui/toast";
-import { answered, useLoaded, useSavedValue, useSending } from "~/requests";
+import { answered, useLoaded, useLoadedPages, useSavedValue, useSending } from "~/requests";
 import { Dialog } from "~/components/ui/dialog";
 import { stamp } from "~/time";
 import { BoostButton, BoostChip, useBoosts, type Self } from "./boosts.tsx";
@@ -42,6 +42,8 @@ import { LikeButton, ReactionSummary, useReaction } from "./reactions.tsx";
 import { ReportDialog, type ReportTarget } from "./report-dialog.tsx";
 import { ReviewItems, type Review } from "./review-items.tsx";
 import { LoadingNote } from "~/components/loading-note";
+import { LoadMore } from "~/components/load-more";
+import { FLOOR_BATCH } from "../../server/modules/threads/types.ts";
 
 // `parent` is the floor this one replies to when it is on the page; otherwise it is fetched when
 // the reader opens it. The floors that reply to this one are fetched the same way.
@@ -94,9 +96,11 @@ export function PostCard({
     const id = String(post.reply_to?.id);
     return (await answered(api.$get({ param: { id }, query: {} }))).json();
   });
-  const replies = useLoaded(
-    async () => (await (await answered(api.replies.$get({ param, query: {} }))).json()).items,
-  );
+  const replies = useLoadedPages(async (after: number | null) => {
+    const query = { after: after === null ? undefined : String(after) };
+    const { items } = await (await answered(api.replies.$get({ param, query }))).json();
+    return { items, next: items.length < FLOOR_BATCH ? null : (items.at(-1)?.floor ?? null) };
+  });
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
   const reportBoost = (id: number, body: string) => () =>
     setReporting({ boostId: id, label: `短评「${body}」` });
@@ -347,7 +351,7 @@ export function PostCard({
               size="sm"
               aria-expanded={repliesOpen}
               onClick={() => {
-                if (!replies.data) replies.load();
+                if (!replies.items) replies.load();
                 setRepliesOpen(!repliesOpen);
               }}
               className={cn("text-muted-foreground", repliesOpen && "bg-accent text-foreground")}
@@ -481,17 +485,14 @@ export function PostCard({
         {repliesOpen && (
           // A rule down the avatars ties the replies to this floor.
           <ol className="relative mt-3 animate-in fade-in slide-in-from-top-2 duration-300 before:absolute before:top-4 before:bottom-8 before:left-[1.125rem] before:w-0.5 before:rounded-full before:bg-border">
-            {replies.data ? (
-              replies.data.map((r) => (
-                <li key={r.id}>
-                  <PostPreview post={r} jump="down" onJump={onJump} />
-                </li>
-              ))
-            ) : (
-              <li className="py-3 pl-12 text-meta">
-                <LoadingNote problem={replies.problem} />
+            {replies.items?.map((r) => (
+              <li key={r.id}>
+                <PostPreview post={r} jump="down" onJump={onJump} />
               </li>
-            )}
+            ))}
+            <li className="py-3 pl-12 empty:hidden">
+              <LoadMore list={replies} />
+            </li>
           </ol>
         )}
       </div>
@@ -574,7 +575,7 @@ function HistoryDialog({
       <div className="flex items-center border-b px-5 py-3">
         <h2 className="font-semibold">#{floor} 的编辑记录</h2>
         <form method="dialog" className="ml-auto">
-          <Button variant="ghost" size="icon-sm" aria-label="关闭">
+          <Button type="submit" variant="ghost" size="icon-sm" aria-label="关闭">
             <X />
           </Button>
         </form>
