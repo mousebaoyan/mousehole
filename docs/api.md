@@ -52,7 +52,7 @@ token 由站长在后台创建，只显示一次。每个 token 绑定一个 bot
 
 ### 2.4 幂等
 
-- 所有 `POST` 请求都可以带 `Idempotency-Key`，最长 128 个字符，建议用 `qq-{群号}-{消息ID}-{动作}`。
+- 所有 `POST` 请求都可以带 `Idempotency-Key`，最长 128 个字符，建议用 `qq-{群号}-{消息ID}-{动作}`。按 token 区分；用登录会话的（鼠兜）按人区分。
 - 同一个 token 用同一个键在 7 天内再次请求时，第一次成功了的，直接返回第一次的结果，不会重复执行。
 - 第一次请求还在处理时（例如正在下载图片），重复请求返回 `409 idempotency_in_progress`，稍后重试即可。处理中超过 5 分钟视为中断，可以重新执行。第一次出错（4xx、5xx，包括限流的 `429`）不算结果：出错时什么也没做，改正后用同一个键重试会重新执行。
 - 同一个键用在别的接口上，返回 `422 idempotency_key_reused`。
@@ -418,6 +418,8 @@ OAuth 的几个地址不在 `/api/v1` 下，请求和返回按 OAuth 的规范�
 - 跳回时带 `code`（5 分钟内有效，只能用一次）、`state` 和 `iss`（RFC 9207）。`iss` 和元数据的 `issuer` 一字不差，都是 `https://bbs.mousebaoyan.cn`，末尾没有斜杠：Codex 会核对，对不上就拒绝。
 
 授权页背后是 `/api/v1/oauth/authorize` 的 `GET` 和 `POST`（[接口清单](endpoints.md#登录与账号)），只给授权页用。
+
+**自家网站有了新消息**：装了鼠兜的手机只连论坛（[总体设计 §6.8](design.md#68-鼠兜安卓-app)），自家应用给人发了通知，要告诉论坛是哪些人：`POST /api/v1/sites/news`，用 `client_id` 和密钥做 HTTP Basic 认证，请求体 `{ "user_ids": [1024, 2048] }`，是 `GET /me` 返回的 `id`，一次最多 5000 个。成功返回 `204`；应用不存在、密钥不对或已停用返回 `401 invalid_client`。论坛只转告是哪个网站，不经手内容。
 
 **换令牌**：应用的服务端或程序调 `POST /oauth/token`，`application/x-www-form-urlencoded`：
 

@@ -165,6 +165,11 @@ export async function listSessions(userId: number) {
     .execute();
 }
 
+// Whether the phone this session is on shows notifications, for mail to wait for it (design §6.8).
+export async function setNotifies(sessionId: number, notifies: boolean) {
+  await db.updateTable("sessions").set({ notifies }).where("id", "=", sessionId).execute();
+}
+
 // Logging out, or signing another device out; `logout` tells the two apart in the audit log.
 export async function endSession(actor: Actor, sessionId: number, logout: boolean) {
   await db.transaction().execute(async (trx) => {

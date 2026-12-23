@@ -1,9 +1,10 @@
 import { z } from "@hono/zod-openapi";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import {
   actorOf,
+  type AppEnv,
   clientIp,
   createRouter,
   errorResponse,
@@ -14,6 +15,7 @@ import {
 } from "../../platform/http.ts";
 import { createRoute, may } from "../../platform/route.ts";
 import { rateLimit } from "../../platform/rate-limit.ts";
+import { tellSiteNews } from "../notifications/live.ts";
 import {
   APP_SCOPES,
   authorizeApp,
@@ -24,6 +26,7 @@ import {
   LOOPBACK,
   registerAgent,
   renewAppSecret,
+  siteOf,
   updateApp,
 } from "./oauth.ts";
 import { ROLES } from "../../platform/site.ts";
@@ -71,6 +74,14 @@ const AuthorizationRequestSchema = z.object({
 });
 
 const GoBack = z.object({ redirect_url: z.string() });
+
+const admitSite: MiddlewareHandler<{
+  Variables: AppEnv["Variables"] & { site: string };
+}> = async (c, next) => {
+  c.set("site", await siteOf(basicCredentials(c.req.header("authorization"))));
+  await next();
+};
+const ownSite = { who: "自家应用", scope: null, admit: admitSite };
 
 // Apps that log people in with the forum (docs/api.md §8.3): our own sites, which the owner
 // registers on the web, and members' Agents. The authorization page asks here what to show and
@@ -243,6 +254,26 @@ export const oauthRoutes = createRouter()
     async (c) => {
       const { viewer } = c.var;
       return c.json(await renewAppSecret(actorOf(c, viewer), c.req.valid("param").id), 200);
+    },
+  )
+  .openapi(
+    createRoute(ownSite, {
+      method: "post",
+      path: "/sites/news",
+      summary: "自家网站有了这些人的新消息",
+      description:
+        "总体设计 §6.8。`{ user_ids }` 是鼠洞的用户 ID，用应用的 `client_id` 和密钥做 HTTP Basic 认证。装了鼠兜的人，手机会收到是哪个网站，再自己去那边取",
+      request: {
+        body: jsonBody(z.object({ user_ids: z.array(z.number().int()).min(1).max(5000) })),
+      },
+      responses: {
+        204: { description: "已转告" },
+        401: errorResponse("应用不存在、密钥不对或应用已停用（invalid_client）"),
+      },
+    }),
+    async (c) => {
+      await tellSiteNews(c.var.site, c.req.valid("json").user_ids);
+      return c.body(null, 204);
     },
   );
 

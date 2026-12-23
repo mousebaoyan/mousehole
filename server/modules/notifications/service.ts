@@ -67,6 +67,20 @@ export async function notifyPrefs(saved: Record<string, { site?: boolean; email?
   );
 }
 
+// Whose phones show notifications, and have been heard from lately: an app taken off a phone can't
+// say so (design §6.8).
+async function onPhones(trx: Transaction<DB>, userIds: number[]) {
+  const rows = await trx
+    .selectFrom("sessions")
+    .select("user_id")
+    .distinct()
+    .where("user_id", "in", userIds)
+    .where("notifies", "=", true)
+    .where("last_seen_at", ">", sql<Date>`now() - interval '3 days'`)
+    .execute();
+  return new Set(rows.map((r) => r.user_id));
+}
+
 type Told = Omit<Insertable<Notifications>, "type" | "group_key">;
 
 // Everyone told of anything is told here, in the transaction that caused it: on the site and by
@@ -94,9 +108,12 @@ async function tell(
     .execute();
   const site = new Set(people.filter((p) => p.site).map((p) => p.id));
   const onSite = told.filter((t) => site.has(t.user_id));
+  // Someone told of two things at once, such as two badges, gets two emails that can't be told
+  // apart here, so neither waits for a phone.
+  const written = new Map<number, { id: number; count: number } | undefined>();
   if (onSite.length > 0) {
     const { merged } = NOTIFICATIONS[type];
-    await trx
+    const rows = await trx
       .insertInto("notifications")
       .values(
         onSite.map((t) => ({
@@ -118,14 +135,27 @@ async function tell(
             created_at: sql<Date>`now()`,
           }),
       )
+      .returning(["id", "user_id", "count"])
       .execute();
+    for (const { user_id, id, count } of rows) {
+      written.set(user_id, written.has(user_id) ? undefined : { id, count });
+    }
     await tellUnread(
       trx,
       onSite.map((t) => t.user_id),
     );
   }
-  const byEmail = new Map(people.filter((p) => p.email).map((p) => [p.id, p]));
-  if (mails && byEmail.size > 0) await queueMail(trx, await mails(byEmail));
+  const byEmail = people.filter((p) => p.email);
+  if (!mails || byEmail.length === 0) return;
+  const phones = await onPhones(
+    trx,
+    byEmail.map((p) => p.id),
+  );
+  const to = byEmail.map((p): Person => ({
+    ...p,
+    waitsFor: phones.has(p.id) ? written.get(p.id) : undefined,
+  }));
+  await queueMail(trx, await mails(new Map(to.map((p) => [p.id, p]))));
 }
 
 // Something in a thread, told to those of `userIds` who can read its board and haven't muted it;

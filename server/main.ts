@@ -15,7 +15,12 @@ import { settleCoins } from "./modules/coins/service.ts";
 import { clearOldDrafts } from "./modules/drafts/service.ts";
 import { clearOldEvents, EVENTS_CHANNEL, eventsArrived } from "./modules/events/service.ts";
 import { clearOldNotifications } from "./modules/notifications/inbox.ts";
-import { NOTIFICATIONS_CHANNEL, unreadChanged } from "./modules/notifications/live.ts";
+import {
+  NOTIFICATIONS_CHANNEL,
+  siteNewsArrived,
+  SITES_CHANNEL,
+  unreadChanged,
+} from "./modules/notifications/live.ts";
 import { promoteActive, recheckL4 } from "./modules/levels/service.ts";
 import { clearOldSearchTerms, indexMissingPosts } from "./modules/search/service.ts";
 import { countVisits } from "./modules/stats/routes.ts";
@@ -46,6 +51,7 @@ await syncBadges();
 listen({
   [EVENTS_CHANNEL]: eventsArrived,
   [NOTIFICATIONS_CHANNEL]: unreadChanged,
+  [SITES_CHANNEL]: siteNewsArrived,
   [MAIL_CHANNEL]: () => void sendQueued(),
 });
 indexMissingPosts().catch((error: unknown) => log("error", "Indexing posts failed", { error }));

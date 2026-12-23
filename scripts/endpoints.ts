@@ -27,7 +27,7 @@ const SECTIONS: [title: string, starts: RegExp][] = [
   ["楼层", /^\/(?:posts|boosts|preview)\b/],
   ["搜索", /^\/search\b/],
   ["上传", /^\/uploads\b/],
-  ["通知", /^\/(?:notifications|stream|mail)\b/],
+  ["通知", /^\/(?:notifications|stream|mail|sites)\b/],
   ["赞助", /^\/(?:me\/|admin\/)?sponsor/],
   ["管理后台", /^\/admin\b/],
   ["bot 专用", /^\/bot\b/],

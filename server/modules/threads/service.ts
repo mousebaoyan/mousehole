@@ -344,10 +344,11 @@ export async function listPosts(
   threadId: number,
   reader: Reader,
   range: { after: number } | { before: number },
+  limit = FLOOR_BATCH,
 ) {
   const floor = "after" in range ? range.after + 1 : range.before - 1;
   const thread = await assertVisible(threadId, reader, floor);
-  let query = selectPosts(reader).where("posts.thread_id", "=", threadId).limit(FLOOR_BATCH);
+  let query = selectPosts(reader).where("posts.thread_id", "=", threadId).limit(limit);
   query =
     "after" in range
       ? query.where("posts.floor", ">", range.after).orderBy("posts.floor")

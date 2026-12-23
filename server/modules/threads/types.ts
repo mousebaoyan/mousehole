@@ -84,3 +84,5 @@ export type LotterySpec = {
 
 // Floors loaded at a time.
 export const FLOOR_BATCH = 20;
+// What the phone app may ask for at once: a whole thread, but for the very longest.
+export const FLOORS_AT_ONCE = 500;

@@ -10,6 +10,7 @@ export function liveStream(
   c: Context,
   subscribe: (changed: () => void) => () => void,
   send: (stream: SSEStreamingApi) => Promise<void>,
+  heartbeat = HEARTBEAT_MS,
 ) {
   return streamSSE(c, async (stream) => {
     let dirty = true;
@@ -27,7 +28,7 @@ export function liveStream(
           continue;
         }
         const woken = await new Promise<boolean>((resolve) => {
-          const timer = setTimeout(() => resolve(false), HEARTBEAT_MS);
+          const timer = setTimeout(() => resolve(false), heartbeat);
           wake = () => {
             clearTimeout(timer);
             resolve(true);

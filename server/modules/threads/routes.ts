@@ -41,7 +41,15 @@ import {
 } from "./schemas.ts";
 import { getPost, getThread, listPosts, listReplies, revealAliases } from "./service.ts";
 import { threadSuggestions } from "./suggestions.ts";
-import { NOTIFY_LEVELS, STATUSES, VIAS, POST_ACTIONS, THREAD_ACTIONS } from "./types.ts";
+import {
+  FLOOR_BATCH,
+  FLOORS_AT_ONCE,
+  NOTIFY_LEVELS,
+  STATUSES,
+  VIAS,
+  POST_ACTIONS,
+  THREAD_ACTIONS,
+} from "./types.ts";
 import { postCan, threadCan, type Who } from "./rights.ts";
 
 const ThreadDetailSchema = ThreadSchema.extend({
@@ -274,6 +282,7 @@ export const postResponse = jsonResponse("回复", PostSchema);
 export const PostsQuery = BodyQuery.extend({
   after: IntParam.min(0).optional(),
   before: IntParam.min(1).optional(),
+  limit: IntParam.min(1).max(FLOORS_AT_ONCE).default(FLOOR_BATCH),
 });
 
 export const threadsRoutes = createRouter()
@@ -362,22 +371,25 @@ export const threadsRoutes = createRouter()
       path: "/threads/{id}/posts",
       summary: "楼层，按楼层号升序",
       description:
-        "每次最多 20 层。`after=N` 取第 N 楼之后的（默认 0，从主楼开始），`before=N` 取第 N 楼之前的，二选一；不足 20 层说明这个方向到头了。删除的楼层也在，带 `deleted: true`；待审核和已隐藏的楼层只给作者和版主，别人看到的楼层号会跳过它们。合并到了别的帖子的返回 `404 thread_merged`，带 `thread_id`、`floor`：要的那一楼（`after` 的下一楼或 `before` 的上一楼）现在在哪，看不到那个帖子的人得到 `404 thread_not_found`",
+        "每次 20 层，`limit` 可以改，最多 500，一次取完整个帖子。`after=N` 取第 N 楼之后的（默认 0，从主楼开始），`before=N` 取第 N 楼之前的，二选一；不足 `limit` 层说明这个方向到头了。删除的楼层也在，带 `deleted: true`；待审核和已隐藏的楼层只给作者和版主，别人看到的楼层号会跳过它们。合并到了别的帖子的返回 `404 thread_merged`，带 `thread_id`、`floor`：要的那一楼（`after` 的下一楼或 `before` 的上一楼）现在在哪，看不到那个帖子的人得到 `404 thread_not_found`",
       request: {
         params: IdParam,
         query: PostsQuery,
       },
       responses: {
-        200: jsonResponse("不足 20 层说明这个方向到头了", z.object({ items: z.array(PostSchema) })),
+        200: jsonResponse(
+          "不足 `limit` 层说明这个方向到头了",
+          z.object({ items: z.array(PostSchema) }),
+        ),
         404: notFoundOrMerged(
           "帖子不存在；合并到了另一个帖子的是 thread_merged，带上 after 的下一楼（或 before 的上一楼）现在在哪",
         ),
       },
     }),
     async (c) => {
-      const { after, before, body } = c.req.valid("query");
+      const { after, before, limit, body } = c.req.valid("query");
       const range = before === undefined ? { after: after ?? 0 } : { before };
-      const posts = await listPosts(c.req.valid("param").id, readerOf(c), range);
+      const posts = await listPosts(c.req.valid("param").id, readerOf(c), range, limit);
       const extras = await readerExtras(readerOf(c), posts);
       const who = c.var.viewer && whoIs(c, c.var.viewer);
       return c.json({ items: posts.map((p) => postJson(p, body, who, extras)) }, 200);

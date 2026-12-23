@@ -197,7 +197,8 @@ export interface IdempotencyKeys {
   path: string;
   response: Json | null;
   status: number | null;
-  token_id: number;
+  token_id: number | null;
+  user_id: number | null;
 }
 
 export interface JobRuns {
@@ -255,6 +256,8 @@ export interface MailQueue {
   id: Generated<number>;
   mail_id: number;
   next_at: Generated<Timestamp>;
+  notification_count: number | null;
+  notification_id: number | null;
   subject: string;
   unsubscribe: string | null;
 }
@@ -426,6 +429,7 @@ export interface Sessions {
   id: Generated<number>;
   ip: string | null;
   last_seen_at: Generated<Timestamp>;
+  notifies: Generated<boolean>;
   token_hash: Buffer;
   user_agent: Generated<string>;
   user_id: number;

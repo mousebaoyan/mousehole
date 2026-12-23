@@ -4,25 +4,25 @@ import { db } from "./db.ts";
 import { AppError } from "./errors.ts";
 import type { AppEnv } from "./http.ts";
 
-// POSTs with a token and an Idempotency-Key run once; repeats get the first response. See
-// docs/api.md §2.4.
+// POSTs with an Idempotency-Key run once; repeats get the first response. A key is its token's, or
+// that of whoever is signed in. See docs/api.md §2.4.
 export const idempotency = createMiddleware<AppEnv>(async (c, next) => {
   const key = c.req.header("idempotency-key");
-  const { token } = c.var;
-  if (key === undefined || !token || c.req.method !== "POST") return next();
+  const { token, viewer } = c.var;
+  if (key === undefined || !viewer || c.req.method !== "POST") return next();
   if (key.length === 0 || key.length > 128) {
     throw new AppError(400, "invalid_request", "Idempotency-Key：长度应为 1–128 个字符");
   }
 
   const { method, path } = c.req;
-  const id = { token_id: token.id, key };
+  const id = token ? { token_id: token.id, key } : { user_id: viewer.id, key };
   // Claims the key when it is new, older than 7 days, or its first run stopped 5 minutes ago.
   const claimed = await db
     .insertInto("idempotency_keys")
     .values({ ...id, method, path })
     .onConflict((oc) =>
       oc
-        .columns(["token_id", "key"])
+        .columns(["token_id", "user_id", "key"])
         .doUpdateSet({ method, path, status: null, response: null, created_at: sql`now()` })
         .where((eb) =>
           eb.or([
