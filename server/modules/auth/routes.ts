@@ -30,6 +30,7 @@ import {
   requestEmailCode,
   resolveSession,
   SESSION_TTL_MS,
+  setNotifies,
 } from "./service.ts";
 import { resolveToken } from "./tokens.ts";
 import { UserRefSchema } from "../users/schemas.ts";
@@ -382,6 +383,26 @@ export const authRoutes = createRouter()
         current: s.id === c.var.sessionId,
       }));
       return c.json({ items }, 200);
+    },
+  )
+  .openapi(
+    createRoute(may.onWeb.act, {
+      method: "put",
+      path: "/me/phone",
+      summary: "这台手机弹不弹通知",
+      description:
+        "总体设计 §6.8，鼠兜用。`{ notifies }` 记在当前会话上；为 `true` 时，提醒邮件先等 10 分钟，手机说弹过了（`POST /notifications/shown`）就不发",
+      request: { body: jsonBody(z.object({ notifies: z.boolean() })) },
+      responses: {
+        204: { description: "已记下" },
+        401: errorResponse("没有登录"),
+        403: errorResponse("不是成员"),
+      },
+    }),
+    async (c) => {
+      const { sessionId } = c.var;
+      if (sessionId !== null) await setNotifies(sessionId, c.req.valid("json").notifies);
+      return c.body(null, 204);
     },
   )
   .openapi(

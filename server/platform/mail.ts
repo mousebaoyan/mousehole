@@ -157,7 +157,12 @@ export type QueuedMail = {
   body: string;
   html: string;
   unsubscribe?: string;
+  // The notification it tells of, when a phone may show that first, and how many that had merged.
+  waitsFor?: { id: number; count: number };
 };
+
+// How long mail waits for a phone to say it has shown what the mail tells (design §6.8).
+const PHONE_MINUTES = 10;
 
 // The NOTIFY reaches
 // sendQueued only once the transaction commits.
@@ -172,13 +177,18 @@ export async function queueMail(trx: Transaction<DB>, mails: QueuedMail[]) {
   await trx
     .insertInto("mail_queue")
     .values(
-      mails.map(({ address, subject, body, html, unsubscribe }, i) => ({
+      mails.map(({ address, subject, body, html, unsubscribe, waitsFor }, i) => ({
         address,
         subject,
         body,
         html: tracked(html, logged[i].id),
         unsubscribe,
         mail_id: logged[i].id,
+        ...(waitsFor && {
+          notification_id: waitsFor.id,
+          notification_count: waitsFor.count,
+          next_at: sql<Date>`now() + make_interval(mins => ${PHONE_MINUTES})`,
+        }),
       })),
     )
     .execute();
@@ -248,6 +258,20 @@ async function settle(which: RawBuilder<unknown>, done: "sent_at" | "dropped_at"
     UPDATE mail_log SET ${sql.ref(done)} = now() FROM settled
     WHERE mail_log.id = settled.mail_id`.execute(db);
   return Number(result.numAffectedRows);
+}
+
+// A phone has shown someone these notifications, each with so many merged: the mail still waiting to
+// tell them of it isn't sent, nor logged, as if it had never been written.
+export async function dropShown(userId: number, shown: { id: number; count: number }[]) {
+  await sql`
+    WITH dropped AS (DELETE FROM mail_queue USING notifications,
+        unnest(${shown.map((n) => n.id)}::bigint[], ${shown.map((n) => n.count)}::integer[])
+          AS shown (id, count)
+      WHERE mail_queue.notification_id = notifications.id AND notifications.id = shown.id
+        AND notifications.user_id = ${userId} AND mail_queue.notification_count <= shown.count
+        AND mail_queue.attempts = 0 AND mail_queue.next_at > now()
+      RETURNING mail_id)
+    DELETE FROM mail_log USING dropped WHERE mail_log.id = dropped.mail_id`.execute(db);
 }
 
 export async function clearOldMail() {

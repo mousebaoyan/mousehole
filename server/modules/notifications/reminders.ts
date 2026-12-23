@@ -2,7 +2,7 @@ import { html } from "hono/html";
 import { sql, type NotNull, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { env } from "../../platform/env.ts";
-import { unsubscribeUrl } from "../../platform/mail.ts";
+import { unsubscribeUrl, type QueuedMail } from "../../platform/mail.ts";
 import {
   INK,
   LINE,
@@ -23,7 +23,7 @@ import { isAnswer, isCredited, isPublic } from "../threads/visibility.ts";
 
 // What reminder emails say (design §8.6); service.ts decides who gets them.
 
-export type Person = { id: number; qq: number };
+export type Person = { id: number; qq: number } & Pick<QueuedMail, "waitsFor">;
 
 // About something done to a floor; levels, lotteries, badges and sponsorships are told by their
 // own, and suggestions on the site only.
@@ -155,6 +155,7 @@ async function reminder(
     body: [mail.said, ...blocks.map(blockText), mail.url, footer.text].join("\n\n"),
     html: await mailPage(preview?.text ?? mail.said, card, footer.html),
     unsubscribe,
+    waitsFor: person.waitsFor,
   };
 }
 

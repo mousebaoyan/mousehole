@@ -10,6 +10,22 @@ import { LOTTERY_ENTRIES, POLL_RESULTS, THREAD_KINDS } from "./types.ts";
 
 export const BoardBriefSchema = z.object({ slug: z.string(), name: z.string(), color: z.string() });
 
+export const ThreadLineSchema = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("summary"), text: z.string() }),
+    z.object({
+      kind: z.literal("reply"),
+      text: z.string().meta({ description: "回复的纯文本，最多 80 个字" }),
+      author: WriterSchema,
+      floor: z.number(),
+    }),
+  ])
+  .meta({
+    description:
+      "标题下的一句话：summary 是 AI 总结的第一句；没有总结的是 reply，赞最多的一条回复，都没有赞时是第一个回答，不算楼主自己的",
+  })
+  .openapi("ThreadLine");
+
 // A thread as lists show it; also used by search results.
 export const ThreadSchema = z
   .object({
@@ -42,6 +58,9 @@ export const ThreadSchema = z
       .number()
       .optional()
       .meta({ description: "自己读过的最高一楼，没打开过为 0；只在登录时有" }),
+    line: ThreadLineSchema.nullable()
+      .optional()
+      .meta({ description: "只在 `lines=true` 时有；还没人回的为 null" }),
   })
   .openapi("Thread");
 

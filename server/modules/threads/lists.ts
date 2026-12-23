@@ -14,6 +14,7 @@ export const VIEWS = [
   "created",
   "hot",
   "unsolved",
+  "unanswered",
   "unvoted",
   "unread",
   "read",
@@ -25,6 +26,7 @@ export type ThreadView = (typeof VIEWS)[number];
 // Recomputed at most every 10 minutes: this week's threads by replies, likes and views, decayed
 // by age. Visibility and filters still apply when a list is read.
 const HOT_TTL_MS = 10 * 60_000;
+const HEAT = sql<number>`(threads.reply_count * 2 + threads.like_count + threads.view_count / 20.0)`;
 let hot: { ids: number[]; at: number } | undefined;
 
 async function hotIds() {
@@ -35,8 +37,7 @@ async function hotIds() {
     .where("created_at", ">", sql<Date>`now() - interval '7 days'`)
     .where(isPublic("threads"))
     .orderBy(
-      sql`(reply_count * 2 + like_count + view_count / 20.0 + 1)
-        / power(extract(epoch FROM now() - created_at) / 3600 + 2, 1.5)`,
+      sql`(${HEAT} + 1) / power(extract(epoch FROM now() - created_at) / 3600 + 2, 1.5)`,
       "desc",
     )
     .limit(500)
@@ -58,6 +59,8 @@ const UNREAD = sql<boolean>`mine.last_read_at IS NOT NULL
 const UNSOLVED = sql<boolean>`threads.kind = 'question' AND threads.accepted_count = 0
   AND NOT EXISTS (SELECT 1 FROM posts
     WHERE posts.thread_id = threads.id AND posts.floor = 1 AND posts.via = 'qq')`;
+// Questions nobody replied to, wherever they were asked: those from the groups went unanswered there.
+const UNANSWERED = sql<boolean>`threads.kind = 'question' AND threads.reply_count = 0`;
 
 // Polls, 保研定位 among them, that someone else started, still taking votes and not yet voted in
 // by the reader, who can't vote in a locked thread (design §8.11).
@@ -192,6 +195,7 @@ export async function listThreads(
     next = () => String(offset + limit);
   } else {
     if (view === "unsolved") query = query.where(UNSOLVED);
+    if (view === "unanswered") query = query.where(UNANSWERED);
     if (view === "unvoted") query = query.where(unvoted(userId));
     if (view === "unread") query = query.where(UNREAD);
     if (view === "read") query = query.where("mine.last_read_at", "is not", null);
@@ -221,6 +225,25 @@ export async function listThreads(
     items: await withUsers([...pinned, ...rows]),
     next_cursor: rows.length === limit && last ? next(last) : null,
   };
+}
+
+// What someone missed: the threads started since then, those with the most going on first, weighed
+// as hot lists weigh them but not by age. A week at most.
+export async function listNewThreads(reach: number, userId: number | null, since: Date) {
+  const started = visibleThreads(reach).where(
+    "threads.created_at",
+    ">",
+    sql<Date>`greatest(${since}, now() - interval '7 days')`,
+  );
+  const [{ total }, rows] = await Promise.all([
+    started.select(sql<number>`count(*)::integer`.as("total")).executeTakeFirstOrThrow(),
+    selectThreads(started, userId)
+      .orderBy(HEAT, "desc")
+      .orderBy("threads.id", "desc")
+      .limit(PAGE_SIZE)
+      .execute(),
+  ]);
+  return { total, items: await withUsers(rows) };
 }
 
 // For the list's tabs: how many threads in this board or tag are unread to the reader and not yet

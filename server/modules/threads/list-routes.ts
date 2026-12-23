@@ -8,6 +8,7 @@ import {
   jsonResponse,
   pageOf,
   unix,
+  UnixSecondsParam,
 } from "../../platform/http.ts";
 import { createRoute, may } from "../../platform/route.ts";
 import { summaryLeads } from "../summaries/service.ts";
@@ -15,7 +16,15 @@ import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { assertRelationsShown, relationsShown } from "../users/relations.ts";
 import { findUserId, userBriefs } from "../users/service.ts";
 import { frequentCount, frequentTopics, listFrequent } from "./frequent.ts";
-import { countTabs, listThreads, PAGE_SIZE, type ThreadView, VIEWS } from "./lists.ts";
+import { threadLines } from "./lines.ts";
+import {
+  countTabs,
+  listNewThreads,
+  listThreads,
+  PAGE_SIZE,
+  type ThreadView,
+  VIEWS,
+} from "./lists.ts";
 import { threadJson, ThreadSchema } from "./schemas.ts";
 import { likeTallies, listLikedPosts, listUserPosts, topPosts } from "./user-posts.ts";
 
@@ -59,7 +68,7 @@ export const ThreadListQuery = z.object({
   tag: z.string().optional(),
   view: z.enum(VIEWS).default("latest").meta({
     description:
-      "latest 按最后回复，created 按发布时间，hot 热门，unsolved 待解答；要登录的：unvoted 待投票，他人发的、还在投票、自己没投过的投票帖，unread 读过、之后有新楼层，read 读过的、按最后阅读时间，posted 自己发过或回复过的，bookmarked 自己收藏的、按收藏时间",
+      "latest 按最后回复，created 按发布时间，hot 热门，unsolved 待解答，unanswered 没人回复的提问；要登录的：unvoted 待投票，他人发的、还在投票、自己没投过的投票帖，unread 读过、之后有新楼层，read 读过的、按最后阅读时间，posted 自己发过或回复过的，bookmarked 自己收藏的、按收藏时间",
   }),
   cursor: z.string().optional(),
   limit: z.coerce
@@ -71,6 +80,20 @@ export const ThreadListQuery = z.object({
     .meta({ description: "每页几个，默认也是最多 30 个" }),
 });
 
+const Lines = z
+  .enum(["true", "false"])
+  .default("false")
+  .transform((v) => v === "true")
+  .meta({ description: "每个帖子带上标题下的一句话" });
+
+async function linesOf(threads: { id: number }[], reach: number) {
+  const lines = await threadLines(
+    threads.map((t) => t.id),
+    reach,
+  );
+  return (id: number) => ({ line: lines.get(id) ?? null });
+}
+
 export const listRoutes = createRouter()
   .openapi(
     createRoute(may.guest, {
@@ -78,9 +101,9 @@ export const listRoutes = createRouter()
       path: "/threads",
       summary: "帖子列表",
       description:
-        "每页 30 个，`limit` 可以改小。`board`、`tag`、`author`、`kind`、`view`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签筛选时不置顶",
+        "每页 30 个，`limit` 可以改小。`board`、`tag`、`author`、`kind`、`view`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）、`unanswered`（没人回复的问答帖，收录来的也算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签筛选时不置顶。`lines=true` 时每个帖子带上 `line`，标题下的一句话",
       request: {
-        query: ThreadListQuery,
+        query: ThreadListQuery.extend({ lines: Lines }),
       },
       responses: {
         200: jsonResponse("每页最多 30 个；最新列表的第一页先列置顶的帖子", pageOf(ThreadSchema)),
@@ -92,9 +115,38 @@ export const listRoutes = createRouter()
     async (c) => {
       const query = c.req.valid("query");
       const viewer = OWN_VIEWS.has(query.view) ? authorize(c, "read") : c.var.viewer;
-      const page = await listThreads(reachOf(viewer, c.var.token), viewer?.id ?? null, query);
-      const items = page.items.map((t) => threadJson(t, viewer !== null));
+      const reach = reachOf(viewer, c.var.token);
+      const page = await listThreads(reach, viewer?.id ?? null, query);
+      const line = query.lines ? await linesOf(page.items, reach) : null;
+      const items = page.items.map((t) => ({ ...threadJson(t, viewer !== null), ...line?.(t.id) }));
       return c.json({ items, next_cursor: page.next_cursor }, 200);
+    },
+  )
+  .openapi(
+    createRoute(may.guest, {
+      method: "get",
+      path: "/threads/new",
+      summary: "某个时间以后的新话题，最热的在前",
+      description:
+        "总体设计 §6.8。`since` 是 Unix 秒，最多往前 7 天。按回复数 × 2 + 赞数 + 浏览数 / 20 排，返回最热的 30 个和一共有几个，每个带 `line`",
+      request: { query: z.object({ since: UnixSecondsParam }) },
+      responses: {
+        200: jsonResponse(
+          "最热的 30 个，和一共有几个",
+          z.object({ items: z.array(ThreadSchema), total: z.number() }),
+        ),
+      },
+    }),
+    async (c) => {
+      const { viewer, token } = c.var;
+      const reach = reachOf(viewer, token);
+      const since = new Date(c.req.valid("query").since * 1000);
+      const { total, items } = await listNewThreads(reach, viewer?.id ?? null, since);
+      const line = await linesOf(items, reach);
+      return c.json(
+        { total, items: items.map((t) => ({ ...threadJson(t, viewer !== null), ...line(t.id) })) },
+        200,
+      );
     },
   )
   .openapi(

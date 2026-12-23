@@ -230,6 +230,11 @@
   --brand-strong: #c7d0d8;
 }
 
+/* In the phone app, which has a bar of its own above the page (design §6.8). */
+[data-app] .site-header {
+  display: none;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

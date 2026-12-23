@@ -13,6 +13,7 @@ import {
   jsonResponse,
 } from "../../platform/http.ts";
 import { createRoute, may } from "../../platform/route.ts";
+import { isApp } from "../auth/device.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { findUserId, userBriefs } from "../users/service.ts";
 import { activeUsers, USER_SORTS } from "./active-users.ts";
@@ -33,6 +34,9 @@ const Range = z.coerce
 function openedPage(c: Context, referer: URL | null, fetched: Set<string>) {
   if (c.req.method !== "GET" || c.res.status !== 200) return null;
   const url = new URL(c.req.url);
+  if (isApp(c.req.header("user-agent")) && url.pathname.startsWith("/api/")) {
+    return appPage(url.pathname);
+  }
   if (c.res.headers.get("content-type")?.startsWith("text/html")) return url.pathname;
   if (!url.pathname.endsWith(".data")) return null;
   const routes = url.searchParams.get("_routes")?.split(",") ?? [];
@@ -40,6 +44,14 @@ function openedPage(c: Context, referer: URL | null, fetched: Set<string>) {
   url.searchParams.delete("_routes");
   const path = url.pathname === "/_root.data" ? "/" : url.pathname.slice(0, -".data".length);
   return referer?.pathname === path && referer.search === url.search ? null : path;
+}
+
+// The phone app has no pages; what it loads tells which it opened (design §6.8): its first one, or
+// a thread.
+function appPage(path: string) {
+  if (path === "/api/v1/threads/new") return "/";
+  const thread = /^\/api\/v1\/threads\/(\d+)$/.exec(path)?.[1];
+  return thread === undefined ? null : `/t/${thread}`;
 }
 
 // What programs call beside the API: the MCP, and the OAuth endpoints Agents and our sites use.

@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import type { SSEStreamingApi } from "hono/streaming";
 import { reachOf } from "../../platform/access.ts";
 import {
   createRouter,
@@ -8,11 +9,12 @@ import {
   pageOf,
   unix,
 } from "../../platform/http.ts";
+import { dropShown } from "../../platform/mail.ts";
 import { createRoute, may } from "../../platform/route.ts";
 import { liveStream } from "../../platform/sse.ts";
 import { WriterSchema } from "../users/schemas.ts";
 import { countUnread, listNotifications, markRead } from "./inbox.ts";
-import { onUnreadChange } from "./live.ts";
+import { onSiteNews, onUnreadChange } from "./live.ts";
 import { NOTIFICATION_TYPES } from "./types.ts";
 
 const NotificationSchema = z
@@ -46,6 +48,9 @@ const NotificationSchema = z
     created_at: z.number(),
   })
   .openapi("Notification");
+
+// Seldom enough to let a phone sleep, often enough that carriers don't drop the connection.
+const APP_HEARTBEAT_MS = 270_000;
 
 // Also the MCP's tools' (server/agent/mcp.ts).
 export const NotificationsQuery = z.object({
@@ -132,11 +137,41 @@ export const notificationsRoutes = createRouter()
     },
   )
   .openapi(
+    createRoute(may.onWeb.act, {
+      method: "post",
+      path: "/notifications/shown",
+      summary: "手机上已经弹出了通知",
+      description:
+        "总体设计 §6.8，鼠兜用。`{ shown: [{ id, count }] }`，最多 100 条，照 `GET /notifications` 给的写；这几条还在等手机的提醒邮件不再发。合并的通知弹出以后又有新动静的，`count` 变了，那封照发",
+      request: {
+        body: jsonBody(
+          z.object({
+            shown: z
+              .array(z.object({ id: z.number().int(), count: z.number().int() }))
+              .min(1)
+              .max(100),
+          }),
+        ),
+      },
+      responses: {
+        204: { description: "已记下" },
+        401: errorResponse("没有登录"),
+        403: errorResponse("不是成员"),
+      },
+    }),
+    async (c) => {
+      await dropShown(c.var.viewer.id, c.req.valid("json").shown);
+      return c.body(null, 204);
+    },
+  )
+  .openapi(
     createRoute(may.onWeb.read, {
       method: "get",
       path: "/stream",
       summary: "自己的未读通知数（SSE）",
-      description: "连上时和每次变化时推一条 `unread` 事件，`data` 是未读数；每 20 秒一条心跳注释",
+      description:
+        "连上时和每次变化时推一条 `unread` 事件，`data` 是未读数；每 20 秒一条心跳注释。`app=true` 是鼠兜在后台连的（总体设计 §6.8）：另有 `site` 事件，`data` 是有新消息的自家网站的主机名，心跳改成 4 分半一条",
+      request: { query: z.object({ app: z.enum(["true", "false"]).optional() }) },
       responses: {
         200: {
           description: "text/event-stream；每 20 秒一条心跳注释",
@@ -147,12 +182,39 @@ export const notificationsRoutes = createRouter()
     }),
     (c) => {
       const { viewer } = c.var;
+      const unread = async (stream: SSEStreamingApi) =>
+        stream.writeSSE({ event: "unread", data: String(await countUnread(viewer.id)) });
+      if (c.req.valid("query").app !== "true") {
+        return liveStream(c, (changed) => onUnreadChange(viewer.id, changed), unread);
+      }
+      let counted = false;
+      const sites = new Set<string>();
       return liveStream(
         c,
-        (changed) => onUnreadChange(viewer.id, changed),
-        async (stream) => {
-          await stream.writeSSE({ event: "unread", data: String(await countUnread(viewer.id)) });
+        (changed) => {
+          const stops = [
+            onUnreadChange(viewer.id, () => {
+              counted = false;
+              changed();
+            }),
+            onSiteNews(viewer.id, (site) => {
+              sites.add(site);
+              changed();
+            }),
+          ];
+          return () => stops.forEach((stop) => stop());
         },
+        async (stream) => {
+          if (!counted) {
+            counted = true;
+            await unread(stream);
+          }
+          for (const site of sites) {
+            sites.delete(site);
+            await stream.writeSSE({ event: "site", data: site });
+          }
+        },
+        APP_HEARTBEAT_MS,
       );
     },
   );

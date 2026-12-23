@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { sql } from "kysely";
 import { beforeEach, describe, expect, test } from "vitest";
+import { createUser, login } from "../../test/fixtures.ts";
 import { authenticate } from "../modules/auth/routes.ts";
 import { createBotToken } from "../modules/auth/tokens.ts";
 import { db } from "./db.ts";
@@ -49,8 +50,10 @@ beforeEach(async () => {
   token = (await createBotToken(actor, { name: "bot", botQq: ++qq, scopes: ["act"] })).token;
 });
 
-function post(path: string, key?: string) {
-  const headers: Record<string, string> = { authorization: `Bearer ${token}` };
+function post(path: string, key?: string, cookie?: string) {
+  const headers: Record<string, string> = cookie
+    ? { cookie }
+    : { authorization: `Bearer ${token}` };
   if (key) headers["idempotency-key"] = key;
   return app.request(path, { method: "POST", headers });
 }
@@ -63,6 +66,15 @@ describe("幂等", () => {
     expect(runs).toBe(1);
     expect(again.status).toBe(201);
     expect(await again.json()).toEqual(await first.json());
+  });
+
+  test("登录的人也能用，各人的键互不相干", async () => {
+    const one = await login((await createUser()).id);
+    const two = await login((await createUser()).id);
+    const first = await (await post("/created", "reply-1", one)).text();
+    expect(await (await post("/created", "reply-1", one)).text()).toBe(first);
+    expect(await (await post("/created", "reply-1", two)).text()).not.toBe(first);
+    expect(runs).toBe(2);
   });
 
   test("不带键时每次都执行", async () => {

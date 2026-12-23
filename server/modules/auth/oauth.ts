@@ -327,25 +327,43 @@ export type TokenRequest = {
   resource?: string;
 };
 
-// A code for the person's token at the app. Our own sites prove themselves with their secret;
-// Agents have none. The code is gone once tried, right or wrong. Each person has one token at each
-// of our sites, a new one ending the last, but one at each Agent they authorize (design §6.7).
-export async function exchangeCode(req: TokenRequest) {
-  const secret = req.client_secret;
+type Credentials = { client_id?: string; client_secret?: string };
+
+// The app these are of: one of ours with its secret, an Agent's without.
+async function clientOf({ client_id, client_secret }: Credentials) {
   const app =
-    req.client_id &&
+    client_id &&
     (await db
       .selectFrom("oauth_clients")
-      .select(["id", "name", sql<boolean>`secret_hash IS NOT NULL`.as("first_party")])
-      .where("client_id", "=", req.client_id)
+      .select([
+        "id",
+        "name",
+        "redirect_uris",
+        sql<boolean>`secret_hash IS NOT NULL`.as("first_party"),
+      ])
+      .where("client_id", "=", client_id)
       .where((eb) =>
-        secret === undefined
+        client_secret === undefined
           ? eb("secret_hash", "is", null)
-          : eb("secret_hash", "=", hashToken(secret)),
+          : eb("secret_hash", "=", hashToken(client_secret)),
       )
       .where("disabled_at", "is", null)
       .executeTakeFirst());
   if (!app) throw new AppError(401, "invalid_client", "应用不存在、密钥不对或应用已停用");
+  return app;
+}
+
+// The host of one of our own sites, by its ID and secret: Agents have no secret to give.
+export async function siteOf(credentials: Credentials) {
+  const app = await clientOf(credentials);
+  return new URL(app.redirect_uris[0]).host;
+}
+
+// A code for the person's token at the app. Our own sites prove themselves with their secret;
+// Agents have none. The code is gone once tried, right or wrong. Each person has one token at each
+// of our sites, a new one ending the last, but one at each Agent they authorize (design §6.7).
+export async function exchangeCode(req: TokenRequest) {
+  const app = await clientOf(req);
   if (req.grant_type !== "authorization_code") {
     throw new AppError(400, "unsupported_grant_type", "只支持 authorization_code");
   }

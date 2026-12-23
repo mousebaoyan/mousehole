@@ -23,8 +23,9 @@ import { sendReading } from "./routes/reading.ts";
 import "./app.css";
 import { SITE_NAME, UMAMI } from "../server/platform/site.ts";
 
-// Runs before first paint so the page never flashes the wrong theme. Same key as the main site.
-const themeScript = `try{document.documentElement.dataset.theme=localStorage.getItem("theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch{}`;
+// Runs before first paint so the page never flashes the wrong theme, or in the phone app the site's
+// own header (design §6.8). Same key as the main site.
+const themeScript = `if(/\\bMousepocket\\//.test(navigator.userAgent))document.documentElement.dataset.app="";try{document.documentElement.dataset.theme=localStorage.getItem("theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch{}`;
 
 export function loader() {
   return { site: SITE_URL };
@@ -47,7 +48,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   // Missing when the page failed before the root loader ran.
   const site = useRouteLoaderData<typeof loader>("root")?.site;
   return (
-    // themeScript sets data-theme before hydration; this only silences that one attribute.
+    // themeScript sets data-theme and data-app before hydration; this only silences those.
     <html lang="zh-CN" suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />

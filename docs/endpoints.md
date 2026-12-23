@@ -16,6 +16,7 @@
 | POST | `/auth/link` | 用一次性登录链接登录<br>`{ token }`。建立会话，返回 204；链接无效、用过或过期返回 `400 login_link_invalid` |  | 访客 |
 | POST | `/auth/logout` | 退出当前会话<br>没有登录时也返回成功 |  | 访客 |
 | GET | `/me/sessions` | 已登录的设备<br>`user_agent`、`device`（例如"Chrome · macOS"）、`ip`、时间、是否当前设备 | [Session](#session) | 已登录，只能在网页上 |
+| PUT | `/me/phone` | 这台手机弹不弹通知<br>总体设计 §6.8，鼠兜用。`{ notifies }` 记在当前会话上；为 `true` 时，提醒邮件先等 10 分钟，手机说弹过了（`POST /notifications/shown`）就不发 |  | 成员，只能在网页上 |
 | DELETE | `/me/sessions/{id}` | 让某个设备下线 |  | 已登录，只能在网页上 |
 | GET | `/me/tokens` | 自己有效的令牌，最近用过的在前<br>见 api.md 第 8 节 | [MemberToken](#membertoken) | 已登录，只能在网页上 |
 | POST | `/me/tokens` | 生成个人令牌<br>`{ name, scopes }`，`name` 最多 24 个字，`scopes` 为 `["read"]` 或 `["read", "act"]`；返回 `{ id, token }`，令牌只出现这一次。冻结的账号和站长返回 `403 forbidden` |  | 成员，只能在网页上 |
@@ -85,8 +86,9 @@
 
 | 方法 | 路径 | 说明 | 对象 | 权限 |
 | --- | --- | --- | --- | --- |
-| GET | `/threads` | 帖子列表<br>每页 30 个，`limit` 可以改小。`board`、`tag`、`author`、`kind`、`view`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签筛选时不置顶 | [Thread](#thread) | 访客 |
+| GET | `/threads` | 帖子列表<br>每页 30 个，`limit` 可以改小。`board`、`tag`、`author`、`kind`、`view`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）、`unanswered`（没人回复的问答帖，收录来的也算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签筛选时不置顶。`lines=true` 时每个帖子带上 `line`，标题下的一句话 | [Thread](#thread) | 访客 |
 | POST | `/threads` | 发帖<br>`board`、`title`（4–80 个字）、`content`、`kind`（不带时用版块的默认类型）、`tags`（最多 5 个，只能用已有的）、`source` 和 `created_at`（api.md 2.5 节）、`anonymous`（楼主匿名）、`anonymous_replies`（楼主以外的人回复时匿名），后两个发出后不能改。`kind` 为 `poll` 时要带 `poll`（对象 PollInput），为 `lottery` 时要带 `lottery`（对象 LotteryInput）而且不能匿名，别的类型不能带；都是发出后不能改。L2 起才能发投票帖和抽奖帖（保研定位除外），否则返回 `403 level_required`。`kind` 为 `question` 时消耗 1 鼠币（总体设计 §8.17），不够返回 `403 coins_insufficient`；带 `source` 的不扣。只有版主能发的版块返回 `403 forbidden`。先审后发的版块里，版主以外的人发的帖子 `status` 为 `pending`，通过后才公开 | [ThreadDetail](#threaddetail) | 没被禁言的成员 / `act` |
+| GET | `/threads/new` | 某个时间以后的新话题，最热的在前<br>总体设计 §6.8。`since` 是 Unix 秒，最多往前 7 天。按回复数 × 2 + 赞数 + 浏览数 / 20 排，返回最热的 30 个和一共有几个，每个带 `line` | [Thread](#thread) | 访客 |
 | GET | `/threads/counts` | 当前范围里未读、待解答和待投票的帖子各有几个<br>`board`、`tag`，返回 `{ unread, unsolved, unvoted }` |  | 已登录 / `read` |
 | GET | `/threads/frequent` | 高频问题<br>总体设计 §8.22。至少 3 个人在至少 3 个不同的日子（北京时间）问过、近 90 天里还有人问的问答帖，问过的人多的在前，每小时重算一次。`tag`、`cursor`，每页 30 个；标签不存在返回 404。每项是 `thread`（同列表）、`askers`（问过的人数：楼主，和后来在别的日子又问了一遍、有别人回答的人；同一个人实名和匿名算两个）和 `lead`（AI 总结的第一句，没有、没打开或者访客不能看时为 `null`）；另带 `topics`：其中的话题标签和各有几个，多的在前 | [Thread](#thread) | 访客 |
 | GET | `/threads/frequent/count` | 高频问题有几个<br>返回 `{ count }`，只数能打开的 |  | 访客 |
@@ -94,7 +96,7 @@
 | PATCH | `/threads/{id}` | 修改帖子，只改带了的字段<br>楼主可以改 `title`、`tags`；版主还可以改 `board`（移动版块）、`pinned`（0–2）、`featured`、`locked`、`status`（`visible` 或 `hidden`，审核见 api.md 第 3 节）和 `reason`（隐藏的理由，最多 200 个字，会告诉作者）。L4 起可以改等级比自己低的人的 `title`、`tags`、`board`（只能移到自己能发帖的版块），L5 还可以改 `locked`；版主的和匿名的帖子不行（总体设计 §6.6）。改标题记在主楼的编辑记录里；锁定后只有版主和 L5 能改 | [ThreadDetail](#threaddetail) | 楼主、版主、L4 / `act` |
 | DELETE | `/threads/{id}` | 删除帖子<br>有人回复后楼主不能删，只有版主能删 |  | 楼主、版主 / `act` |
 | GET | `/threads/{id}/stream` | 帖子的事件流（SSE）<br>这个帖子的新回复、编辑和删除，事件名是 `post.created`、`post.updated`、`post.deleted`，`data` 是楼层号；每 20 秒一条心跳注释 |  | 访客 |
-| GET | `/threads/{id}/posts` | 楼层，按楼层号升序<br>每次最多 20 层。`after=N` 取第 N 楼之后的（默认 0，从主楼开始），`before=N` 取第 N 楼之前的，二选一；不足 20 层说明这个方向到头了。删除的楼层也在，带 `deleted: true`；待审核和已隐藏的楼层只给作者和版主，别人看到的楼层号会跳过它们。合并到了别的帖子的返回 `404 thread_merged`，带 `thread_id`、`floor`：要的那一楼（`after` 的下一楼或 `before` 的上一楼）现在在哪，看不到那个帖子的人得到 `404 thread_not_found` | [Post](#post) | 访客 |
+| GET | `/threads/{id}/posts` | 楼层，按楼层号升序<br>每次 20 层，`limit` 可以改，最多 500，一次取完整个帖子。`after=N` 取第 N 楼之后的（默认 0，从主楼开始），`before=N` 取第 N 楼之前的，二选一；不足 `limit` 层说明这个方向到头了。删除的楼层也在，带 `deleted: true`；待审核和已隐藏的楼层只给作者和版主，别人看到的楼层号会跳过它们。合并到了别的帖子的返回 `404 thread_merged`，带 `thread_id`、`floor`：要的那一楼（`after` 的下一楼或 `before` 的上一楼）现在在哪，看不到那个帖子的人得到 `404 thread_not_found` | [Post](#post) | 访客 |
 | POST | `/threads/{id}/posts` | 回复帖子<br>`content`、`reply_to_id`（回复同一帖子里的哪一层，可选）、`anonymous`（只开了楼主匿名的帖子里，楼主以外的人这条回复是否匿名，不带是实名；别的情况带了返回 `400 invalid_request`）、`source` 和 `created_at`（api.md 2.5 节）；锁定的帖子只有版主能回复，否则返回 `403 thread_locked`；帖子待审核或已隐藏时不能回复（`403 forbidden`）。先审后发的版块里，版主以外的人发的回复 `status` 为 `pending` | [Post](#post) | 没被禁言的成员 / `act` |
 | GET | `/threads/{id}/aliases` | 匿名的人各是谁<br>总体设计 §8.12。`{ items: [{ number, user }] }`，按编号排；每次查看记操作日志 `thread.reveal` | [UserBrief](#userbrief) | 管理员，只能在网页上 |
 | POST | `/threads/{id}/read` | 记录阅读<br>`{ floors: [[1, 20], [480, 495]], seconds: 95 }`，读过的楼层区间（含两端）并入已读，超出楼层数的部分不算；自己看不到的楼层（待审核、已隐藏），读过它后面的一楼或者读到能看到的最后一楼时一并算读过，但不计入阅读统计；`seconds` 计入阅读时间，单次最多算 120 秒，也不超过距上次上报或访问过去的秒数。说的是新读到的楼层的通知（回复、@、新楼层、新帖这几类）一并标为已读。只有网页上报，见总体设计 §8.9，bot 调用返回 `403` |  | 已登录，只能在网页上 |
@@ -156,11 +158,13 @@
 
 | 方法 | 路径 | 说明 | 对象 | 权限 |
 | --- | --- | --- | --- | --- |
+| POST | `/sites/news` | 自家网站有了这些人的新消息<br>总体设计 §6.8。`{ user_ids }` 是鼠洞的用户 ID，用应用的 `client_id` 和密钥做 HTTP Basic 认证。装了鼠兜的人，手机会收到是哪个网站，再自己去那边取 |  | 自家应用 |
 | POST | `/mail/unsubscribe` | 按邮件里的退订链接关掉一类邮件<br>`{ user_id, kind, sig }`，取自链接的 `u`、`k`、`s`，`kind` 是通知类型或 `weekly`（每周来信），见总体设计 §8.6。和在设置里关一样，记进操作日志。成功返回 204，签名不对返回 `400 unsubscribe_invalid` |  | 访客 |
 | GET | `/notifications` | 通知，最新的在前<br>每页 30 条，合并的通知有新动静时排到前面。`unread_only`、`cursor` | [Notification](#notification) | 成员 / `act` |
 | GET | `/notifications/unread-count` | 未读通知数<br>`{ count }` |  | 成员 / `act` |
 | POST | `/notifications/read` | 把通知标为已读<br>`{ ids }`（最多 100 条）或 `{ all: true }` |  | 成员 / `act` |
-| GET | `/stream` | 自己的未读通知数（SSE）<br>连上时和每次变化时推一条 `unread` 事件，`data` 是未读数；每 20 秒一条心跳注释 |  | 已登录，只能在网页上 |
+| POST | `/notifications/shown` | 手机上已经弹出了通知<br>总体设计 §6.8，鼠兜用。`{ shown: [{ id, count }] }`，最多 100 条，照 `GET /notifications` 给的写；这几条还在等手机的提醒邮件不再发。合并的通知弹出以后又有新动静的，`count` 变了，那封照发 |  | 成员，只能在网页上 |
+| GET | `/stream` | 自己的未读通知数（SSE）<br>连上时和每次变化时推一条 `unread` 事件，`data` 是未读数；每 20 秒一条心跳注释。`app=true` 是鼠兜在后台连的（总体设计 §6.8）：另有 `site` 事件，`data` 是有新消息的自家网站的主机名，心跳改成 4 分半一条 |  | 已登录，只能在网页上 |
 | POST | `/mail/clicks` | 从邮件点进论坛<br>`{ mail }`，取自链接的 `m`（`邮件 ID.签名`，总体设计 §8.6）。记下这封邮件第一次点击，还没记过打开的一起记上；签名不对也返回 204，什么都不做 |  | 访客 |
 
 ## 赞助
@@ -574,6 +578,7 @@
 | `last_post_at` | `number` |  |
 | `created_at` | `number` |  |
 | `last_read_floor?` | `number` | 自己读过的最高一楼，没打开过为 0；只在登录时有 |
+| `line?` | `{ kind, text } \| { kind, text, author, floor } \| null` | 只在 `lines=true` 时有；还没人回的为 null |
 
 ### Anonymous
 

@@ -37,6 +37,7 @@
 表：`sessions`、`login_tickets`、`email_codes`、`api_tokens`、`idempotency_keys`、`oauth_clients`、`oauth_codes`。
 
 - 邮件验证码每人一条，重发就覆盖。每次校验在同一条 `UPDATE` 里累加 `attempts` 并取出验证码，第 5 次之后作废，并发校验也不会多试。
+- `sessions.notifies`：这台手机弹通知（鼠兜，[总体设计 §6.8](design.md#68-鼠兜安卓-app)），`last_seen_at` 在 3 天内的，提醒邮件先等它。
 - 登录票据用完立即删除。过期的口令票据在申请新口令时顺手删掉，这样表不会变大，旧口令也能再被抽到；过期的链接票据由定时任务清理。口令票据创建时 `user_id` 为空，bot 确认后填入，浏览器换到会话后删除。
 - `api_tokens` 存 bot token 和成员的令牌（[总体设计 §6.7](design.md#67-agent-和自家应用)），`user_id` 是以谁的身份操作：账号是 `bot` 角色的是 bot token，其余是成员的令牌。`last_used_at` 最多一分钟写一次。
   - 每个 bot token 绑定一个 `bot` 角色的账号，创建 token 时按 bot 的 QQ 号找到或新建，角色锁定；登录过的账号不能用作 bot。
@@ -46,7 +47,7 @@
   - Agent 注册时建行，`name`、`redirect_uris` 是它报的，`scopes` 三种都有，本人在授权页决定给哪些。一天内没换到令牌、也没有待换的授权码的，由定时任务删除。
 - `oauth_codes` 是授权码：只存 SHA-256，带应用、本人、回调地址、范围和 `code_challenge`，5 分钟过期。换令牌时在同一条 `DELETE … RETURNING` 里取出，用过就没了，并发换也只有一次成功；封禁时删掉这个人的，过期的由定时任务清理。
 - 通过成员的令牌写的楼层、表情回应和短评，`via` 为 `agent`：`posts`、`reactions`、`boosts` 的 CHECK 都加上它。
-- 幂等：收到带键的请求，先插入一行占位（`status` 为 NULL）再执行，成功了回填状态码和响应；出错（4xx、5xx）不算结果，删掉占位让重试重新执行。回填在业务事务提交之后，两者之间进程崩溃的话，占位超过 5 分钟视为中断，重试会再执行一次；从群消息创建内容的请求另有 `409 source_exists` 兜底。超过 7 天的键当作新键，旧行由定时任务清理。
+- 幂等：收到带键的请求，先插入一行占位（`status` 为 NULL）再执行，成功了回填状态码和响应；出错（4xx、5xx）不算结果，删掉占位让重试重新执行。回填在业务事务提交之后，两者之间进程崩溃的话，占位超过 5 分钟视为中断，重试会再执行一次；从群消息创建内容的请求另有 `409 source_exists` 兜底。超过 7 天的键当作新键，旧行由定时任务清理。键属于 token（`token_id`）或者登录的人（`user_id`），两者只有一个：`UNIQUE NULLS NOT DISTINCT (token_id, user_id, key)`。
 
 ## 版块与标签
 
@@ -103,7 +104,7 @@
 - 一条新楼层只给每人一条通知，按先后取第一个适用的：被回复的那一层的作者（`reply`）；@到的人（`mention`）；没指定楼层时是楼主（`thread_reply`）；关注这个帖子的人（`watching`）。新帖通知 @到的人和作者的粉丝（`following`）。从群里收录来的帖子和楼层（`via` 为 `qq`）不产生通知。
 - 合并通知：`like:{楼层 ID}`、`boost:{楼层 ID}`、`thread_reply:{帖子 ID}`、`watching:{帖子 ID}` 是 `group_key`，未读期间再次触发只更新触发者、次数、`data` 和时间，不新增行；`post_id` 留着第一次的，点进去从最早没看的那层开始。合并帖子时按帖子分组的键跟着换；同一个人在两边都有没读的，合成一条，次数相加，留最早的那层和最近的触发者。短评的正文不存进 `data`，读的时候取 `boosts` 里现在的，短评删掉了就不带。
 - 不通知：自己做的事、冻结的账号、把这个帖子设为 `muted` 的人、在 `users.notify_prefs` 里关掉了这类站内通知的人。`notify_prefs` 形如 `{ "like": { "site": false, "email": true } }`，站内通知没写的按开着算，邮件没写的按站长设的默认值（`settings` 的 `notify`，形如 `{ "email": { "thread_reply": "on", "like": "never" }, "unactivated": false }`，没写的类型用代码里的默认）；站长设为 `never` 的类型不管怎么写都不发邮件。`users.notify_email` 是邮件提醒的总开关，关掉时哪类都不发邮件，`notify_prefs` 里的设置留着。`activated_at` 为空的人只在 `notify.unactivated` 为 `true` 时收到邮件，每周来信也一样。
-- 要发的邮件（`mail_queue`：收件地址、标题、纯文本正文 `body`、HTML 正文 `html`，提醒和每周来信还有退订链接 `unsubscribe`，也作为 `List-Unsubscribe` 邮件头发出）和通知在同一个事务里写入，并 `NOTIFY mousehole_mail`；事务提交后，进程按 `id` 顺序取出到了 `next_at` 的来发，发出去就删掉。发不出去的 `attempts` 加一，`next_at` 往后推（[总体设计 §8.6](design.md#86-通知与实时)），试满 5 次的删掉；每分钟再取一次，放了一天的删掉不发。
+- 要发的邮件（`mail_queue`：收件地址、标题、纯文本正文 `body`、HTML 正文 `html`，提醒和每周来信还有退订链接 `unsubscribe`，也作为 `List-Unsubscribe` 邮件头发出）和通知在同一个事务里写入，并 `NOTIFY mousehole_mail`；事务提交后，进程按 `id` 顺序取出到了 `next_at` 的来发，发出去就删掉。先等手机弹通知的（[总体设计 §6.8](design.md#68-鼠兜安卓-app)）写上 `notification_id` 和当时合并了几次 `notification_count`，`next_at` 往后 10 分钟；手机弹过了，连同 `mail_log` 的那一行一起删掉。通知没了的（合并帖子时合掉）`notification_id` 变空，照发。发不出去的 `attempts` 加一，`next_at` 往后推（[总体设计 §8.6](design.md#86-通知与实时)），试满 5 次的删掉；每分钟再取一次，放了一天的删掉不发。
 - 已读超过 180 天的通知每天清理。
 
 - 阅读记录（[总体设计 §8.9](design.md#89-阅读记录)）存在 `thread_users`：`read_floors` 是读过的楼层（`int4multirange`），上报时 `read_floors + 新区间` 并进去，相邻的区间自动合并；`last_read_at` 是最后一次上报的时间。列表里的 `last_read_floor` 取 `upper(read_floors) - 1`。
