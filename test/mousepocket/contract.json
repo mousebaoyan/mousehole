@@ -1,0 +1,1105 @@
+{
+  "absent": [
+    "POST /auth/code (LoginCode).status isn't there",
+    "POST /threads (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
+    "POST /threads (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
+    "GET /threads/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
+    "GET /threads/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
+    "PUT /threads/{}/lottery/entry (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
+    "PUT /threads/{}/lottery/entry (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
+    "DELETE /threads/{}/lottery/entry (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
+    "DELETE /threads/{}/lottery/entry (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
+    "PUT /threads/{}/answers/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
+    "PUT /threads/{}/answers/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
+    "DELETE /threads/{}/answers/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
+    "DELETE /threads/{}/answers/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
+    "GET /users/search.items[] (Writer).anonymous isn't there",
+    "GET /users/search.items[] (Writer).number isn't there",
+    "GET /users.items[] (Writer).anonymous isn't there",
+    "GET /users.items[] (Writer).number isn't there",
+    "GET /users/{}/relations.items[] (Relation).user (Writer).anonymous isn't there",
+    "GET /users/{}/relations.items[] (Relation).user (Writer).number isn't there"
+  ],
+  "calls": [
+    {
+      "call": "GET /auth/methods",
+      "answer": "LoginMethods"
+    },
+    {
+      "call": "POST /auth/code",
+      "answer": "LoginCode"
+    },
+    {
+      "call": "GET /auth/code",
+      "answer": "LoginCode"
+    },
+    {
+      "call": "POST /auth/email",
+      "body": {
+        "qq": "integer"
+      }
+    },
+    {
+      "call": "POST /auth/email/verify",
+      "body": {
+        "qq": "integer",
+        "code": "string"
+      }
+    },
+    {
+      "call": "POST /auth/logout"
+    },
+    {
+      "call": "GET /me",
+      "answer": "Me"
+    },
+    {
+      "call": "PATCH /me",
+      "body": {
+        "weekly_email?": "boolean",
+        "hide_from_guests?": "boolean",
+        "relations_public?": "boolean",
+        "allow_proxy?": "boolean",
+        "notify_email?": "true",
+        "notify_prefs?": {
+          "reply?": {
+            "email": "boolean"
+          },
+          "mention?": {
+            "email": "boolean"
+          },
+          "thread_reply?": {
+            "email": "boolean"
+          },
+          "watching?": {
+            "email": "boolean"
+          },
+          "following?": {
+            "email": "boolean"
+          },
+          "solved?": {
+            "email": "boolean"
+          },
+          "lottery?": {
+            "email": "boolean"
+          },
+          "like?": {
+            "email": "boolean"
+          },
+          "boost?": {
+            "email": "boolean"
+          },
+          "badge?": {
+            "email": "boolean"
+          },
+          "level?": {
+            "email": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "call": "GET /me/settings",
+      "answer": "MySettings"
+    },
+    {
+      "call": "GET /me/sessions",
+      "answer": {
+        "items": [
+          "SessionInfo"
+        ]
+      }
+    },
+    {
+      "call": "DELETE /me/sessions/{}"
+    },
+    {
+      "call": "PUT /me/phone",
+      "body": {
+        "notifies": "boolean"
+      }
+    },
+    {
+      "call": "GET /me/drafts",
+      "answer": {
+        "items": [
+          "DraftBrief"
+        ]
+      }
+    },
+    {
+      "call": "GET /me/drafts/{}",
+      "answer": "Draft"
+    },
+    {
+      "call": "PUT /me/drafts/{}",
+      "body": {
+        "title": "string",
+        "board": "string|null",
+        "kind": "discussion|question|poll|positioning|lottery|null",
+        "poll": "null",
+        "lottery": "null",
+        "positioning": "null",
+        "tags": [
+          "string"
+        ],
+        "author_anonymous": "boolean",
+        "anonymous_replies": "boolean",
+        "body": "string",
+        "reply_to_id": "null"
+      }
+    },
+    {
+      "call": "PUT /me/drafts/{}",
+      "body": {
+        "title": "string",
+        "board": "string|null",
+        "kind": "discussion|question|poll|positioning|lottery|null",
+        "poll": {
+          "options": [
+            "string"
+          ],
+          "multiple": "boolean",
+          "max_choices": "integer|null",
+          "anonymous": "boolean",
+          "results": "voted|always",
+          "days": "1..30|null",
+          "closes_at": "integer|null"
+        },
+        "lottery": "null",
+        "positioning": "null",
+        "tags": [
+          "string"
+        ],
+        "author_anonymous": "boolean",
+        "anonymous_replies": "boolean",
+        "body": "string",
+        "reply_to_id": "null"
+      }
+    },
+    {
+      "call": "PUT /me/drafts/{}",
+      "body": {
+        "title": "string",
+        "board": "string|null",
+        "kind": "discussion|question|poll|positioning|lottery|null",
+        "poll": "null",
+        "lottery": {
+          "prizes": [
+            {
+              "name": "string",
+              "winners": "1..100"
+            }
+          ],
+          "entry": "button|reply",
+          "min_level": "0..5",
+          "days": "1..30|null",
+          "draws_at": "integer|null"
+        },
+        "positioning": "null",
+        "tags": [
+          "string"
+        ],
+        "author_anonymous": "boolean",
+        "anonymous_replies": "boolean",
+        "body": "string",
+        "reply_to_id": "null"
+      }
+    },
+    {
+      "call": "PUT /me/drafts/{}",
+      "body": {
+        "title": "string",
+        "board": "string|null",
+        "kind": "discussion|question|poll|positioning|lottery|null",
+        "poll": "null",
+        "lottery": "null",
+        "positioning": {
+          "fields": {
+            "*": "string"
+          },
+          "schools": [
+            "string"
+          ]
+        },
+        "tags": [
+          "string"
+        ],
+        "author_anonymous": "boolean",
+        "anonymous_replies": "boolean",
+        "body": "string",
+        "reply_to_id": "null"
+      }
+    },
+    {
+      "call": "PUT /me/drafts/{}",
+      "body": {
+        "body": "string",
+        "author_anonymous": "boolean",
+        "reply_to_id": "integer|null"
+      }
+    },
+    {
+      "call": "DELETE /me/drafts/{}"
+    },
+    {
+      "call": "GET /notifications",
+      "query": {
+        "cursor?": "string"
+      },
+      "answer": {
+        "items": [
+          "Notification"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "POST /notifications/read",
+      "body": {
+        "ids": [
+          "integer"
+        ]
+      }
+    },
+    {
+      "call": "POST /notifications/read",
+      "body": {
+        "all": "true"
+      }
+    },
+    {
+      "call": "POST /notifications/shown",
+      "body": {
+        "shown": [
+          {
+            "id": "integer",
+            "count": "integer"
+          }
+        ]
+      }
+    },
+    {
+      "call": "GET /stream",
+      "query": {
+        "app": "true"
+      }
+    },
+    {
+      "call": "GET /boards",
+      "answer": {
+        "items": [
+          "Board"
+        ]
+      }
+    },
+    {
+      "call": "GET /tags",
+      "answer": {
+        "items": [
+          "Tag"
+        ]
+      }
+    },
+    {
+      "call": "GET /threads",
+      "query": {
+        "view": "latest|hot|created|unread|unsolved|unanswered|unvoted|posted|bookmarked|read",
+        "board?": "string",
+        "tag?": "string",
+        "cursor?": "string",
+        "lines": "true"
+      },
+      "answer": {
+        "items": [
+          "Thread"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "GET /threads/new",
+      "query": {
+        "since": "integer"
+      },
+      "answer": "NewThreads"
+    },
+    {
+      "call": "POST /threads",
+      "body": {
+        "kind": "discussion|question",
+        "board": "string",
+        "tags": [
+          "string"
+        ],
+        "anonymous": "boolean",
+        "anonymous_replies": "boolean",
+        "title": "string",
+        "content": {
+          "markdown": "string"
+        }
+      },
+      "answer": "ThreadDetail"
+    },
+    {
+      "call": "POST /threads",
+      "body": {
+        "kind": "poll",
+        "board": "string",
+        "tags": [
+          "string"
+        ],
+        "anonymous": "boolean",
+        "anonymous_replies": "boolean",
+        "title": "string",
+        "content": {
+          "markdown": "string"
+        },
+        "poll": {
+          "options": [
+            "string"
+          ],
+          "multiple": "boolean",
+          "max_choices": "integer|null",
+          "anonymous": "boolean",
+          "results": "voted|always",
+          "closes_at": "integer|null"
+        }
+      },
+      "answer": "ThreadDetail"
+    },
+    {
+      "call": "POST /threads",
+      "body": {
+        "kind": "poll",
+        "board": "string",
+        "tags": [
+          "string"
+        ],
+        "anonymous": "boolean",
+        "anonymous_replies": "boolean",
+        "title": "string",
+        "content": {
+          "markdown": "string"
+        },
+        "poll": {
+          "preset": "positioning",
+          "rows": [
+            "string"
+          ]
+        }
+      },
+      "answer": "ThreadDetail"
+    },
+    {
+      "call": "POST /threads",
+      "body": {
+        "kind": "lottery",
+        "board": "string",
+        "tags": [
+          "string"
+        ],
+        "anonymous": "boolean",
+        "anonymous_replies": "boolean",
+        "title": "string",
+        "content": {
+          "markdown": "string"
+        },
+        "lottery": {
+          "prizes": [
+            {
+              "name": "string",
+              "winners": "1..100"
+            }
+          ],
+          "entry": "button|reply",
+          "min_level": "0..5",
+          "draws_at": "integer"
+        }
+      },
+      "answer": "ThreadDetail"
+    },
+    {
+      "call": "GET /threads/{}",
+      "answer": "ThreadDetail"
+    },
+    {
+      "call": "DELETE /threads/{}"
+    },
+    {
+      "call": "GET /threads/{}/posts",
+      "query": {
+        "after": "integer",
+        "limit": "500"
+      },
+      "answer": {
+        "items": [
+          "Post"
+        ]
+      }
+    },
+    {
+      "call": "POST /threads/{}/posts",
+      "body": {
+        "content": {
+          "markdown": "string"
+        },
+        "reply_to_id?": "integer",
+        "anonymous?": "boolean"
+      },
+      "answer": "Post"
+    },
+    {
+      "call": "GET /threads/{}/stream"
+    },
+    {
+      "call": "POST /threads/{}/read",
+      "body": {
+        "floors": [
+          [
+            "integer"
+          ]
+        ],
+        "seconds": "0..120"
+      }
+    },
+    {
+      "call": "PUT /threads/{}/bookmark"
+    },
+    {
+      "call": "DELETE /threads/{}/bookmark"
+    },
+    {
+      "call": "PUT /threads/{}/subscription",
+      "body": {
+        "level": "watching|normal|muted"
+      }
+    },
+    {
+      "call": "PUT /threads/{}/poll/vote",
+      "body": {
+        "options": [
+          "integer"
+        ]
+      },
+      "answer?": "Poll"
+    },
+    {
+      "call": "POST /threads/{}/poll/close",
+      "answer?": "Poll"
+    },
+    {
+      "call": "PUT /threads/{}/lottery/entry",
+      "answer?": "Lottery"
+    },
+    {
+      "call": "DELETE /threads/{}/lottery/entry",
+      "answer?": "Lottery"
+    },
+    {
+      "call": "PUT /threads/{}/answers/{}",
+      "answer": "ThreadDetail"
+    },
+    {
+      "call": "DELETE /threads/{}/answers/{}",
+      "answer": "ThreadDetail"
+    },
+    {
+      "call": "GET /posts/{}",
+      "query": {
+        "body": "markdown"
+      },
+      "answer": "Source"
+    },
+    {
+      "call": "PATCH /posts/{}",
+      "body": {
+        "content": {
+          "markdown": "string"
+        }
+      },
+      "answer": "Post"
+    },
+    {
+      "call": "DELETE /posts/{}"
+    },
+    {
+      "call": "PUT /posts/{}/reaction",
+      "body": {
+        "emoji": "heart|+1|laughing|open_mouth|clap|tada|hugs|thinking|sob|mouse"
+      }
+    },
+    {
+      "call": "DELETE /posts/{}/reaction"
+    },
+    {
+      "call": "PUT /posts/{}/boost",
+      "body": {
+        "body": "string"
+      }
+    },
+    {
+      "call": "DELETE /posts/{}/boost"
+    },
+    {
+      "call": "POST /posts/{}/report",
+      "body": {
+        "reason": "string"
+      }
+    },
+    {
+      "call": "PUT /posts/{}/archive-flag"
+    },
+    {
+      "call": "DELETE /posts/{}/archive-flag"
+    },
+    {
+      "call": "POST /preview",
+      "body": {
+        "markdown": "string"
+      },
+      "answer": "Rendered"
+    },
+    {
+      "call": "POST /uploads",
+      "answer": "Upload"
+    },
+    {
+      "call": "GET /search",
+      "query": {
+        "q": "string",
+        "cursor?": "integer"
+      },
+      "answer": {
+        "items": [
+          "SearchHit"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "GET /search/similar",
+      "query": {
+        "text": "string"
+      },
+      "answer": {
+        "items": [
+          "SimilarThread"
+        ]
+      }
+    },
+    {
+      "call": "GET /users/search",
+      "query": {
+        "q": "string"
+      },
+      "answer": {
+        "items": [
+          "Writer"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "GET /users",
+      "query": {
+        "q": "string"
+      },
+      "answer": {
+        "items": [
+          "Writer"
+        ]
+      }
+    },
+    {
+      "call": "GET /users/{}",
+      "answer": "User"
+    },
+    {
+      "call": "GET /users/{}/level",
+      "answer": "LevelProgress"
+    },
+    {
+      "call": "GET /users/{}/threads",
+      "query": {
+        "cursor?": "string"
+      },
+      "answer": {
+        "items": [
+          "Thread"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "GET /users/{}/posts",
+      "query": {
+        "cursor?": "integer"
+      },
+      "answer": {
+        "items": [
+          "UserPost"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "GET /users/{}/relations",
+      "query": {
+        "list": "following",
+        "cursor?": "integer"
+      },
+      "answer": {
+        "items": [
+          "Relation"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "PUT /users/{}/follow"
+    },
+    {
+      "call": "DELETE /users/{}/follow"
+    },
+    {
+      "call": "PUT /users/{}/endorsement"
+    },
+    {
+      "call": "DELETE /users/{}/endorsement"
+    }
+  ],
+  "types": {
+    "Background": {
+      "preset?": "string",
+      "profile_url?": "string"
+    },
+    "BadgeRef": {
+      "id": "integer",
+      "name": "string",
+      "tier": "string"
+    },
+    "Board": {
+      "slug": "string",
+      "name": "string",
+      "description?": "string",
+      "color": "string",
+      "default_kind?": "string",
+      "can_read?": "boolean",
+      "can_post?": "boolean"
+    },
+    "BoardRef": {
+      "slug": "string",
+      "name": "string",
+      "color": "string"
+    },
+    "Boost": {
+      "id": "integer",
+      "user": "Writer",
+      "body": "string"
+    },
+    "Draft": {
+      "thread_id?": "integer",
+      "title?": "string",
+      "board?": "string",
+      "kind?": "string",
+      "poll?": "DraftPoll",
+      "lottery?": "DraftLottery",
+      "positioning?": "DraftPositioning",
+      "tags?": [
+        "string"
+      ],
+      "author_anonymous?": "boolean",
+      "anonymous_replies?": "boolean",
+      "body?": "string",
+      "reply_to?": "DraftReplyTo",
+      "updated_at?": "integer"
+    },
+    "DraftBrief": {
+      "thread?": "ThreadRef",
+      "title?": "string",
+      "excerpt?": "string",
+      "updated_at": "integer"
+    },
+    "DraftLottery": {
+      "prizes?": [
+        "DraftPrize"
+      ],
+      "entry?": "string",
+      "min_level?": "integer",
+      "days?": "integer",
+      "draws_at?": "integer"
+    },
+    "DraftPoll": {
+      "options?": [
+        "string"
+      ],
+      "multiple?": "boolean",
+      "max_choices?": "integer",
+      "anonymous?": "boolean",
+      "results?": "string",
+      "days?": "integer",
+      "closes_at?": "integer"
+    },
+    "DraftPositioning": {
+      "fields?": {
+        "*": "string"
+      },
+      "schools?": [
+        "string"
+      ]
+    },
+    "DraftPrize": {
+      "name?": "string",
+      "winners?": "integer"
+    },
+    "DraftReplyTo": {
+      "id": "integer",
+      "floor": "integer",
+      "name": "string"
+    },
+    "FloorRef": {
+      "id": "integer",
+      "floor": "integer"
+    },
+    "Frame": {
+      "key": "string",
+      "moving?": "boolean"
+    },
+    "LevelItem": {
+      "key": "string",
+      "label": "string",
+      "have": "number",
+      "need": "number"
+    },
+    "LevelProgress": {
+      "level": "integer",
+      "locked?": "boolean",
+      "next?": "NextLevel"
+    },
+    "LoginCode": {
+      "status?": "string",
+      "code?": "string",
+      "expires_at?": "integer",
+      "hint?": "string"
+    },
+    "LoginMethods": {
+      "code?": "boolean",
+      "link?": "boolean",
+      "email?": "boolean"
+    },
+    "Lottery": {
+      "prizes": [
+        "Prize"
+      ],
+      "entry?": "string",
+      "min_level?": "integer",
+      "draws_at": "integer",
+      "drawn_at?": "integer",
+      "cancelled?": "boolean",
+      "entry_count?": "integer",
+      "entered?": "boolean"
+    },
+    "Me": {
+      "id": "integer",
+      "display_name": "string",
+      "avatar_url?": "string",
+      "role?": "string",
+      "level?": "integer",
+      "member_status?": "string",
+      "restriction?": "Restriction",
+      "coins?": "integer",
+      "counts?": "MyCounts"
+    },
+    "MyCounts": {
+      "posted?": "integer",
+      "bookmarked?": "integer",
+      "read?": "integer",
+      "badges?": "integer"
+    },
+    "MySettings": {
+      "hide_from_guests?": "boolean",
+      "relations_public?": "boolean",
+      "allow_proxy?": "boolean",
+      "notify_email?": "boolean",
+      "weekly_email?": "boolean",
+      "notify_prefs?": {
+        "*": "NotifyPref"
+      }
+    },
+    "NewThreads": {
+      "items": [
+        "Thread"
+      ],
+      "total": "integer"
+    },
+    "NextLevel": {
+      "level": "integer",
+      "items": [
+        "LevelItem"
+      ]
+    },
+    "Notification": {
+      "id": "integer",
+      "type": "string",
+      "actor?": "Writer",
+      "count?": "integer",
+      "thread?": "ThreadRef",
+      "post?": "FloorRef",
+      "excerpt?": "string",
+      "data?": {
+        "*": "string"
+      },
+      "read": "boolean",
+      "created_at": "integer"
+    },
+    "NotifyPref": {
+      "site?": "boolean",
+      "email?": "boolean"
+    },
+    "Poll": {
+      "multiple?": "boolean",
+      "max_choices?": "integer",
+      "anonymous?": "boolean",
+      "results?": "string",
+      "rows?": [
+        "string"
+      ],
+      "preset?": "string",
+      "closes_at?": "integer",
+      "closed?": "boolean",
+      "voter_count?": "integer",
+      "options?": [
+        "PollOption"
+      ],
+      "my_votes?": [
+        "integer"
+      ]
+    },
+    "PollOption": {
+      "id": "integer",
+      "row?": "integer",
+      "label": "string",
+      "votes?": "integer",
+      "abstain?": "boolean"
+    },
+    "Post": {
+      "id": "integer",
+      "thread_id": "integer",
+      "floor": "integer",
+      "author": "Writer",
+      "html?": "string",
+      "via?": "string",
+      "reply_to?": "ReplyTo",
+      "like_count?": "integer",
+      "reactions?": {
+        "*": "integer"
+      },
+      "my_reaction?": "string",
+      "boosts?": [
+        "Boost"
+      ],
+      "boost_count?": "integer",
+      "my_boost?": "string",
+      "my_archive_flag?": "boolean",
+      "deleted?": "boolean",
+      "members_only?": "boolean",
+      "status?": "string",
+      "accepted?": "boolean",
+      "can?": [
+        "string"
+      ],
+      "edited_at?": "integer",
+      "created_at": "integer"
+    },
+    "Prize": {
+      "name": "string",
+      "winners": "integer",
+      "won_by?": [
+        "Writer"
+      ]
+    },
+    "Relation": {
+      "user": "Writer"
+    },
+    "Rendered": {
+      "html": "string"
+    },
+    "ReplyTo": {
+      "id": "integer",
+      "floor": "integer",
+      "author": "Writer"
+    },
+    "Restriction": {
+      "type": "string",
+      "until?": "integer"
+    },
+    "SearchHit": {
+      "thread": "Thread",
+      "post": "FloorRef",
+      "snippet": "string"
+    },
+    "SessionInfo": {
+      "id": "integer",
+      "device": "string",
+      "ip?": "string",
+      "last_seen_at": "integer",
+      "current?": "boolean"
+    },
+    "SimilarThread": {
+      "thread": "Thread",
+      "score": "number"
+    },
+    "Source": {
+      "body?": "string"
+    },
+    "Summary": {
+      "lead": "string",
+      "points?": [
+        "SummaryPoint"
+      ],
+      "replies?": "integer"
+    },
+    "SummaryPoint": {
+      "text": "string",
+      "floors?": [
+        "integer"
+      ]
+    },
+    "Tag": {
+      "id": "integer",
+      "name": "string",
+      "kind": "string",
+      "thread_count?": "integer"
+    },
+    "Thread": {
+      "id": "integer",
+      "board": "BoardRef",
+      "kind?": "string",
+      "title": "string",
+      "author": "Writer",
+      "tags?": [
+        "string"
+      ],
+      "pinned?": "integer",
+      "locked?": "boolean",
+      "solved?": "boolean",
+      "bounty_until?": "integer",
+      "reply_count?": "integer",
+      "floor_count?": "integer",
+      "view_count?": "integer",
+      "like_count?": "integer",
+      "last_post_at?": "integer",
+      "created_at?": "integer",
+      "last_read_floor?": "integer",
+      "line?": "ThreadLine"
+    },
+    "ThreadDetail": {
+      "id": "integer",
+      "board": "BoardRef",
+      "kind?": "string",
+      "title": "string",
+      "author": "Writer",
+      "tags?": [
+        "string"
+      ],
+      "locked?": "boolean",
+      "solved?": "boolean",
+      "bounty_until?": "integer",
+      "reply_count?": "integer",
+      "floor_count?": "integer",
+      "view_count?": "integer",
+      "created_at?": "integer",
+      "url": "string",
+      "status?": "string",
+      "author_anonymous?": "boolean",
+      "anonymous_replies?": "boolean",
+      "poll?": "Poll",
+      "lottery?": "Lottery",
+      "my_alias?": "integer",
+      "my_anonymity?": "string",
+      "read_floors?": [
+        [
+          "integer"
+        ]
+      ],
+      "bookmarked?": "boolean",
+      "notify_level?": "string",
+      "can?": [
+        "string"
+      ],
+      "summary?": "Summary"
+    },
+    "ThreadLine": {
+      "kind": "string",
+      "text": "string",
+      "author?": "Writer",
+      "floor?": "integer"
+    },
+    "ThreadRef": {
+      "id": "integer",
+      "title": "string"
+    },
+    "Upload": {
+      "id": "integer",
+      "url": "string",
+      "width": "integer",
+      "height": "integer"
+    },
+    "User": {
+      "id": "integer",
+      "display_name": "string",
+      "avatar_url?": "string",
+      "role?": "string",
+      "level?": "integer",
+      "title?": "string",
+      "user_status?": "UserStatus",
+      "frame?": "Frame",
+      "members_only?": "boolean",
+      "bio?": "string",
+      "background?": "Background",
+      "background_opacity?": "integer",
+      "card?": "string",
+      "followed?": "boolean",
+      "endorsed?": "boolean",
+      "badges?": [
+        "BadgeRef"
+      ],
+      "stats?": "UserStats"
+    },
+    "UserPost": {
+      "id": "integer",
+      "floor": "integer",
+      "thread": "ThreadRef",
+      "excerpt?": "string",
+      "created_at": "integer"
+    },
+    "UserStats": {
+      "threads?": "integer",
+      "posts?": "integer",
+      "likes?": "integer",
+      "followers?": "integer",
+      "following?": "integer",
+      "endorsements?": "integer",
+      "solved?": "integer",
+      "badges?": "integer",
+      "reads?": "integer"
+    },
+    "UserStatus": {
+      "emoji": "string",
+      "text?": "string"
+    },
+    "Writer": {
+      "id?": "integer",
+      "display_name": "string",
+      "avatar_url?": "string",
+      "role?": "string",
+      "level?": "integer",
+      "title?": "string",
+      "user_status?": "UserStatus",
+      "frame?": "Frame",
+      "anonymous?": "boolean",
+      "number?": "integer"
+    }
+  }
+}
