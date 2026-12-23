@@ -1,6 +1,8 @@
 import { testClient } from "hono/testing";
 import { expect, test } from "vitest";
 import { as, createUser, login, nextQq } from "../test/fixtures.ts";
+import { broken } from "../test/mousepocket/broken.ts";
+import contract from "../test/mousepocket/contract.json" with { type: "json" };
 import { app, describeApi } from "./app.ts";
 import { createBotToken } from "./modules/auth/tokens.ts";
 import { env } from "./platform/env.ts";
@@ -11,6 +13,11 @@ const api = testClient(app).api.v1;
 test("接口文档能生成", async () => {
   const res = await app.request("/api/v1/openapi.json");
   expect(res.status).toBe(200);
+});
+
+// Phones that don't update go on asking for the same (docs/design.md §6.8).
+test("鼠兜用到的接口都还在", () => {
+  expect(broken(contract, describeApi())).toEqual([]);
 });
 
 test("没登录的人只能调访客的接口，其他的不看请求带了什么就拒绝", async () => {
