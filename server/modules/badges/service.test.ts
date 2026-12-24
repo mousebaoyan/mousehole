@@ -17,14 +17,11 @@ beforeAll(async () => {
   const { id } = await createUser("admin");
   admin = { id, who: as(await login(id)) };
   await api.boards.$post({ json: { slug: "badges", name: "徽章" } }, admin.who);
-  await api.boards.$post(
-    { json: { slug: "inner", name: "内部", visibility: "members" } },
-    admin.who,
-  );
+  await api.boards.$post({ json: { slug: "inner", name: "内部", read_level: 2 } }, admin.who);
 });
 
-async function person() {
-  const { id, qq } = await createUser();
+async function person(level = 1) {
+  const { id, qq } = await createUser("user", level);
   return { id, qq, who: as(await login(id)) };
 }
 
@@ -200,7 +197,7 @@ describe("徽章", () => {
     expect((await wear(bronze.id)).status).toBe(400);
     expect((await wear(id)).status).toBe(200);
     const card = await (
-      await api.users[":user"].$get({ param: { user: String(member.id) } })
+      await api.users[":user"].$get({ param: { user: String(member.id) } }, admin.who)
     ).json();
     expect(card).toMatchObject({ title: "征文金奖", title_tier: "gold" });
 
@@ -210,7 +207,7 @@ describe("徽章", () => {
     );
     expect(revoke.status).toBe(204);
     const after = await (
-      await api.users[":user"].$get({ param: { user: String(member.id) } })
+      await api.users[":user"].$get({ param: { user: String(member.id) } }, admin.who)
     ).json();
     expect(after).toMatchObject({ title: "", title_tier: null });
 
@@ -244,11 +241,9 @@ describe("徽章", () => {
       );
     }
     const shown = async () => {
-      const res = await api.users[":user"].$get({ param: { user: String(member.id) } });
+      const res = await api.users[":user"].$get({ param: { user: String(member.id) } }, admin.who);
       if (!res.ok) throw new Error(`status ${res.status}`);
-      const card = await res.json();
-      if (card.members_only) throw new Error("members only");
-      return card.badges.map((b) => b.id);
+      return (await res.json()).badges.map((b) => b.id);
     };
     const pick = (ids: number[] | null) =>
       api.me.$patch({ json: { shown_badge_ids: ids } }, member.who);
@@ -321,22 +316,23 @@ describe("徽章", () => {
     expect((await wear("medal")).status).toBe(200);
   });
 
-  test("访客看不到设了不给访客看的人的徽章，也看不到自己进不去的版块里的和隐藏了的楼层", async () => {
-    const member = await person();
+  test("徽章是哪几层得的，不列看的人进不去的版块里的和隐藏了的", async () => {
+    const member = await person(2);
+    const reader = (await person()).who;
     const inner = await reply(member.who, await thread(admin.who, "inner"));
     const open = await reply(member.who, await thread(admin.who));
     await setLikes(inner, 5);
     await setLikes(open, 5);
     await checkBadges();
 
-    const list = async (who?: Who) => {
+    const list = async (who: Who) => {
       const res = await api.users[":user"].badges.$get({ param: { user: String(member.id) } }, who);
       if (!res.ok) throw new Error(`status ${res.status}`);
       return (await res.json()).items;
     };
     const nice = (items: Awaited<ReturnType<typeof list>>) =>
       items.find((b) => b.name === "不错的回复");
-    expect(nice(await list())).toMatchObject({ count: 2, posts: [{ post_id: open }] });
+    expect(nice(await list(reader))).toMatchObject({ count: 2, posts: [{ post_id: open }] });
     expect(
       nice(await list(admin.who))
         ?.posts.map((p) => p.post_id)
@@ -344,12 +340,6 @@ describe("徽章", () => {
     ).toEqual([inner, open].toSorted((x, y) => x - y));
 
     await db.updateTable("posts").set({ status: "hidden" }).where("id", "=", open).execute();
-    expect(nice(await list())).toMatchObject({ count: 2, posts: [] });
-
-    await api.me.$patch({ json: { hide_from_guests: true } }, member.who);
-    expect(await list()).toEqual([]);
-    const holders = await api.badges[":id"].$get({ param: { id: "1" }, query: {} });
-    if (!holders.ok) throw new Error(`status ${holders.status}`);
-    expect((await holders.json()).items.map((i) => i.user.id)).not.toContain(member.id);
+    expect(nice(await list(reader))).toMatchObject({ count: 2, posts: [] });
   });
 });

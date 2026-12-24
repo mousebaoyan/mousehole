@@ -13,14 +13,11 @@ let admin = as("");
 beforeAll(async () => {
   admin = as(await login((await createUser("admin")).id));
   await api.boards.$post({ json: { slug: "looks", name: "个性化" } }, admin);
-  await api.boards.$post(
-    { json: { slug: "looks-inner", name: "内部", visibility: "members" } },
-    admin,
-  );
+  await api.boards.$post({ json: { slug: "looks-inner", name: "内部", read_level: 2 } }, admin);
 });
 
-async function person() {
-  const { id } = await createUser();
+async function person(level = 1) {
+  const { id } = await createUser("user", level);
   return { id, who: as(await login(id)) };
 }
 
@@ -34,14 +31,12 @@ async function thread(who: Who, board = "looks", anonymous = false) {
 }
 
 async function card(userId: number) {
-  const res = await api.users[":user"].$get({ param: { user: String(userId) } });
+  const res = await api.users[":user"].$get({ param: { user: String(userId) } }, admin);
   if (!res.ok) throw new Error(`status ${res.status}`);
-  const user = await res.json();
-  if (user.members_only) throw new Error("members only");
-  return user;
+  return res.json();
 }
 
-async function showcase(userId: number, who?: Who) {
+async function showcase(userId: number, who = admin) {
   const res = await api.users[":user"].showcase.$get({ param: { user: String(userId) } }, who);
   if (!res.ok) throw new Error(`status ${res.status}`);
   return res.json();
@@ -75,7 +70,7 @@ describe("个性化", () => {
   });
 
   test("代表作只能选自己公开发布的帖子，按选的顺序；看的人打不开的、后来隐藏的不显示", async () => {
-    const member = await person();
+    const member = await person(2);
     const other = await person();
     const [open, inner, later] = [
       await thread(member.who),
@@ -92,15 +87,15 @@ describe("个性化", () => {
       expect((await pin(wrong)).status).toBe(400);
     }
     expect((await pin([later, inner, open])).status).toBe(200);
-    const ids = async (who?: Who) => (await showcase(member.id, who)).pins.map((t) => t.id);
-    expect(await ids(other.who)).toEqual([later, inner, open]);
-    expect(await ids()).toEqual([later, open]);
+    const ids = async (who: typeof admin) => (await showcase(member.id, who)).pins.map((t) => t.id);
+    expect(await ids(member.who)).toEqual([later, inner, open]);
+    expect(await ids(other.who)).toEqual([later, open]);
 
     await db.updateTable("threads").set({ status: "hidden" }).where("id", "=", later).execute();
-    expect(await ids(other.who)).toEqual([inner, open]);
+    expect(await ids(other.who)).toEqual([open]);
   });
 
-  test("展柜里的图片显示成链接；不给访客看的人，访客拿到的展柜是空的", async () => {
+  test("展柜里的图片显示成链接", async () => {
     const member = await person();
     const res = await api.me.$patch(
       { json: { showcase: "## 关于我\n\n![照片](https://example.com/me.png)", pins: [] } },
@@ -111,10 +106,6 @@ describe("个性化", () => {
     expect(showcase_html).toContain("<h2>关于我</h2>");
     expect(showcase_html).not.toContain("<img");
     expect(showcase_html).toContain('href="https://example.com/me.png"');
-
-    await api.me.$patch({ json: { hide_from_guests: true } }, member.who);
-    expect(await showcase(member.id)).toEqual({ showcase_html: null, pins: [] });
-    expect((await showcase(member.id, member.who)).showcase_html).not.toBeNull();
   });
 
   test("头像框按等级和徽章解锁：版主只免等级，种子用户和金徽章要有那枚徽章；楼层里的作者带着框", async () => {

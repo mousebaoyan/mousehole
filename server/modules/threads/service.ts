@@ -3,8 +3,9 @@ import type { DB } from "../../../db/types.ts";
 import { type Actor, EVERY_BOARD, GUEST, type Reader } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
+import { getSettings } from "../../platform/settings.ts";
 import { recordAudit } from "../audit/service.ts";
-import { readable } from "../boards/service.ts";
+import { listed, readable } from "../boards/service.ts";
 import { shownToGuests, userBriefs, writer } from "../users/service.ts";
 import { replyAnonymity } from "./anonymity.ts";
 import { type LockedThread, threadNotFound } from "./lock.ts";
@@ -24,14 +25,9 @@ export function levelRequired(message: string) {
   return new AppError(403, "level_required", message);
 }
 
-// What a viewer may open: published, not deleted, in a board they can see, and for guests not by
-// someone who keeps their content from them.
-export function visibleThreads(reach: number) {
-  return openableThreads({ reach, id: null, staff: false });
-}
-
-// Also threads waiting for review or hidden, for moderators and their authors. See design §8.4.
-function openableThreads(reader: Reader) {
+// Published and not deleted, whatever the board; for moderators and their authors also those waiting
+// for review or hidden (design §8.4). Guests get none by someone who keeps their content from them.
+function threadsFor(reader: Reader) {
   return db
     .selectFrom("threads")
     .innerJoin("boards", "boards.id", "threads.board_id")
@@ -43,8 +39,28 @@ function openableThreads(reader: Reader) {
           : eb.or([eb("threads.status", "=", "visible"), eb("threads.author_id", "=", reader.id)]),
       ),
     )
-    .where(readable(reader.reach))
     .$if(reader.reach === GUEST, (qb) => qb.where(shownToGuests("threads.author_id")));
+}
+
+// What someone may open: in a board they read, or the one their link's pass opens, if every member
+// reads its board (design §8.10).
+function openableThreads(reader: Reader) {
+  const { pass } = reader;
+  return threadsFor(reader).where((eb) => {
+    const reads = readable(reader.reach)(eb);
+    if (pass === undefined || pass === null) return reads;
+    return eb.or([reads, eb.and([eb("threads.id", "=", pass), eb("boards.read_level", "=", 0)])]);
+  });
+}
+
+export function visibleThreads(reach: number) {
+  return openableThreads({ reach, id: null, staff: false });
+}
+
+// What lists show: to guests more than they may open, so whoever puts these on a list leaves out all
+// but the title of the rest (list-routes.ts).
+export async function listedThreads(reach: number) {
+  return threadsFor({ reach, id: null, staff: false }).where(await listed(reach));
 }
 
 // With the reader's own row in thread_users, which a guest doesn't have.
@@ -76,6 +92,7 @@ export function selectThreads(from: ReturnType<typeof openableThreads>, userId: 
       "boards.slug as board_slug",
       "boards.name as board_name",
       "boards.color as board_color",
+      "boards.visibility as board_visibility",
       "mine.bookmarked_at",
       "mine.notify_level",
       sql<number | null>`upper(mine.read_floors) - 1`.as("last_read_floor"),
@@ -136,14 +153,7 @@ export async function getThread(id: number, reader: Reader) {
     ])
     .where("threads.id", "=", id)
     .executeTakeFirst();
-  if (!row) {
-    if (reader.reach === GUEST && (await keptFromGuests(id))) {
-      throw new AppError(401, "login_required", "楼主设置了仅成员可见");
-    }
-    const above = reader.reach === GUEST ? undefined : await boardLevel(id);
-    if (above !== undefined && above > reader.reach) throw needsLevelToRead(above);
-    throw (await mergedAway(id, 1, reader)) ?? threadNotFound();
-  }
+  if (!row) throw await whyClosed(id, 1, reader);
   const [thread] = await withUsers([row]);
   return {
     ...thread,
@@ -153,8 +163,42 @@ export async function getThread(id: number, reader: Reader) {
   };
 }
 
-// A thread merged into another (design §8.20) tells where a floor of it is now; one past its last
-// floor leads to its opening post. Only to who may open the thread it is in now.
+// Why someone can't open a thread, whose floor they asked for: its board wants a higher level; it
+// is for members, and they are a guest; it was merged into another (design §8.20), with where the
+// floor is now; or it isn't there.
+async function whyClosed(id: number, floor: number, reader: Reader) {
+  if (reader.reach === GUEST) {
+    return (
+      (await forMembers(id, reader.id !== null)) ??
+      (await mergedAway(id, floor, MEMBER)) ??
+      threadNotFound()
+    );
+  }
+  const above = await boardLevel(id);
+  if (above !== undefined && above > reader.reach) return needsLevelToRead(above);
+  return (await mergedAway(id, floor, reader)) ?? threadNotFound();
+}
+
+// Any member at all, who reads what no level is asked for.
+const MEMBER: Reader = { reach: 0, id: null, staff: false };
+
+// A thread every member can open tells a guest its title too, while the site lets them see titles
+// and its author doesn't keep their content from them. A frozen account is signed in already.
+async function forMembers(id: number, signedIn: boolean) {
+  const thread = await openableThreads(MEMBER)
+    .select(["threads.title", shownToGuests("threads.author_id").as("shown")])
+    .where("threads.id", "=", id)
+    .executeTakeFirst();
+  if (!thread) return null;
+  const { site } = await getSettings();
+  const details = { title: site.guest_titles && thread.shown ? thread.title : null };
+  return signedIn
+    ? new AppError(403, "forbidden", "仅成员可查看", { details })
+    : new AppError(401, "login_required", "仅成员可查看，请先登录", { details });
+}
+
+// One past the merged thread's last floor leads to its opening post. Only to who may open the thread
+// it is in now.
 async function mergedAway(id: number, floor: number, reader: Reader) {
   const now = await openableThreads(reader)
     .innerJoin("posts", "posts.thread_id", "threads.id")
@@ -181,19 +225,6 @@ async function boardLevel(id: number) {
     .where("threads.id", "=", id)
     .executeTakeFirst();
   return row?.read_level;
-}
-
-// A thread guests could read but for its author's switch: they are asked to log in rather than
-// told it is gone.
-async function keptFromGuests(id: number) {
-  const row = await openableThreads({ reach: 0, id: null, staff: false })
-    .innerJoin("users", "users.id", "threads.author_id")
-    .select("threads.id")
-    .where("threads.id", "=", id)
-    .where("boards.visibility", "=", "public")
-    .where("users.hide_from_guests", "=", true)
-    .executeTakeFirst();
-  return row !== undefined;
 }
 
 // Floors waiting for review or hidden show to moderators and their authors only.
@@ -292,7 +323,7 @@ export async function assertVisible(threadId: number, reader: Reader, floor = 1)
     ])
     .where("threads.id", "=", threadId)
     .executeTakeFirst();
-  if (!thread) throw (await mergedAway(threadId, floor, reader)) ?? threadNotFound();
+  if (!thread) throw await whyClosed(threadId, floor, reader);
   return thread;
 }
 

@@ -14,7 +14,7 @@ beforeAll(async () => {
   owner = await ownerSession();
 });
 
-function save(site: { banner?: string; qq_public?: boolean }) {
+function save(site: { banner?: string }) {
   return api.admin.settings.$patch({ json: { site } }, owner);
 }
 
@@ -30,24 +30,9 @@ describe("站点设置", () => {
     expect(await res.json()).toEqual({ banner: "周六晚上停机维护一小时" });
   });
 
-  test("QQ 号默认只给成员看，设为公开后访客也能看到，成员状态仍然不给", async () => {
-    const user = await createUser();
-    const profile = async () => {
-      const res = await api.users[":user"].$get({ param: { user: String(user.id) } });
-      if (!res.ok) throw new Error(`status ${res.status}`);
-      return res.json();
-    };
-    expect(await profile()).not.toHaveProperty("qq");
-    await save({ qq_public: true });
-    const shown = await profile();
-    expect(shown).toMatchObject({ qq: user.qq });
-    expect(shown).not.toHaveProperty("member_status");
-    await save({ qq_public: false });
-  });
-
   test("改了什么记进操作日志，带改前改后的值；邮箱密码只记哪个改了", async () => {
     await save({ banner: "旧公告" });
-    await save({ banner: "新公告", qq_public: false });
+    await save({ banner: "新公告" });
     const mailbox = { host: "smtp.qq.com", port: 465, secure: true, user: "a@qq.com" };
     await api.admin.settings.$patch(
       { json: { smtp: { accounts: [{ ...mailbox, password: "secret-1" }] } } },

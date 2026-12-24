@@ -32,6 +32,7 @@ import { listRoutes } from "./modules/threads/list-routes.ts";
 import { mergeRoutes } from "./modules/threads/merge-routes.ts";
 import { lotteryRoutes } from "./modules/threads/lottery-routes.ts";
 import { pollRoutes } from "./modules/threads/poll-routes.ts";
+import { admitPass } from "./modules/threads/passes.ts";
 import { postingRoutes } from "./modules/threads/posting-routes.ts";
 import { readingRoutes } from "./modules/threads/reading-routes.ts";
 import { reviewRoutes } from "./modules/threads/review-routes.ts";
@@ -145,6 +146,7 @@ export const app = new Hono<AppEnv>()
     bearerToken(c) || c.req.path === "/unsubscribe" ? next() : checkOrigin(c, next),
   )
   .use(authenticate)
+  .use(admitPass)
   .get("/sponsor/:file{(?:wechat|alipay)\\.png}", serveSponsorCode)
   // The plugin's (docs/api.md §4): bot tokens alone, whatever scope a route asks for. Members'
   // Agents and the pages have routes of their own. Turned away before the body is read or an

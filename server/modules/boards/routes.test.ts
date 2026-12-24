@@ -14,7 +14,7 @@ beforeAll(async () => {
   admin = as(await login((await createUser("admin")).id));
 });
 
-async function newBoard(change: { visibility?: "members" } = {}) {
+async function newBoard(change: { read_level?: number } = {}) {
   const slug = `b${++lastSlug}`;
   const res = await api.boards.$post({ json: { slug, name: `版块${lastSlug}`, ...change } }, admin);
   expect(res.status).toBe(201);
@@ -47,9 +47,9 @@ async function newThread(slug: string) {
 }
 
 describe("版块", () => {
-  test("仅成员版块：成员看得到；访客、冻结的账号和没有 read 范围的 bot 看不到", async () => {
+  test("要等级的版块：成员看得到；访客、冻结的账号和没有 read 范围的 bot 看不到", async () => {
     const open = await newBoard();
-    const closed = await newBoard({ visibility: "members" });
+    const closed = await newBoard({ read_level: 1 });
 
     const member = as(await login((await createUser()).id));
     const frozenUser = await createUser();

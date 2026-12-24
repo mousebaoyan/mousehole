@@ -2,16 +2,17 @@ import { testClient } from "hono/testing";
 import { beforeAll, describe, expect, test } from "vitest";
 import { as, createUser, login } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
+import { db } from "../../platform/db.ts";
 
 const api = testClient(app).api.v1;
 
+let admin = as("");
 let member = as("");
-const guest = { headers: {} };
 
 beforeAll(async () => {
-  const admin = as(await login((await createUser("admin")).id));
+  admin = as(await login((await createUser("admin")).id));
   await api.boards.$post({ json: { slug: "s", name: "搜索" } }, admin);
-  await api.boards.$post({ json: { slug: "in", name: "仅成员", visibility: "members" } }, admin);
+  await api.boards.$post({ json: { slug: "in", name: "L3 起", read_level: 3 } }, admin);
   member = as(await login((await createUser()).id));
 });
 
@@ -46,6 +47,12 @@ async function titles(q: string, who?: { headers: Record<string, string> }) {
   return (await find(q, who)).map((r) => r.thread.title);
 }
 
+async function similarTo(text: string) {
+  const res = await api.search.similar.$get({ query: { text } }, member);
+  if (!res.ok) throw new Error(`status ${res.status}`);
+  return (await res.json()).items;
+}
+
 describe("搜索", () => {
   test("中文按相邻的两个字匹配，多个词都要有；英文不分大小写；命中回复时带那一层和片段", async () => {
     const ecnu = await thread("华东师范大学夏令营经验", "流程和材料");
@@ -74,15 +81,20 @@ describe("搜索", () => {
     expect(await titles("7")).toEqual(["统计作业用什么写"]);
   });
 
-  test("删掉的回复搜不到；仅成员版块的只有成员搜得到；改过的内容按新的搜", async () => {
+  test("删掉的回复搜不到；只有成员能搜，等级不够的版块搜不到；改过的内容按新的搜", async () => {
     const id = await thread("关于导师选择", "先看组里的论文");
     const removed = await reply(id, "套磁信模板");
     await api.posts[":id"].$delete({ param: { id: String(removed) } }, member);
     expect(await titles("套磁信")).toEqual([]);
 
-    await thread("内部讨论贴", "只给群友看的经验", "in");
-    expect(await titles("内部讨论")).toEqual(["内部讨论贴"]);
-    expect(await titles("内部讨论", guest)).toEqual([]);
+    await db
+      .updateTable("threads")
+      .set((eb) => ({ board_id: eb.selectFrom("boards").select("id").where("slug", "=", "in") }))
+      .where("id", "=", await thread("内部讨论贴", "只给等级够的人看的经验"))
+      .execute();
+    expect(await titles("内部讨论", admin)).toEqual(["内部讨论贴"]);
+    expect(await titles("内部讨论")).toEqual([]);
+    expect((await api.search.$get({ query: { q: "内部讨论" } })).status).toBe(401);
 
     await api.threads[":id"].$patch(
       { param: { id: String(id) }, json: { title: "导师选择和套磁" } },
@@ -127,10 +139,7 @@ describe("搜索", () => {
 
   test("相似问题：用提问原文找到最像的帖子", async () => {
     const id = await thread("南京大学软件学院预推免面试问什么", "面试流程");
-    const res = await api.search.similar.$get({
-      query: { text: "请问南大软院的预推免面试一般问些什么？" },
-    });
-    const [best] = (await res.json()).items;
+    const [best] = await similarTo("请问南大软院的预推免面试一般问些什么？");
     expect(best.thread.id).toBe(id);
     expect(best.score).toBeGreaterThan(0);
     expect(best.score).toBeLessThan(1);
@@ -140,9 +149,7 @@ describe("搜索", () => {
     const asked = await thread("浙大计院夏令营机试考什么", "求问机试的题型和难度");
     const story = ["浙大的夏令营我也报了", "机试考了图论和动态规划", "计院的面试问了项目"];
     await thread("我的保研复盘", Array.from({ length: 40 }, (_, i) => story[i % 3]).join("，"));
-    const res = await api.search.similar.$get({
-      query: { text: "浙江大学计算机学院的夏令营机试都考些什么？" },
-    });
-    expect((await res.json()).items[0].thread.id).toBe(asked);
+    const [best] = await similarTo("浙江大学计算机学院的夏令营机试都考些什么？");
+    expect(best.thread.id).toBe(asked);
   });
 });

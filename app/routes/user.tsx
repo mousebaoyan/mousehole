@@ -27,10 +27,9 @@ import { ago, unixNow } from "~/time";
 import { RECENT_DAYS } from "../../server/modules/levels/rules.ts";
 import { CLEARABLE } from "../../server/modules/users/customization.ts";
 import { levelName, readTime, STAFF } from "../../server/platform/site.ts";
-import { apiContext, failure } from "../api.server.ts";
+import { apiContext, apiError, failure, toLogin } from "../api.server.ts";
 import type { Route } from "./+types/user.ts";
 import {
-  type LoaderData,
   PEOPLE,
   type PeopleList,
   ProfileLists,
@@ -88,7 +87,9 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
     // Only for the owner.
     tab === "visits" ? api.visits.$get({ param, query: { cursor } }) : null,
   ]);
-  if (!userRes.ok || !showcaseRes.ok) throw data("用户不存在", { status: 404 });
+  if (userRes.status === 401) return toLogin(request);
+  if (!userRes.ok) throw await apiError(userRes);
+  if (!showcaseRes.ok) throw await apiError(showcaseRes);
   const threads = threadsRes?.ok ? await threadsRes.json() : null;
   const posts = postsRes?.ok ? await postsRes.json() : null;
   const likes = likesRes?.ok ? await likesRes.json() : null;
@@ -162,37 +163,10 @@ function age(unix: number, now: number) {
 
 const ROLES: Record<string, string> = { admin: "管理员", moderator: "版主" };
 
-export default function User({ loaderData, actionData }: Route.ComponentProps) {
-  const { user } = loaderData;
-  if (!user.members_only) return <Profile {...loaderData} user={user} actionData={actionData} />;
-  // Someone who keeps their content from guests, seen by a guest (design §8.10).
-  return (
-    <header className="flex items-center gap-4 px-1 sm:gap-5">
-      <UserAvatar user={user} className="size-16 text-2xl sm:size-20 sm:text-3xl" frame />
-      <div className="min-w-0">
-        <h1 className="text-xl font-semibold break-all">{user.display_name}</h1>
-        <p className="mt-1 text-meta text-muted-foreground">
-          TA 的资料和发言仅成员可见，
-          <Link to="/login" className="text-primary hover:underline">
-            登录
-          </Link>
-          后查看
-        </p>
-      </div>
-    </header>
-  );
-}
-
-function Profile({
-  user,
-  showcase,
-  progress,
+export default function User({
+  loaderData: { user, showcase, progress, ...lists },
   actionData,
-  ...lists
-}: Omit<LoaderData, "user"> & {
-  user: ProfileUser;
-  actionData: Route.ComponentProps["actionData"];
-}) {
+}: Route.ComponentProps) {
   const self = useMe()?.id === user.id;
   const { stats } = user;
   const numbers = [
@@ -267,15 +241,12 @@ function ProfileHeader({
   const staff = me !== null && STAFF.includes(me.role);
   const self = me?.id === user.id;
   const relations = useRelations(user);
-  // What the group shows about them, only to members; the QQ number to guests too if the site
-  // says so.
+  // What the group shows about them.
   const facts: string[] = [];
-  if (typeof user.qq === "number") facts.push(`QQ ${user.qq}`);
+  if (user.qq !== null) facts.push(`QQ ${user.qq}`);
   if (user.card && user.card !== user.display_name) facts.push(`群名片 ${user.card}`);
-  if (typeof user.joined_at === "number") facts.push(`群龄 ${age(user.joined_at, now)}`);
-  if (typeof user.last_sent_at === "number") {
-    facts.push(`${ago(user.last_sent_at, now)}在群里发言`);
-  }
+  if (user.joined_at !== null) facts.push(`群龄 ${age(user.joined_at, now)}`);
+  if (user.last_sent_at !== null) facts.push(`${ago(user.last_sent_at, now)}在群里发言`);
   // With a background, a panel it lies under whole; its menus open past the panel's edge, so the
   // backdrop clips itself.
   return (
@@ -422,7 +393,7 @@ function Showcase({ html }: { html: string }) {
 }
 
 // The threads they pinned to their page, like a GitHub profile's.
-function Pins({ pins }: { pins: LoaderData["showcase"]["pins"] }) {
+function Pins({ pins }: { pins: Route.ComponentProps["loaderData"]["showcase"]["pins"] }) {
   return (
     <section aria-labelledby="pins">
       <h2 id="pins" className="flex items-center gap-1.5 px-1 text-sm font-medium">
@@ -457,7 +428,11 @@ function Pins({ pins }: { pins: LoaderData["showcase"]["pins"] }) {
 }
 
 // The next level's requirements with how far along they are, or what keeps L4 (design §6.6).
-function LevelProgress({ progress }: { progress: NonNullable<LoaderData["progress"]> }) {
+function LevelProgress({
+  progress,
+}: {
+  progress: NonNullable<Route.ComponentProps["loaderData"]["progress"]>;
+}) {
   const { level, locked, next } = progress;
   if (!next) {
     return locked ? (

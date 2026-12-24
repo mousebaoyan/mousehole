@@ -1,7 +1,7 @@
 import { sql, type RawBuilder } from "kysely";
 import { db } from "../../platform/db.ts";
-import { env } from "../../platform/env.ts";
 import { anonymousBrief, userBriefs } from "../users/service.ts";
+import { passLink } from "../threads/passes.ts";
 import { isAnswer, isPublic, isShown } from "../threads/visibility.ts";
 
 // A week of the forum, for the plugin's weekly poster in the groups (design §8.15). Only boards
@@ -124,7 +124,7 @@ export async function weeklyStats(until: Date) {
     const t = thread.get(id);
     if (!t) throw new Error(`Thread ${id} was not looked up`);
     return {
-      thread: { id, title: t.title, url: `${env.PUBLIC_URL}/t/${id}` },
+      thread: { id, title: t.title, url: passLink(id) },
       board: { slug: t.slug, name: t.name },
       author: t.author_anonymous ? anonymousBrief(1) : person(t.author_id),
       count,

@@ -97,7 +97,8 @@ export function countVisits(fetched: Set<string>) {
       // Pages from the guest page cache never reach the session lookup.
       user_id: c.var.viewer?.id ?? null,
       referrer: referer && referer.origin !== SITE ? referer.hostname : null,
-      landing: page,
+      // The bot's link to a thread leads to the same page as its own address (design §8.10).
+      landing: page.replace(/^(\/t\/\d+)\/\w{8}$/, "$1"),
     });
   });
 }

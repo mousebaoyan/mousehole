@@ -21,7 +21,13 @@ import { describeIssue } from "./validation.ts";
 z.config({ ...z.locales.zhCN(), customError: describeIssue });
 
 export type AppEnv = {
-  Variables: { viewer: Viewer | null; sessionId: number | null; token: Token | null };
+  Variables: {
+    viewer: Viewer | null;
+    sessionId: number | null;
+    token: Token | null;
+    // The thread a link from the bot opens to whoever has it (threads/passes.ts).
+    pass: number | null;
+  };
 };
 
 export const ErrorSchema = z
@@ -112,6 +118,11 @@ export function authorizeMember(c: Asking) {
   return viewer;
 }
 
+// For what is shown of someone on their page: members see it, and a frozen account its own.
+export function authorizeToSee(c: Asking, userId: number) {
+  if (authorize(c, "read").id !== userId) authorizeMember(c);
+}
+
 export function authorizeOwner(c: Asking) {
   return checkOwner(c.var.viewer, c.var.token);
 }
@@ -141,8 +152,8 @@ export function can(c: Asking, need: Scope) {
 }
 
 export function readerOf(c: Asking): Reader {
-  const { viewer, token } = c.var;
-  return { reach: reachOf(viewer, token), id: viewer?.id ?? null, staff: can(c, "moderate") };
+  const { viewer, token, pass } = c.var;
+  return { reach: reachOf(viewer, token), id: viewer?.id ?? null, staff: can(c, "moderate"), pass };
 }
 
 // The viewer as threads/rights.ts asks for them.

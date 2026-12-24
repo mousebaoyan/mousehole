@@ -196,17 +196,6 @@ describe("发帖和回复", () => {
 });
 
 describe("读帖子", () => {
-  test("仅成员版块的帖子，访客打不开", async () => {
-    const board = await newBoard({ visibility: "members" });
-    const thread = await newThread(board);
-    const param = { id: String(thread) };
-    expect((await api.threads[":id"].$get({ param })).status).toBe(404);
-    expect((await api.threads[":id"].posts.$get({ param, query: {} })).status).toBe(404);
-    expect((await api.threads[":id"].$get({ param }, member)).status).toBe(200);
-    const listed = await list({});
-    expect(listed.items.map((t) => t.id)).not.toContain(thread);
-  });
-
   test("ID、楼层、游标和时间超出数据库能存的范围时是请求有误，不是服务器出错", async () => {
     const thread = String(await newThread(await newBoard()));
     const { token } = await createBotToken(
@@ -226,7 +215,7 @@ describe("读帖子", () => {
         api.threads[":id"].posts.$get({ param: { id: thread }, query: { after: "9999999999" } }),
         api.threads.$get({ query: { cursor: "99999999999999999999_1" } }),
         api.threads.$get({ query: { view: "created", cursor: "9999999999" } }),
-        api.users[":user"].$get({ param: { user: "9999999999" } }),
+        api.users[":user"].$get({ param: { user: "9999999999" } }, member),
         api.bot.bounties.$get(
           { query: { since: "99999999999999" } },
           { headers: { authorization: `Bearer ${token}` } },

@@ -22,7 +22,7 @@ import {
 import { pageTitle } from "~/share-meta";
 import { useEffect, useRef } from "react";
 import { data, Link, NavLink, Outlet, redirect, useLocation } from "react-router";
-import { apiContext } from "../../api.server.ts";
+import { apiContext, toLogin } from "../../api.server.ts";
 import { cn } from "~/cn";
 import { Logo } from "~/components/logo";
 import { PageTransition } from "~/components/page-transition";
@@ -78,7 +78,7 @@ function opens(page: (typeof pages)[number], rank: Rank, pending: number | null)
 export async function loader({ context, request }: Route.LoaderArgs) {
   const api = context.get(apiContext);
   const res = await api.me.$get();
-  if (!res.ok) return redirect("/login");
+  if (!res.ok) return toLogin(request);
   const { role } = await res.json();
   const rank = RANKS.find((r) => r === role);
   if (!rank) throw data("仅版主、管理员和站长可以进入管理后台", { status: 403 });

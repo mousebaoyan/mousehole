@@ -1,6 +1,6 @@
 import { pageTitle } from "~/share-meta";
 import { data, Form, redirect, useNavigation } from "react-router";
-import { apiContext } from "../api.server.ts";
+import { apiContext, toLogin } from "../api.server.ts";
 import { LogoMark } from "~/components/logo";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
@@ -11,10 +11,6 @@ export function meta() {
   return [{ title: pageTitle("授权应用") }];
 }
 
-function toLogin(url: URL) {
-  return redirect(`/login?next=${encodeURIComponent(url.pathname + url.search)}`);
-}
-
 // Where an app sends the browser to log in with the forum (docs/api.md §8.3). Our own sites get
 // no page to approve on: the browser goes straight back, or to the login page first. An Agent is
 // shown here for the member to allow.
@@ -23,7 +19,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const query = Object.fromEntries(url.searchParams);
   const api = context.get(apiContext);
   const res = await api.oauth.authorize.$get({ query });
-  if (res.status === 401) return toLogin(url);
+  if (res.status === 401) return toLogin(request);
   if (!res.ok) return data({ error: (await res.json()).error.message, agent: null }, res.status);
   const checked = await res.json();
   if ("redirect_url" in checked) return redirect(checked.redirect_url);
@@ -51,7 +47,7 @@ export async function action({ request, context }: Route.ActionArgs) {
     },
   });
   // Logged out on another tab while the page was open.
-  if (res.status === 401) return toLogin(url);
+  if (res.status === 401) return toLogin(request);
   if (!res.ok) return data({ error: (await res.json()).error.message }, res.status);
   return redirect((await res.json()).redirect_url);
 }

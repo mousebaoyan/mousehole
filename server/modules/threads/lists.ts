@@ -4,7 +4,13 @@ import { GUEST } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { getBoard, getTagId } from "../boards/service.ts";
-import { needsLevelToRead, selectThreads, visibleThreads, withUsers } from "./service.ts";
+import {
+  listedThreads,
+  needsLevelToRead,
+  selectThreads,
+  visibleThreads,
+  withUsers,
+} from "./service.ts";
 import { isPublic } from "./visibility.ts";
 
 export const PAGE_SIZE = 30;
@@ -131,7 +137,8 @@ export async function listPins(reach: number, ids: number[]) {
 // Cursors: the last thread's ID for `created`, an offset for `hot`, otherwise the time the list
 // is ordered by (last activity, or when the reader bookmarked or last read it) in microseconds and
 // the ID. An ID or offset has at most 9 digits, as the integer it is compared with holds. The
-// reader's own lists are empty for guests.
+// reader's own lists are empty for guests, who find threads in the others that they can't open: who
+// wrote those isn't for them (list-routes.ts).
 export async function listThreads(
   reach: number,
   userId: number | null,
@@ -154,7 +161,7 @@ export async function listThreads(
         ? "mine.last_read_at"
         : "threads.last_post_at";
 
-  let query = selectThreads(visibleThreads(reach), userId)
+  let query = selectThreads(await listedThreads(reach), userId)
     // Microseconds, exact for PostgreSQL timestamps, unlike a JavaScript Date.
     .select(sql<number>`(extract(epoch FROM ${sql.ref(time)}) * 1000000)::bigint`.as("micros"))
     .where(inScope(scope))
@@ -230,7 +237,8 @@ export async function listThreads(
 // What someone missed: the threads started since then, those with the most going on first, weighed
 // as hot lists weigh them but not by age. A week at most.
 export async function listNewThreads(reach: number, userId: number | null, since: Date) {
-  const started = visibleThreads(reach).where(
+  const listed = await listedThreads(reach);
+  const started = listed.where(
     "threads.created_at",
     ">",
     sql<Date>`greatest(${since}, now() - interval '7 days')`,
@@ -253,7 +261,8 @@ export async function countTabs(
   userId: number,
   filter: { board?: string; tag?: string },
 ) {
-  return visibleThreads(reach)
+  const listed = await listedThreads(reach);
+  return listed
     .leftJoin("thread_users as mine", (join) =>
       join.onRef("mine.thread_id", "=", "threads.id").on("mine.user_id", "=", userId),
     )
@@ -268,12 +277,13 @@ export async function countTabs(
 
 // How many threads the reader's own lists have, for the sidebar (design §9).
 export async function countMine(reach: number, userId: number) {
+  const listed = await listedThreads(reach);
   const [{ posted }, mine] = await Promise.all([
-    visibleThreads(reach)
+    listed
       .select(sql<number>`count(*)::integer`.as("posted"))
       .where("threads.id", "in", postedIn(userId))
       .executeTakeFirstOrThrow(),
-    visibleThreads(reach)
+    listed
       .innerJoin("thread_users as mine", (join) =>
         join.onRef("mine.thread_id", "=", "threads.id").on("mine.user_id", "=", userId),
       )

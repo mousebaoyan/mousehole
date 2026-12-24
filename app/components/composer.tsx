@@ -30,6 +30,7 @@ import { toast } from "~/components/ui/toast";
 import { useMe } from "~/forum";
 import { useHydrated } from "~/hydrated";
 import { LeavingContext, outsideForum, useCloseGuard, useLeaveGuard } from "~/leave-guard";
+import { loginPath } from "~/login";
 
 // The drafts on the server as the forum layout lists them.
 type DraftList = { thread: ThreadRef | null }[];
@@ -221,7 +222,7 @@ export function ComposerProvider({
 
   async function open(target: ComposerTarget, collapsed = false) {
     if (!me) {
-      void navigate("/login");
+      void navigate(loginPath(location));
       return;
     }
     if (held) return;

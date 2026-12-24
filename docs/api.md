@@ -9,7 +9,8 @@
 - **正文**：楼层默认只带渲染好的 `html`；带 `?body=markdown` 时改为只带 Markdown 原文 `body`，网页编辑时用。
 - **认证**：网页用 Cookie 会话（名为 `session`，HttpOnly、SameSite=Lax，90 天有效，超过一小时没用过的会话在下次使用时续期）；bot 用 `Authorization: Bearer <token>`；成员的 Agent 和自家应用用成员的令牌，也放在 `Authorization: Bearer` 里，见[第 8 节](#8-令牌授权和-mcp)。
 - **指代用户**：路径、请求头和请求体里的用户，可以写论坛用户 ID（`123`），也可以写 QQ 号（`qq:123456789`）。
-- **QQ 号**：返回给已登录的成员、bot 和管理员；访客和冻结的账号看不到（站点设置可以改成公开）。
+- **QQ 号**：返回给已登录的成员、bot 和管理员；访客和冻结的账号看不到。
+- **帖子的链接**：给 bot 的帖子链接（帖子详情、事件、悬赏、投票汇总、新回答和周榜里的 `url`）末尾带通行码，群里没登录的人 7 天内也打得开，插件原样发出去，不自己拼（[总体设计 §8.10](design.md#810-可见范围)）。打开这种链接的网页和 App 取内容时，把通行码放在请求头 `X-Pass: {帖子 ID}.{通行码}` 里。
 - **分页**：列表返回 `{ "items": [...], "next_cursor": "..." }`，取下一页时带 `?cursor=`。帖子里的楼层不用游标，按楼层号取，见[接口清单 · 楼层](endpoints.md#楼层)。
 - **错误**：HTTP 状态码加 `{ "error": { "code": "thread_locked", "message": "帖子已锁定" } }`。`code` 固定不变，插件据此判断；`message` 给人看，以后可能调整。各接口都可能返回的错误码：`invalid_request`（400，参数不对，`message` 是一句写明哪个字段的话，可以直接转给群友）、`unauthorized`（401，没有登录）、`forbidden`（403，没有权限）、`level_required`（403，等级不够：L0 的链接数和每天的帖子、回复数，L2 才能发投票帖和抽奖帖，版块的阅读和发帖门槛，抽奖的参与等级；`message` 里有要几级）、`not_found`（404；找的是哪一种对象时写明，如 `thread_not_found`、`post_not_found`、`user_not_found`、`tag_not_found`、`badge_not_found`、`boost_not_found`、`option_not_found`、`report_not_found`、`suggestion_not_found`）、`internal_error`（500）。
 - **限流**：按 IP、用户和 token 分别限流，超出时返回 `429 rate_limited` 和 `Retry-After`（秒）。
@@ -101,7 +102,7 @@ token 由站长在后台创建，只显示一次。每个 token 绑定一个 bot
 几个接口共同的规则：
 
 - **登录方式**：三种登录方式都可以在后台单独关闭，关闭后对应接口返回 `403 login_method_disabled`。代表成员登录的两个 bot 接口必须带 `X-Act-As`，否则返回 `400 act_as_required`。
-- **冻结**：冻结的账号可以登录，但只能使用权限是「访客」和「已登录」的接口，看到的内容和访客一样。
+- **冻结**：冻结的账号可以登录，但只能使用权限是「访客」和「已登录」的接口，看到的内容和访客一样；权限是「成员、本人」的只看得到自己的。
 - **禁言**：禁言中的成员发帖、回复、编辑、点赞、短评、投票、上传图片和预览返回 `403 muted`，`message` 里有到期时间；收藏、关注、读通知等不受影响。
 - **封禁**：封禁中的账号建立会话时返回 `403 banned`，bot 确认口令、签发链接时也会提前拒绝；bot 代表被封禁的人做写操作同样返回 `403 banned`。
 - **审核**：审核通过或隐藏内容，用 `PATCH /threads/{id}` 或 `PATCH /posts/{id}` 修改 `status`：待审核的改成 `visible` 是通过，改成 `hidden` 是不通过；公开的可以隐藏，隐藏的可以恢复。内容公开时才算进计数、列表和搜索，第一次公开时产生 `thread.created` 或 `post.created`，相关的人收到通知；隐藏时从计数里扣掉，产生带 `reason` 的 `post.deleted`。每次改动都通知作者，记操作日志。
@@ -188,7 +189,7 @@ Last-Event-ID: 1023
 
 id: 1024
 event: post.created
-data: {"post":{…},"thread":{…},"author":{…},"url":"https://bbs.mousebaoyan.cn/t/42?floor=3"}
+data: {"post":{…},"thread":{…},"author":{…},"url":"https://bbs.mousebaoyan.cn/t/42/8f3kq2zd?floor=3"}
 ```
 
 - 带 `Last-Event-ID`（或 `?after=`）时，先补发之后的事件，再实时推送；都不带时只推新事件。
@@ -353,7 +354,7 @@ Content-Type: application/json
 HTTP/1.1 201 Created
 Content-Type: application/json
 
-{ "id": 42, "kind": "question", "title": "rank 30% 能冲夏令营吗", "url": "https://bbs.mousebaoyan.cn/t/42", "excerpt": "……", … }
+{ "id": 42, "kind": "question", "title": "rank 30% 能冲夏令营吗", "url": "https://bbs.mousebaoyan.cn/t/42/8f3kq2zd", "excerpt": "……", … }
 ```
 
 返回的是帖子详情；主楼用 `GET /threads/42/posts` 取，第一项就是。

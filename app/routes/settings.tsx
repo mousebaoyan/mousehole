@@ -1,8 +1,8 @@
 import { AppWindow, Copy, Download, KeyRound, LogOut, Monitor } from "~/components/icons";
 import { pageTitle } from "~/share-meta";
 import { useEffect, useRef, useState } from "react";
-import { redirect, useFetcher, useRevalidator } from "react-router";
-import { apiContext, failure } from "../api.server.ts";
+import { useFetcher, useRevalidator } from "react-router";
+import { apiContext, failure, toLogin } from "../api.server.ts";
 import { SITE_URL } from "../site.server.ts";
 import { browserApi } from "~/browser-api";
 import { Check, Field, readForm, Section, Time } from "~/components/form-parts";
@@ -57,7 +57,7 @@ const SECTIONS = {
   export: { id: "export", title: "导出" },
 };
 
-export async function loader({ context }: Route.LoaderArgs) {
+export async function loader({ request, context }: Route.LoaderArgs) {
   const api = context.get(apiContext);
   const [settings, sessions, tokens, me] = await Promise.all([
     api.me.settings.$get(),
@@ -65,16 +65,15 @@ export async function loader({ context }: Route.LoaderArgs) {
     api.me.tokens.$get(),
     api.me.$get(),
   ]);
-  if (!settings.ok || !sessions.ok || !tokens.ok || !me.ok) return redirect("/login");
+  if (!settings.ok || !sessions.ok || !tokens.ok || !me.ok) return toLogin(request);
   // Their card as others see it, which the 个性化 preview dresses.
   const card = await api.users[":user"].$get({ param: { user: String((await me.json()).id) } });
   if (!card.ok) throw new Error("Card failed");
-  const profile = await card.json();
   return {
     settings: await settings.json(),
     sessions: (await sessions.json()).items,
     tokens: (await tokens.json()).items,
-    profile: profile.members_only ? null : profile,
+    profile: await card.json(),
     now: unixNow(),
     site: SITE_URL,
   };
@@ -245,7 +244,7 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
             <Check
               name="hide_from_guests"
               label="我的内容仅成员可见"
-              hint="未登录的访客和搜索引擎将看不到你发布的帖子、回复和短评（包括以前发布的），你的主页只显示名字和头像"
+              hint="未登录的访客将看不到你的帖子标题，以及你在公开版块中的回复和短评（包括以前发布的）"
               checked={settings.hide_from_guests}
             />
             <Check

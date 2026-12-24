@@ -1,8 +1,8 @@
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { db } from "../../platform/db.ts";
-import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
+import { passLink } from "../threads/passes.ts";
 import { isPublic } from "../threads/visibility.ts";
 
 // QQ messages in one chat: a group, or a private chat with someone. A floor archived from a
@@ -130,6 +130,6 @@ export async function newAnswers(since: Date, until: Date) {
     asker: { id: r.asker_id, display_name: r.display_name, qq: r.qq },
     source: { chat_id: r.chat_id, message_id: r.message_id },
     count: r.count,
-    url: `${env.PUBLIC_URL}/t/${r.id}?floor=${r.floor}`,
+    url: passLink(r.id, r.floor),
   }));
 }

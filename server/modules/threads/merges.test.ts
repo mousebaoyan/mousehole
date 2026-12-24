@@ -4,8 +4,8 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { as, countsKept, createUser, inTurn, login } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
-import { env } from "../../platform/env.ts";
 import { setLastPost } from "./counters.ts";
+import { passLink } from "./passes.ts";
 
 afterAll(countsKept);
 
@@ -262,7 +262,7 @@ describe("合并帖子", () => {
     expect(event.data).toMatchObject({
       thread_id: gone.id,
       into: { id: kept.id },
-      url: `${env.PUBLIC_URL}/t/${kept.id}?floor=2`,
+      url: passLink(kept.id, 2),
     });
   });
 

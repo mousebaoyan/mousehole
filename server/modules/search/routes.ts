@@ -1,13 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { reachOf } from "../../platform/access.ts";
-import { isCrawler } from "../../platform/crawlers.ts";
-import {
-  clientIp,
-  createRouter,
-  errorResponse,
-  jsonResponse,
-  pageOf,
-} from "../../platform/http.ts";
+import { createRouter, errorResponse, jsonResponse, pageOf } from "../../platform/http.ts";
 import { createRoute, may } from "../../platform/route.ts";
 import { getBoard, getTagId } from "../boards/service.ts";
 import { threadJson, ThreadSchema } from "../threads/schemas.ts";
@@ -45,7 +38,7 @@ export const SearchQuery = z.object({
 
 export const searchRoutes = createRouter()
   .openapi(
-    createRoute(may.guest, {
+    createRoute(may.member, {
       method: "get",
       path: "/search",
       summary: "搜索帖子和回复",
@@ -65,6 +58,8 @@ export const searchRoutes = createRouter()
             }),
           ),
         ),
+        401: errorResponse("未登录"),
+        403: errorResponse("不是成员"),
         404: errorResponse("版块、标签或用户不存在"),
       },
     }),
@@ -82,7 +77,7 @@ export const searchRoutes = createRouter()
       const { hits, next_cursor } = await search(reach, q, filter, cursor);
       const threads = await threadsByIds(
         reach,
-        viewer?.id ?? null,
+        viewer.id,
         hits.map((h) => h.thread_id),
       );
       const items = hits.flatMap((h) => {
@@ -90,25 +85,22 @@ export const searchRoutes = createRouter()
         return thread
           ? [
               {
-                thread: threadJson(thread, viewer !== null),
+                thread: threadJson(thread, true),
                 post: { id: h.post_id, floor: h.floor },
                 snippet: h.snippet,
               },
             ]
           : [];
       });
-      // Searches people start on the site; not bots, crawlers or the owner.
-      const searcher = viewer ? `user ${viewer.id}` : clientIp(c);
-      const userAgent = c.req.header("user-agent") ?? "";
-      const person = userAgent !== "" && !isCrawler(userAgent) && viewer?.role !== "owner";
-      if (!token && cursor === 0 && searcher !== null && person) {
-        await recordSearch(searcher, q, items.length === 0);
+      // Searches people start on the site; not bots or the owner.
+      if (!token && cursor === 0 && viewer.role !== "owner") {
+        await recordSearch(viewer.id, q, items.length === 0);
       }
       return c.json({ items, next_cursor }, 200);
     },
   )
   .openapi(
-    createRoute(may.guest, {
+    createRoute(may.member, {
       method: "get",
       path: "/search/similar",
       summary: "相似问题",
@@ -122,6 +114,8 @@ export const searchRoutes = createRouter()
             items: z.array(z.object({ thread: ThreadSchema, score: z.number() })),
           }),
         ),
+        401: errorResponse("未登录"),
+        403: errorResponse("不是成员"),
       },
     }),
     async (c) => {
@@ -130,12 +124,12 @@ export const searchRoutes = createRouter()
       const found = await similar(reach, c.req.valid("query").text);
       const threads = await threadsByIds(
         reach,
-        viewer?.id ?? null,
+        viewer.id,
         found.map((f) => f.thread_id),
       );
       const items = found.flatMap((f) => {
         const thread = threads.get(f.thread_id);
-        return thread ? [{ thread: threadJson(thread, viewer !== null), score: f.score }] : [];
+        return thread ? [{ thread: threadJson(thread, true), score: f.score }] : [];
       });
       return c.json({ items }, 200);
     },

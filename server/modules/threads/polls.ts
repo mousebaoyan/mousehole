@@ -2,11 +2,11 @@ import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import type { Actor } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
-import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import { recordAudit } from "../audit/service.ts";
 import { userBriefs } from "../users/service.ts";
 import { lockThread } from "./lock.ts";
+import { passLink } from "./passes.ts";
 import { isPublic } from "./visibility.ts";
 import type { PollSpec } from "./types.ts";
 import { assertAllowed, pollNotFound, threadRules, type Who } from "./rights.ts";
@@ -258,6 +258,6 @@ export async function listNewPolls(since: Date, until: Date) {
   return rows.map((r) => ({
     thread: { id: r.id, title: r.title },
     voters: r.voter_count,
-    url: `${env.PUBLIC_URL}/t/${r.id}`,
+    url: passLink(r.id),
   }));
 }

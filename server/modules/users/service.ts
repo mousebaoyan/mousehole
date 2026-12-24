@@ -191,7 +191,7 @@ const USER_STATUS = sql<{ emoji: string; text: string } | null>`CASE
 
 // What the profile card and the user's page show; see design §6.1 and §9. `viewerId` is for
 // whether the reader follows and has endorsed them.
-export async function getUser(ref: UserRef, viewerId: number | null) {
+export async function getUser(ref: UserRef, viewerId: number) {
   const row = await withHomeGroup()
     .select((eb) => [
       "users.id",
@@ -213,7 +213,6 @@ export async function getUser(ref: UserRef, viewerId: number | null) {
       "users.background_version",
       "users.background_opacity",
       boughtWorn("background").as("background_bought"),
-      "users.hide_from_guests",
       "users.relations_public",
       "users.qq",
       "users.member_status",
@@ -289,14 +288,7 @@ function frameOf(key: string | null, bought: boolean) {
 
 // For what guests get: leaves out what people who keep their content from guests wrote, given the
 // column holding the writer's user ID (design §8.10).
-export function shownToGuests(
-  column:
-    | "threads.author_id"
-    | "posts.author_id"
-    | "boosts.user_id"
-    | "user_badges.user_id"
-    | "sponsorships.user_id",
-) {
+export function shownToGuests(column: "threads.author_id" | "posts.author_id" | "boosts.user_id") {
   return sql<boolean>`NOT EXISTS (SELECT 1 FROM users
     WHERE users.id = ${sql.ref(column)} AND users.hide_from_guests)`;
 }

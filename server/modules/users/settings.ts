@@ -294,7 +294,7 @@ export async function clearCustomization(
 export async function getShowcase(ref: UserRef) {
   const { showcase, ...rest } = await db
     .selectFrom("users")
-    .select(["showcase", "pins", "hide_from_guests"])
+    .select(["id", "showcase", "pins"])
     .where((eb) => ("id" in ref ? eb("id", "=", ref.id) : eb("qq", "=", ref.qq)))
     .executeTakeFirstOrThrow(userNotFound);
   const html = showcase && (await renderMarkdown(showcase, async () => new Map())).html;

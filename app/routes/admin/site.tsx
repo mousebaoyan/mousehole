@@ -24,7 +24,7 @@ export async function action({ request, context }: Route.ActionArgs) {
     json: {
       site: {
         banner: field("banner"),
-        qq_public: on("qq_public"),
+        guest_titles: on("guest_titles"),
         summaries: on("summaries"),
       },
       login: {
@@ -55,10 +55,10 @@ export default function Site({
           </Field>
           <div>
             <Check
-              name="qq_public"
-              label="访客也能看到 QQ 号"
-              hint="默认仅成员和 bot 可见，开启后个人资料中的 QQ 号对所有人公开"
-              checked={site.qq_public}
+              name="guest_titles"
+              label="访客可以看到帖子标题"
+              hint="仅成员可看的版块，访客在列表中只看到标题，正文需要登录。关闭后标题也不显示，访客只能看到公开的版块"
+              checked={site.guest_titles}
             />
             <Check
               name="summaries"

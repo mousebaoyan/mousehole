@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Form, Link, useNavigation } from "react-router";
+import { Form, Link, useLocation, useNavigation } from "react-router";
 import { cn } from "~/cn";
 import { Badge, Check, choice, Field, readForm, Result } from "~/components/form-parts";
 import { ChevronDown, Copy, ExternalLink, HandHeart, Heart } from "~/components/icons";
@@ -11,9 +11,10 @@ import { Input } from "~/components/ui/input";
 import { toast } from "~/components/ui/toast";
 import { UserAvatar } from "~/components/user-avatar";
 import { useMe } from "~/forum";
+import { loginPath } from "~/login";
 import { pageTitle } from "~/share-meta";
 import { date, unixNow } from "~/time";
-import { apiContext, apiError } from "../api.server.ts";
+import { apiContext } from "../api.server.ts";
 import type { Route } from "./+types/sponsor.ts";
 import {
   codeImagePath,
@@ -46,10 +47,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     api.sponsorships.$get({ query: { cursor } }),
     api.me.sponsorships.$get(),
   ]);
-  if (!wall.ok) throw await apiError(wall);
   return {
     ...(await sponsor.json()),
-    wall: await wall.json(),
+    // Members only.
+    wall: wall.ok ? await wall.json() : null,
     // Signed in only.
     mine: mine.ok ? (await mine.json()).items : null,
     now: unixNow(),
@@ -128,7 +129,7 @@ export default function Sponsor({ loaderData, actionData }: Route.ComponentProps
           result={actionData?.intent === "register" ? undefined : actionData}
         />
       )}
-      <Wall items={wall.items} next={wall.next_cursor} now={now} />
+      {wall && <Wall items={wall.items} next={wall.next_cursor} now={now} />}
     </section>
   );
 }
@@ -196,6 +197,7 @@ function Pay({
   result,
 }: Pick<Loaded, "payee" | "codes"> & { pending: boolean; result: Answer }) {
   const me = useMe();
+  const here = useLocation();
   const available = METHODS.flatMap((method) => {
     const code = codes?.[method];
     return code ? [{ method, code }] : [];
@@ -227,7 +229,7 @@ function Pay({
             "仅成员可以赞助"
           ) : (
             <>
-              <Link to="/login" className="text-link hover:underline">
+              <Link to={loginPath(here)} className="text-link hover:underline">
                 登录
               </Link>
               后即可赞助
@@ -588,7 +590,7 @@ function Wall({
   next,
   now,
 }: {
-  items: Loaded["wall"]["items"];
+  items: NonNullable<Loaded["wall"]>["items"];
   next: string | null;
   now: number;
 }) {

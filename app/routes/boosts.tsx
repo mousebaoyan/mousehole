@@ -13,6 +13,7 @@ import { browserApi } from "~/browser-api";
 import { answered, useLoaded, useSavedValue, useSending } from "~/requests";
 import { confirmDialog } from "~/components/ui/dialog";
 import { toast } from "~/components/ui/toast";
+import { loginPath } from "~/login";
 
 const BOOST_MAX = 16;
 
@@ -193,7 +194,7 @@ export function BoostButton({
         aria-expanded={open}
         onClick={() => {
           if (!me) {
-            void navigate("/login");
+            void navigate(loginPath(location));
             return;
           }
           setText(mine ?? "");

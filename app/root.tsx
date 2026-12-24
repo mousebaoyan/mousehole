@@ -1,6 +1,5 @@
 import {
   isRouteErrorResponse,
-  Link,
   Links,
   Meta,
   Outlet,
@@ -15,7 +14,6 @@ import { browserApi } from "./browser-api.ts";
 import { LeavingContext, useLeaveQuestion } from "./leave-guard.ts";
 import { Nonce } from "./nonce.ts";
 import { SITE_URL } from "./site.server.ts";
-import { buttonVariants } from "~/components/ui/button";
 import { DialogHost } from "~/components/ui/dialog";
 import { Toaster } from "~/components/ui/toast";
 import { pageTitle } from "~/share-meta";
@@ -26,6 +24,10 @@ import { SITE_NAME, UMAMI } from "../server/platform/site.ts";
 // Runs before first paint so the page never flashes the wrong theme, or in the phone app the site's
 // own header (design §6.8). Same key as the main site.
 const themeScript = `if(/\\bMousepocket\\//.test(navigator.userAgent))document.documentElement.dataset.app="";try{document.documentElement.dataset.theme=localStorage.getItem("theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch{}`;
+
+// For the analytics, a thread opened by the bot's link is the same page as by its own address, and
+// the pass is no business of theirs (design §8.10).
+const umamiScript = `function withoutPass(type,payload){for(const k of["url","referrer"])payload[k]=payload[k]?.replace(/(\\/t\\/\\d+)\\/\\w{8}(?!\\w)/,"$1");return payload}`;
 
 export function loader() {
   return { site: SITE_URL };
@@ -63,14 +65,19 @@ export function Layout({ children }: { children: React.ReactNode }) {
         {site && <meta property="og:image" content={`${site}/logo.png`} />}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} />
         {site === UMAMI.site && (
-          // Without the query and hash: login links carry their token there, searches their words.
-          <script
-            defer
-            src={`${UMAMI.origin}/script.js`}
-            data-website-id={UMAMI.websiteId}
-            data-exclude-search="true"
-            data-exclude-hash="true"
-          />
+          <>
+            <script nonce={nonce} dangerouslySetInnerHTML={{ __html: umamiScript }} />
+            {/* Without the query and hash: login links carry their token there, searches their
+                words. */}
+            <script
+              defer
+              src={`${UMAMI.origin}/script.js`}
+              data-website-id={UMAMI.websiteId}
+              data-exclude-search="true"
+              data-exclude-hash="true"
+              data-before-send="withoutPass"
+            />
+          </>
         )}
         <Meta />
         <Links />
@@ -108,7 +115,6 @@ export default function App() {
 }
 
 const TITLES: Partial<Record<number, string>> = {
-  401: "登录后查看",
   403: "无访问权限",
   404: "页面不存在",
 };
@@ -128,11 +134,6 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
       <title>{pageTitle(title)}</title>
       <h1 className="text-2xl font-semibold">{title}</h1>
       <p className="mt-2 text-muted-foreground">{detail}</p>
-      {response?.status === 401 && (
-        <Link to="/login" className={buttonVariants({ className: "mt-4" })}>
-          登录
-        </Link>
-      )}
     </main>
   );
 }

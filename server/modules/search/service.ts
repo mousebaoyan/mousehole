@@ -1,6 +1,5 @@
 import { sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
-import { GUEST } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
 import { plainText } from "../../platform/markdown.ts";
 import {
@@ -12,7 +11,6 @@ import {
   terms,
 } from "../../platform/search-terms.ts";
 import { readable } from "../boards/service.ts";
-import { shownToGuests } from "../users/service.ts";
 import { isoDay, TODAY } from "../../platform/beijing.ts";
 import { isShown } from "../threads/visibility.ts";
 
@@ -63,9 +61,8 @@ export async function indexMissingPosts() {
 const PAGE = 20;
 const SIMILAR = 5;
 
-// Posts people may see: published, not deleted, in a thread and board they can open, and for
-// guests not by someone who keeps their content from them. The same rules as the threads
-// module's lists.
+// Posts members may see: published, not deleted, in a thread and board they can open. The same
+// rules as the threads module's lists.
 function visiblePosts(reach: number) {
   return db
     .selectFrom("post_search")
@@ -73,10 +70,7 @@ function visiblePosts(reach: number) {
     .innerJoin("threads", "threads.id", "posts.thread_id")
     .innerJoin("boards", "boards.id", "threads.board_id")
     .where(isShown("posts", "threads"))
-    .where(readable(reach))
-    .$if(reach === GUEST, (qb) =>
-      qb.where(shownToGuests("threads.author_id")).where(shownToGuests("posts.author_id")),
-    );
+    .where(readable(reach));
 }
 
 export const SORTS = ["relevance", "created", "last_post", "hot"] as const;
@@ -212,19 +206,18 @@ export async function similar(reach: number, text: string) {
 }
 
 // ---- Search terms for the admin's stats (design §10.1): what is searched for on the site and
-// how often nothing is found, without who. Each searcher counts once a Beijing day for a term, so
+// how often nothing is found, without who. Each person counts once a Beijing day for a term, so
 // that changing the filters or the order doesn't count again; who that was is kept in memory only.
 
 const KEEP_DAYS = 400;
 
 let searched = { day: "", by: new Set<string>() };
 
-// `searcher` tells one person from another: a user ID, or a guest's address.
-export async function recordSearch(searcher: string, q: string, empty: boolean) {
+export async function recordSearch(userId: number, q: string, empty: boolean) {
   const term = q.trim().replace(/\s+/g, " ").toLowerCase();
   const day = isoDay(new Date());
   if (searched.day !== day) searched = { day, by: new Set() };
-  const key = `${searcher} ${term}`;
+  const key = `${userId} ${term}`;
   if (searched.by.has(key)) return;
   searched.by.add(key);
   await sql`INSERT INTO search_terms AS s (day, term, searches, empty)

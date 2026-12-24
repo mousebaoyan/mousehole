@@ -12,7 +12,7 @@ import type { ThreadDetail } from "~/api-types";
 import { usePostableBoards } from "~/forum";
 import { pageTitle } from "~/share-meta";
 import { stamp, unixNow } from "~/time";
-import { apiContext } from "../api.server.ts";
+import { apiContext, toLogin } from "../api.server.ts";
 import type { Route } from "./+types/thread-merge.ts";
 import { whyUnmergeable } from "../../server/modules/threads/merge-rules.ts";
 import { STAFF } from "../../server/platform/site.ts";
@@ -34,7 +34,7 @@ function threadIdOf(ref: string) {
 export async function loader({ params, request, context }: Route.LoaderArgs) {
   const api = context.get(apiContext);
   const me = await api.me.$get();
-  if (!me.ok) return redirect("/login");
+  if (!me.ok) return toLogin(request);
   if (!STAFF.includes((await me.json()).role)) {
     throw data("只有版主可以合并帖子", { status: 403 });
   }

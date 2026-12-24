@@ -109,14 +109,14 @@ test("站长设公告，管理员建版块、发帖再回复，从通知打开�
 });
 
 test("成员翻过的列表，退出后后退，访客看不到只对成员开放的帖子", async ({ page }) => {
-  // More questions than a page holds in a board only members read, and one anyone reads.
+  // More questions than a page holds in a board guests aren't told of, and one anyone reads.
   const db = new Client({ connectionString: SERVER_ENV.DATABASE_URL });
   await db.connect();
   await db.query(`
     WITH author AS (INSERT INTO users (qq, display_name) VALUES (20001, '提问的人') RETURNING id),
       added AS (
-        INSERT INTO boards (slug, name, visibility)
-        VALUES ('inner', '内部', 'members'), ('open', '公开', 'public') RETURNING id, slug)
+        INSERT INTO boards (slug, name, visibility, read_level)
+        VALUES ('inner', '内部', 'members', 1), ('open', '公开', 'public', 0) RETURNING id, slug)
     INSERT INTO threads (board_id, author_id, title, last_poster_id, kind, created_at, last_post_at)
     SELECT added.id, author.id, title, author.id, 'question', at, at
     FROM author, added, LATERAL (
@@ -364,7 +364,7 @@ test("图片上传时接着写的标题和正文都在；没保存的编辑先�
   await page.getByRole("button", { name: "我的账号" }).click();
   await page.getByRole("button", { name: "退出" }).click();
   await page.getByRole("button", { name: "放弃修改并离开" }).click();
-  await expect(page.getByRole("link", { name: "登录" })).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("link", { name: "登录" })).toBeVisible();
   await expect(editor).toHaveCount(0);
 });
 
@@ -407,7 +407,7 @@ test("刚写的草稿，马上退出登录或者发布中关掉标签页，都�
   await out;
   await expect(writing).not.toBeEditable();
   leaving.resolve();
-  await expect(page.getByRole("link", { name: "登录" })).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("link", { name: "登录" })).toBeVisible();
   await signIn(page, ["--qq", "10001"]);
   await page.goto("/drafts");
   await expect(page.getByText("退出前写的，又改了改")).toBeVisible();

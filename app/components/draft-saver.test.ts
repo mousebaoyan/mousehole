@@ -18,6 +18,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   server = new Map();
   requests = [];
+  vi.stubGlobal("location", new URL("http://localhost/"));
   vi.stubGlobal("fetch", (url: string, init: Sent) => {
     const { promise, resolve, reject } = Promise.withResolvers<Response>();
     init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));

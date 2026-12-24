@@ -3,7 +3,7 @@ import { cn } from "~/cn";
 import { ChevronDown } from "~/components/icons";
 import { Backdrop } from "~/components/backdrop";
 import { BadgeChip } from "~/components/badge-chip";
-import { FullCard, type FullProfile } from "~/components/user-card";
+import { ProfileCard, type Profile } from "~/components/user-card";
 import { UserAvatar } from "~/components/user-avatar";
 import { UserBadges } from "~/components/user-badges";
 import { StatusLine } from "~/components/user-status";
@@ -95,7 +95,7 @@ function useFormLooks(root: RefObject<HTMLElement | null>) {
 }
 
 // The card as the form would save it.
-function fromForm(profile: FullProfile, settings: Settings, looks: Looks): FullProfile {
+function fromForm(profile: Profile, settings: Settings, looks: Looks): Profile {
   const preset = BACKGROUNDS.find((key) => key === looks.background);
   const frame = FRAMES.find((key) => key === looks.frame);
   const shown = looks.shown_badges;
@@ -128,7 +128,7 @@ function fromForm(profile: FullProfile, settings: Settings, looks: Looks): FullP
 }
 
 // With the look tried on in place of the one picked.
-function tried(user: FullProfile, settings: Settings, { look, moving }: TryOn): FullProfile {
+function tried(user: Profile, settings: Settings, { look, moving }: TryOn): Profile {
   if (look.kind === "frame") {
     const bought = settings.owned.frames.includes(look.key);
     return { ...user, frame: { key: look.key, moving: moving || frameMoves(look.key, bought) } };
@@ -154,7 +154,7 @@ export function LookPreview({
   tryOn,
   className,
 }: {
-  profile: FullProfile;
+  profile: Profile;
   settings: Settings;
   tryOn: TryOn | null;
   className?: string;
@@ -202,7 +202,7 @@ export function LookPreview({
         <div inert className="w-72">
           {place === "card" ? (
             <div className="rounded-2xl border bg-popover p-4 text-left text-sm text-popover-foreground shadow-sm">
-              <FullCard profile={user} />
+              <ProfileCard profile={user} />
             </div>
           ) : (
             <PageHead user={user} />
@@ -213,7 +213,7 @@ export function LookPreview({
   );
 }
 
-function Strip({ user }: { user: FullProfile }) {
+function Strip({ user }: { user: Profile }) {
   return (
     <span className="relative flex items-center gap-3 overflow-hidden rounded-xl border bg-popover p-2 pr-3 text-left">
       {user.background && (
@@ -240,7 +240,7 @@ function Strip({ user }: { user: FullProfile }) {
 }
 
 // The head of their page, as small as the card.
-function PageHead({ user }: { user: FullProfile }) {
+function PageHead({ user }: { user: Profile }) {
   return (
     <div
       className={cn(

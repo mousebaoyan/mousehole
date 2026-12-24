@@ -94,7 +94,9 @@ describe("访问", () => {
   test("访客按 IP + User-Agent 每天一行，记下来源和入口；登录前的浏览不算访客", async () => {
     await summarizeDays();
     const before = (await stats()).days.at(-1);
-    await open(`/t/${thread}`, "10.0.0.1", PHONE, { referer: "https://www.google.com/search?q=1" });
+    await open(`/t/${thread}/abcd1234`, "10.0.0.1", PHONE, {
+      referer: "https://www.google.com/search?q=1",
+    });
     await open("/b/visits.data?_routes=routes/board", "10.0.0.1", PHONE, {
       referer: `${env.PUBLIC_URL}/t/${thread}`,
     });

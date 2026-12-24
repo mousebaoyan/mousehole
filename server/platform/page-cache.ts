@@ -9,7 +9,7 @@ import { acceptedEncoding } from "./compress.ts";
 // background. Pages are kept compressed, as sent, with the headers that went with them: the
 // CSP's nonce among them matches the scripts in the page.
 const PAGES: [RegExp, number][] = [
-  [/^\/t\/\d+(?:\.data)?$/, 10_000],
+  [/^\/t\/\d+(?:\/\w+)?(?:\.data)?$/, 10_000],
   [/^\/(?:_root\.data|b\/[a-z0-9-]+(?:\.data)?)?$/, 30_000],
 ];
 
@@ -68,6 +68,7 @@ export function guestPages<E extends object>(server: Hono<E>, onHit: (c: Context
     // A page gone or changed to something not to keep, such as a hidden thread, goes.
     if (
       c.res.status !== 200 ||
+      c.res.headers.get("cache-control") === "no-store" ||
       c.res.headers.has("set-cookie") ||
       c.res.headers.get("content-encoding") !== encoding
     ) {

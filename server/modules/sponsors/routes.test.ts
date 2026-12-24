@@ -46,8 +46,8 @@ function review(
   return api.admin.sponsorships[":id"].$patch({ param: { id: String(id) }, json }, payee.who);
 }
 
-async function wall(who?: Who) {
-  const res = await api.sponsorships.$get({ query: {} }, who);
+async function wall() {
+  const res = await api.sponsorships.$get({ query: {} }, owner);
   if (!res.ok) throw new Error(`status ${res.status}`);
   return (await res.json()).items;
 }
@@ -305,12 +305,7 @@ describe("登记和确认", () => {
     });
   });
 
-  test("设了不给访客看的人，访客看不到 TA 的那条", async () => {
-    const shy = await member();
-    const id = await register(shy.who);
-    await review(id, { status: "confirmed" });
-    await api.me.$patch({ json: { hide_from_guests: true } }, shy.who);
-    expect((await wall()).map((t) => t.id)).not.toContain(id);
-    expect((await wall(shy.who)).map((t) => t.id)).toContain(id);
+  test("感谢墙只给成员看", async () => {
+    expect((await api.sponsorships.$get({ query: {} })).status).toBe(401);
   });
 });

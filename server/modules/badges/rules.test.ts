@@ -596,16 +596,18 @@ describe("徽章的读取", () => {
     });
     expect(await named("钻书堆")).toMatchObject({ hidden: false, description: "累计阅读 10 小时" });
 
-    const ofOwner = async (who?: Who) => {
+    const ofOwner = async (who: Who) => {
       const res = await api.users[":user"].badges.$get({ param: { user: String(owner.id) } }, who);
       if (!res.ok) throw new Error(`status ${res.status}`);
       return (await res.json()).items.find((b) => b.name === "夜行鼠")?.description;
     };
-    expect(await ofOwner()).toBe(hint);
     expect(await ofOwner(other.who)).toBe(hint);
     expect(await ofOwner(owner.who)).toBe("北京时间凌晨 3 点到 5 点发过内容");
 
-    const detail = await api.badges[":id"].$get({ param: { id: String(secret.id) }, query: {} });
+    const detail = await api.badges[":id"].$get(
+      { param: { id: String(secret.id) }, query: {} },
+      other.who,
+    );
     if (!detail.ok) throw new Error(`status ${detail.status}`);
     expect((await detail.json()).badge.description).toBe(hint);
   });

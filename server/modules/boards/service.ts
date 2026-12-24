@@ -4,6 +4,7 @@ import type { Boards, DB, Tags } from "../../../db/types.ts";
 import { GUEST, type Actor, type Viewer } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
 import { AppError, forbidden } from "../../platform/errors.ts";
+import { getSettings } from "../../platform/settings.ts";
 import { recordAudit } from "../audit/service.ts";
 import { isPublic } from "../threads/visibility.ts";
 import { reaches, STAFF } from "../../platform/site.ts";
@@ -62,24 +63,34 @@ export function readable(reach: number) {
     reach === GUEST ? eb("boards.visibility", "=", "public") : eb("boards.read_level", "<=", reach);
 }
 
-// Guests don't learn that members-only boards exist; members see those above their level too,
-// with the level they need.
+// The boards whose threads lists show someone: those they read, and to guests, while the site lets
+// them see titles, also those every member reads (design §8.10).
+export async function listed(reach: number) {
+  const { site } = await getSettings();
+  return (eb: ExpressionBuilder<DB, "boards">) =>
+    reach === GUEST && site.guest_titles ? eb("boards.read_level", "=", 0) : readable(reach)(eb);
+}
+
+// Guests don't learn of boards that lists show them nothing of; members see those above their level
+// too, with the level they need.
 export async function listBoards(reach: number) {
+  const shown = await listed(reach);
   return db
     .selectFrom("boards")
     .select(BOARD)
-    .$if(reach === GUEST, (qb) => qb.where("visibility", "=", "public"))
+    .$if(reach === GUEST, (qb) => qb.where(shown))
     .orderBy("position")
     .orderBy("id")
     .execute();
 }
 
 export async function getBoard(slug: string, reach: number) {
+  const shown = await listed(reach);
   const board = await db
     .selectFrom("boards")
     .select(BOARD)
     .where("slug", "=", slug)
-    .$if(reach === GUEST, (qb) => qb.where("visibility", "=", "public"))
+    .$if(reach === GUEST, (qb) => qb.where(shown))
     .executeTakeFirst();
   if (!board) throw boardNotFound();
   return board;

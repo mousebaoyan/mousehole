@@ -2,6 +2,7 @@ import { testClient } from "hono/testing";
 import { beforeAll, describe, expect, test } from "vitest";
 import { as, createUser, login } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
+import { db } from "../../platform/db.ts";
 
 const api = testClient(app).api.v1;
 
@@ -14,8 +15,8 @@ const guest: Who = { headers: {} };
 beforeAll(async () => {
   const admin = as(await login((await createUser("admin")).id));
   await api.boards.$post({ json: { slug: "open", name: "公开" } }, admin);
-  await api.boards.$post({ json: { slug: "inner", name: "仅成员", visibility: "members" } }, admin);
-  const user = await createUser();
+  await api.boards.$post({ json: { slug: "inner", name: "L2 起", read_level: 2 } }, admin);
+  const user = await createUser("user", 2);
   author = { ...user, who: as(await login(user.id)) };
   reader = as(await login((await createUser()).id));
 });
@@ -38,33 +39,58 @@ async function reply(threadId: number, markdown: string) {
   return (await res.json()).id;
 }
 
+// What asking for each part of someone's page is answered with.
+async function parts(id: number, who: Who) {
+  const user = api.users[":user"];
+  const param = { user: String(id) };
+  const answers = await Promise.all([
+    user.$get({ param }, who),
+    user.showcase.$get({ param }, who),
+    user.threads.$get({ param, query: {} }, who),
+    user.posts.$get({ param, query: {} }, who),
+    user.summary.$get({ param }, who),
+    user.badges.$get({ param }, who),
+  ]);
+  return new Set(answers.map((res) => res.status));
+}
+
 describe("资料卡和个人主页", () => {
-  test("资料卡带统计；QQ 号和群里的资料只给成员看；也能按 QQ 号找", async () => {
+  test("资料卡带统计和群里的资料；也能按 QQ 号找", async () => {
     await reply(await thread("open", "统计用的帖子"), "统计用的回复");
 
-    const byGuest = await api.users[":user"].$get({ param: { user: String(author.id) } }, guest);
-    const card = await byGuest.json();
-    expect(card).toMatchObject({ id: author.id, stats: { threads: 1, posts: 1, likes: 0 } });
-    for (const key of ["qq", "card", "joined_at", "last_sent_at"]) {
-      expect(card).not.toHaveProperty(key);
-    }
-
     const byQq = await api.users[":user"].$get({ param: { user: `qq:${author.qq}` } }, reader);
-    const shown = await byQq.json();
-    expect(shown).toMatchObject({ id: author.id, qq: author.qq, activated: true });
-    expect(Object.keys(shown)).toEqual(
-      expect.arrayContaining(["card", "joined_at", "last_sent_at"]),
-    );
-    expect((await api.users[":user"].$get({ param: { user: "999999" } })).status).toBe(404);
+    expect(await byQq.json()).toMatchObject({
+      id: author.id,
+      qq: author.qq,
+      card: null,
+      joined_at: null,
+      activated: true,
+      stats: { threads: 1, posts: 1, likes: 0 },
+    });
+    const nobody = await api.users[":user"].$get({ param: { user: "999999" } }, reader);
+    expect(nobody.status).toBe(404);
   });
 
-  test("回复列表：最新的在前，正文是纯文本摘要；删掉的不列，访客看不到仅成员版块里的", async () => {
+  test("主页的每一部分都只给成员；冻结的账号只看得到自己的", async () => {
+    const frozen = await person();
+    await db
+      .updateTable("users")
+      .set({ member_status: "frozen" })
+      .where("id", "=", frozen.id)
+      .execute();
+    expect(await parts(author.id, reader)).toEqual(new Set([200]));
+    expect(await parts(author.id, guest)).toEqual(new Set([401]));
+    expect(await parts(author.id, frozen.who)).toEqual(new Set([403]));
+    expect(await parts(frozen.id, frozen.who)).toEqual(new Set([200]));
+  });
+
+  test("回复列表：最新的在前，正文是纯文本摘要；删掉的不列，看不到等级不够的版块里的", async () => {
     const open = await thread("open", "公开版块的帖子");
-    const inner = await thread("inner", "仅成员版块的帖子");
+    const inner = await thread("inner", "L2 版块的帖子");
     await reply(open, "**第一条**回复");
     const removed = await reply(open, "删掉的回复");
     await api.posts[":id"].$delete({ param: { id: String(removed) } }, author.who);
-    await reply(inner, "成员才能看的回复");
+    await reply(inner, "L2 才能看的回复");
 
     const list = async (who: Who) => {
       const res = await api.users[":user"].posts.$get(
@@ -74,15 +100,15 @@ describe("资料卡和个人主页", () => {
       if (!res.ok) throw new Error(`status ${res.status}`);
       return (await res.json()).items.map((p) => `${p.thread.title}：${p.excerpt}`);
     };
-    expect((await list(reader)).slice(0, 2)).toEqual([
-      "仅成员版块的帖子：成员才能看的回复",
+    expect((await list(author.who)).slice(0, 2)).toEqual([
+      "L2 版块的帖子：L2 才能看的回复",
       "公开版块的帖子：第一条回复",
     ]);
-    expect((await list(guest))[0]).toBe("公开版块的帖子：第一条回复");
+    expect((await list(reader))[0]).toBe("公开版块的帖子：第一条回复");
 
     const threads = await api.users[":user"].threads.$get(
       { param: { user: String(author.id) }, query: {} },
-      guest,
+      reader,
     );
     if (!threads.ok) throw new Error(`status ${threads.status}`);
     expect((await threads.json()).items.map((t) => t.title).slice(0, 2)).toEqual([
@@ -95,14 +121,12 @@ describe("资料卡和个人主页", () => {
 async function relation(who: Who) {
   const res = await api.users[":user"].$get({ param: { user: String(author.id) } }, who);
   if (!res.ok) throw new Error(`status ${res.status}`);
-  const user = await res.json();
-  if (user.members_only) throw new Error("members only");
-  const { stats, followed, endorsed } = user;
+  const { stats, followed, endorsed } = await res.json();
   return { followers: stats.followers, endorsements: stats.endorsements, followed, endorsed };
 }
 
 describe("关注和认可", () => {
-  test("关注和认可各算一次，再来一次不变，可以撤回；不能对自己；访客没有自己的状态", async () => {
+  test("关注和认可各算一次，再来一次不变，可以撤回；不能对自己；别人看不出是谁", async () => {
     const param = { user: String(author.id) };
     expect((await api.users[":user"].follow.$put({ param }, reader)).status).toBe(204);
     await api.users[":user"].follow.$put({ param }, reader);
@@ -113,11 +137,11 @@ describe("关注和认可", () => {
       followed: true,
       endorsed: true,
     });
-    expect(await relation(guest)).toEqual({
+    expect(await relation(author.who)).toEqual({
       followers: 1,
       endorsements: 1,
-      followed: undefined,
-      endorsed: undefined,
+      followed: false,
+      endorsed: false,
     });
 
     await api.users[":user"].endorsement.$delete({ param }, reader);
@@ -192,7 +216,6 @@ describe("赞过、概要和关系", () => {
       top_posts: [{ id: liked, like_count: 1 }],
       likers: [{ user: { id: fan.id }, count: 1 }],
     });
-    expect(await summary(writer.id, guest)).toMatchObject({ likers: null, liked: null });
 
     await api.me.$patch({ json: { relations_public: false } }, fan.who);
     expect(await (await likes(reader)).json()).toMatchObject({
@@ -248,7 +271,7 @@ describe("赞过、概要和关系", () => {
     );
     const solved = await api.users[":user"].posts.$get(
       { param: { user: String(helper.id) }, query: { solved: "true" } },
-      guest,
+      reader,
     );
     if (!solved.ok) throw new Error(`status ${solved.status}`);
     expect((await solved.json()).items.map((p) => p.id)).toEqual([accepted]);
@@ -287,7 +310,6 @@ describe("赞过、概要和关系", () => {
       const res = await api.users[":user"].$get({ param: { user: String(helper.id) } }, reader);
       if (!res.ok) throw new Error(`status ${res.status}`);
       const user = await res.json();
-      if (user.members_only) throw new Error("members only");
       return { posts: user.stats.posts, solved: user.stats.solved };
     };
     const review = (status: "visible" | "hidden") =>

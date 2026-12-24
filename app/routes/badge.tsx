@@ -1,9 +1,9 @@
 import { type Loaded, Pages } from "~/components/pages";
 import { Award, Lock } from "~/components/icons";
 import { pageTitle } from "~/share-meta";
-import { data, Link } from "react-router";
+import { Link } from "react-router";
 import { cn } from "~/cn";
-import { apiContext } from "../api.server.ts";
+import { apiContext, apiError, toLogin } from "../api.server.ts";
 import { holdersText, TIER_STYLES } from "~/components/badge-chip";
 import { ProgressBar } from "~/components/progress-bar";
 import { TIER_NAMES } from "../../server/platform/site.ts";
@@ -20,7 +20,8 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
   const res = await context
     .get(apiContext)
     .badges[":id"].$get({ param: { id: params.id }, query: { cursor } });
-  if (!res.ok) throw data("徽章不存在", { status: 404 });
+  if (res.status === 401) return toLogin(request);
+  if (!res.ok) throw await apiError(res);
   return { ...(await res.json()), now: unixNow() };
 }
 

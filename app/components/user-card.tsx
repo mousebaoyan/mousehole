@@ -9,6 +9,7 @@ import { BadgeChip } from "~/components/badge-chip";
 import { UserBadges } from "~/components/user-badges";
 import { StatusLine } from "~/components/user-status";
 import { useMe } from "~/forum";
+import { loginPath } from "~/login";
 import type { Writer } from "~/api-types";
 import { browserApi } from "~/browser-api";
 import { answered, useSavedValue } from "~/requests";
@@ -18,8 +19,8 @@ const Backdrop = lazy(() => import("./backdrop.tsx").then((m) => ({ default: m.B
 
 type Relatable = {
   id: number;
-  followed?: boolean;
-  endorsed?: boolean;
+  followed: boolean;
+  endorsed: boolean;
   stats: { followers: number; following: number; endorsements: number };
 };
 
@@ -27,7 +28,7 @@ type Relatable = {
 export function useRelations(user: Relatable) {
   const me = useMe();
   const navigate = useNavigate();
-  const was = { followed: user.followed ?? false, endorsed: user.endorsed ?? false };
+  const was = { followed: user.followed, endorsed: user.endorsed };
   const param = { user: String(user.id) };
   const { follow, endorsement } = browserApi.users[":user"];
   const followed = useSavedValue(was.followed, (on) =>
@@ -45,11 +46,11 @@ export function useRelations(user: Relatable) {
     endorsements: user.stats.endorsements + Number(endorsed.value) - Number(was.endorsed),
     follow: () => {
       if (me) followed.save(!followed.value);
-      else void navigate("/login");
+      else void navigate(loginPath(location));
     },
     endorse: () => {
       if (me) endorsed.save(!endorsed.value);
-      else void navigate("/login");
+      else void navigate(loginPath(location));
     },
   };
 }
@@ -170,27 +171,16 @@ export function CardPanel({ card, className }: { card: Card; className?: string 
   );
 }
 
-type Profile = NonNullable<Awaited<Card>["profile"]>;
-export type FullProfile = Extract<Profile, { members_only: false }>;
+export type Profile = NonNullable<Awaited<Card>["profile"]>;
 
 function CardBody({ card }: { card: Card }) {
   const { profile, problem } = use(card);
-  if (!profile)
-    return <p className="py-6 text-center text-meta text-muted-foreground">{problem}</p>;
-  if (!profile.members_only) return <FullCard profile={profile} />;
-  return (
-    <>
-      <div className="flex items-center gap-3">
-        <UserAvatar user={profile} className="size-14 text-xl" frame />
-        <p className="min-w-0 truncate font-semibold">{profile.display_name}</p>
-      </div>
-      <p className="mt-3 text-meta text-muted-foreground">TA 的资料和发言仅成员可见</p>
-    </>
-  );
+  if (profile) return <ProfileCard profile={profile} />;
+  return <p className="py-6 text-center text-meta text-muted-foreground">{problem}</p>;
 }
 
 // Also the settings' preview of one's own card (design §8.16).
-export function FullCard({ profile }: { profile: FullProfile }) {
+export function ProfileCard({ profile }: { profile: Profile }) {
   const relations = useRelations(profile);
   const numbers = [
     { label: "帖子", value: profile.stats.threads },

@@ -97,6 +97,8 @@ export function ThreadRow({
     lastRead !== undefined && lastRead > 0 && lastRead < thread.floor_count ? lastRead + 1 : null;
   const unread = next === null ? 0 : thread.floor_count - next + 1;
   const fresh = lastRead === 0 && now - thread.created_at < NEW_SECONDS;
+  // Guests aren't told who takes part in what they can't open (design §8.10).
+  const people = thread.author === null ? [] : [thread.author, ...thread.posters];
   return (
     <li
       className={cn(
@@ -174,23 +176,21 @@ export function ThreadRow({
       {/* The avatars sit above the title's link, which covers the row; this wrapper doesn't, so
           the space beside them opens the thread as well. */}
       <div className="flex gap-0.5 max-md:hidden">
-        {"anonymous" in thread.author && (
-          <span title={thread.author.display_name} className="relative rounded-full">
-            <UserAvatar user={thread.author} thread={thread.id} className="size-7" />
-          </span>
-        )}
-        {[thread.author, ...thread.posters].map(
-          (p) =>
-            !("anonymous" in p) && (
-              <Link
-                key={p.id}
-                to={`/u/${p.id}`}
-                title={p.display_name}
-                className="relative rounded-full"
-              >
-                <UserAvatar user={p} className="size-7" />
-              </Link>
-            ),
+        {people.map((p) =>
+          "anonymous" in p ? (
+            <span key="author" title={p.display_name} className="relative rounded-full">
+              <UserAvatar user={p} thread={thread.id} className="size-7" />
+            </span>
+          ) : (
+            <Link
+              key={p.id}
+              to={`/u/${p.id}`}
+              title={p.display_name}
+              className="relative rounded-full"
+            >
+              <UserAvatar user={p} className="size-7" />
+            </Link>
+          ),
         )}
       </div>
       <div className="flex flex-col items-end gap-1 md:items-center">
