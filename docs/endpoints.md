@@ -552,7 +552,7 @@
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `author?` | `UserBrief \| Anonymous \| null` | 访客只看得到标题的帖子为 null，`posters` 也是空的，没有 `line`；登录的成员和 bot 总有 |
+| `author?` | `UserBrief \| Anonymous \| null` | 访客只看得到标题的帖子为 null，`posters` 是空的，`line` 也为 null；登录的成员和 bot 总有 |
 
 ### Anonymous
 

@@ -96,22 +96,20 @@ test("发出的当天和之后 7 天有效，过后要登录；要等级的版�
   expect(await opens(ids.other, follower(passLink(ids.other)))).toBe(401);
 });
 
-test("猜错 10 次后，这个地址 10 分钟内拿对的也不行，别处照常；过期的不算猜", async () => {
+test("猜错 20 个后，这个地址 10 分钟内拿对的也不行，别处照常；过期的、反复点的同一个坏链接不算猜", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   const right = follower(passLink(ids.linked), "10.9.9.9");
   const old = follower(passLink(ids.linked), "10.9.9.9");
   vi.setSystemTime(Date.now() + 20 * DAY_MS);
-  for (let i = 0; i < 15; i++) expect(await opens(ids.linked, old)).toBe(401);
+  for (let i = 0; i < 30; i++) expect(await opens(ids.linked, old)).toBe(401);
   vi.useRealTimers();
+  const guess = (n: number) => ({
+    headers: { ...right.headers, "x-pass": `${ids.linked}.guess${String(n).padStart(3, "0")}` },
+  });
+  for (let i = 0; i < 30; i++) expect(await opens(ids.linked, guess(0))).toBe(401);
   expect(await opens(ids.linked, right)).toBe(200);
 
-  for (let i = 0; i < 10; i++) {
-    const headers = {
-      ...right.headers,
-      "x-pass": `${ids.linked}.guess${String(i).padStart(3, "0")}`,
-    };
-    expect(await opens(ids.linked, { headers })).toBe(401);
-  }
+  for (let i = 1; i < 20; i++) expect(await opens(ids.linked, guess(i))).toBe(401);
   expect(await opens(ids.linked, right)).toBe(429);
   expect(await opens(ids.linked, follower(passLink(ids.linked)))).toBe(200);
 });

@@ -14,19 +14,13 @@ import { LogoMark } from "~/components/logo";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { nextPath } from "~/login";
 import type { Route } from "./+types/login.ts";
 import type { action as codeAction } from "./login-code.ts";
 import { BOT_NAME, SITE_NAME } from "../../server/platform/site.ts";
 
 export function meta() {
   return [{ title: pageTitle("登录") }];
-}
-
-// Where to go once logged in: back to the page that sent them here, such as an app's
-// authorization (docs/api.md §8.3), if it is one of ours.
-function nextPath(request: Request) {
-  const next = new URL(request.url).searchParams.get("next");
-  return next && /^\/(?![/\\])/.test(next) ? next : "/";
 }
 
 // Also the code login's poll: it shows this browser's code until a bot confirms it, then logs in.

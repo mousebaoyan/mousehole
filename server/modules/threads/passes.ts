@@ -3,7 +3,7 @@ import { createMiddleware } from "hono/factory";
 import { GUEST, reachOf } from "../../platform/access.ts";
 import { env } from "../../platform/env.ts";
 import { type AppEnv, clientIp } from "../../platform/http.ts";
-import { assertWithin, rateLimit } from "../../platform/rate-limit.ts";
+import { tooMany } from "../../platform/rate-limit.ts";
 
 // The bot's links open their thread without logging in (design §8.10): /t/{id}/{pass}, the pass
 // being eight letters and digits worked out from the thread and the day with the site's key.
@@ -17,9 +17,22 @@ const DAYS = 7;
 // address.
 const REMEMBERED = 400;
 
-// Wrong ones from an address before it has to wait.
-const GUESSES = 10;
+// Wrong ones from an address before it has to wait. The same one again isn't another guess: a whole
+// campus may open a link that lost a letter.
+const GUESSES = 20;
 const GUESSES_MS = 10 * 60_000;
+const PRUNE_AT = 1000;
+const guessed = new Map<string | null, { passes: Set<string>; until: number }>();
+
+function countGuess(ip: string | null, pass: string) {
+  const now = Date.now();
+  if (guessed.size > PRUNE_AT) {
+    for (const [from, g] of guessed) if (g.until <= now) guessed.delete(from);
+  }
+  const before = guessed.get(ip);
+  if (before && before.until > now) before.passes.add(pass);
+  else guessed.set(ip, { passes: new Set([pass]), until: now + GUESSES_MS });
+}
 
 function passOf(threadId: number, day: number) {
   const mac = createHmac("sha256", env.APP_SECRET).update(`pass:${threadId}:${day}`).digest();
@@ -40,8 +53,10 @@ export function passLink(threadId: number, floor = 1) {
 // The thread a pass opens; null for one that is too old, or wrong, which counts against the address
 // it came from.
 function threadOpened(threadId: number, pass: string, ip: string | null) {
-  const guesser = `pass:${ip}`;
-  assertWithin(guesser, GUESSES);
+  const before = guessed.get(ip);
+  if (before && before.until > Date.now() && before.passes.size >= GUESSES) {
+    throw tooMany(before.until);
+  }
   const given = Buffer.from(pass);
   const now = today();
   for (let age = 0; age <= REMEMBERED; age++) {
@@ -49,7 +64,7 @@ function threadOpened(threadId: number, pass: string, ip: string | null) {
       return age <= DAYS ? threadId : null;
     }
   }
-  rateLimit(guesser, GUESSES, GUESSES_MS);
+  countGuess(ip, `${threadId}.${pass}`);
   return null;
 }
 
