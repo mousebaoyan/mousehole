@@ -101,11 +101,11 @@ test("站长设公告，管理员建版块、发帖再回复，从通知打开�
   expect((await reported).status()).toBe(204);
   const row = page.getByRole("link", { name: /端到端测试发的帖子/ });
   await expect(row).toBeVisible();
-  await expect(row).not.toContainText("层没读过");
+  await expect(row).not.toContainText("层未读");
   // Loaded afresh, the list goes by what the server kept.
   await page.reload();
   await expect(row).toBeVisible();
-  await expect(row).not.toContainText("层没读过");
+  await expect(row).not.toContainText("层未读");
 });
 
 test("成员翻过的列表，退出后后退，访客看不到只对成员开放的帖子", async ({ page }) => {

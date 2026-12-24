@@ -222,7 +222,7 @@ async function checkRequest<Who extends { viewer: Viewer }>(
       .executeTakeFirst());
   const redirectUri = req.redirect_uri;
   if (!app || !redirectUri || !app.redirect_uris.some((uri) => matches(uri, redirectUri))) {
-    throw new AppError(400, "invalid_client", "应用不存在或已停用，或者回调地址没有登记");
+    throw new AppError(400, "invalid_client", "应用不存在或已停用，或回调地址未登记");
   }
   const back = (params: Record<string, string>) => {
     const url = new URL(redirectUri);
@@ -290,7 +290,7 @@ export async function authorizeApp(
   if (!app.first_party && !choice.approve) return back({ error: "access_denied" });
   const scopes = app.first_party ? checked.scopes : (choice.scopes ?? checked.scopes);
   if (!scopes.every((s) => checked.scopes.includes(s))) {
-    throw new AppError(400, "invalid_request", "只能去掉应用要的权限，不能加");
+    throw new AppError(400, "invalid_request", "只能减少应用申请的权限，不能增加");
   }
 
   const code = newToken();
@@ -349,7 +349,7 @@ async function clientOf({ client_id, client_secret }: Credentials) {
       )
       .where("disabled_at", "is", null)
       .executeTakeFirst());
-  if (!app) throw new AppError(401, "invalid_client", "应用不存在、密钥不对或应用已停用");
+  if (!app) throw new AppError(401, "invalid_client", "应用不存在、密钥错误或应用已停用");
   return app;
 }
 
@@ -414,7 +414,7 @@ export async function exchangeCode(req: TokenRequest) {
     return { access_token: issued, token_type: "Bearer", scope: grant.scopes.join(" ") };
   });
   if (!token) {
-    throw new AppError(400, "invalid_grant", "授权码不对、已过期或已用过，或者和授权时的对不上");
+    throw new AppError(400, "invalid_grant", "授权码无效、已过期或已使用，或与授权时的信息不一致");
   }
   return token;
 }

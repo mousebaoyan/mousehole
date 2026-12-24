@@ -361,7 +361,7 @@ export function ComposerProvider({
         setBusy(true);
         const gone = await saver.remove(draft.key);
         setBusy(false);
-        if (!gone && drafts.keys.has(draft.key)) toast("草稿没有删掉，请稍后在草稿页放弃");
+        if (!gone && drafts.keys.has(draft.key)) toast("草稿未能删除，请稍后在草稿页删除");
       }
     } else if (draft && !restoring && !(await savedAll())) return;
     setRestoring(null);

@@ -126,7 +126,7 @@ export default function SponsorAdmin({ loaderData, actionData }: Route.Component
         <Result result={saved ? undefined : actionData} />
       </div>
       <p className="mt-1 text-meta text-muted-foreground">
-        对照微信和支付宝的收款记录确认群友登记的赞助，实收金额不一致时先修改金额再确认。本人没选公开的金额不在感谢墙上单独显示，但计入赞助页上今年的合计。
+        对照微信和支付宝的收款记录确认群友登记的赞助，实收金额不一致时先修改金额再确认。本人未选择公开的金额不在感谢墙上单独显示，但计入赞助页上今年的合计。
       </p>
       <nav aria-label="状态" className="mt-4 flex gap-1">
         {STATUSES.map((s) => (
@@ -345,7 +345,7 @@ function Add({ now }: { now: number }) {
   return (
     <Section
       title="补录"
-      description="付款后没有登记的，或论坛上线前赞助过的，在这里补录。补录的记录直接确认，默认匿名、不公开金额，本人会收到通知，可以自己修改。"
+      description="付款后未登记的，或论坛上线前的赞助，可在此补录。补录的记录直接确认，默认匿名且不公开金额，本人会收到通知并可自行修改。"
     >
       <Form method="post" className="grid gap-3 sm:grid-cols-2">
         <input type="hidden" name="intent" value="add" />

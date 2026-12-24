@@ -75,7 +75,7 @@ export async function uploadAvatar(actor: Actor, picture: Buffer) {
     .executeTakeFirst();
   const { animated, file } = await processAvatar(picture, bought !== undefined);
   if (animated && file.length > MOVING_AVATAR_MAX) {
-    throw new AppError(400, "avatar_too_large", "动图压缩后超过 200KB，请换一张小一点或短一点的");
+    throw new AppError(400, "avatar_too_large", "动图压缩后超过 200KB，请更换较小或较短的动图");
   }
   return saveAvatar(actor.userId, file, true, actor);
 }

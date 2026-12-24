@@ -123,7 +123,7 @@ export async function registerSponsorship(
   const { sponsor } = await getSettings();
   const payee = sponsor.payee;
   if (payee === null || sponsor[entry.method] === "") {
-    throw new AppError(403, "sponsor_closed", "暂未开放这种付款方式");
+    throw new AppError(403, "sponsor_closed", "暂未开放该付款方式");
   }
   return db.transaction().execute(async (trx) => {
     const row = await trx

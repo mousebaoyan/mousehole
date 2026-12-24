@@ -110,8 +110,8 @@ export const oauthRoutes = createRouter()
             }),
           ]),
         ),
-        400: errorResponse("应用不存在或已停用，或者回调地址没有登记"),
-        401: errorResponse("没有登录"),
+        400: errorResponse("应用不存在或已停用，或回调地址未登记"),
+        401: errorResponse("未登录"),
         403: errorResponse("用 token 调用，或者冻结的账号和站长授权 Agent"),
       },
     }),
@@ -143,8 +143,8 @@ export const oauthRoutes = createRouter()
       },
       responses: {
         200: jsonResponse("跳回应用的地址", GoBack),
-        400: errorResponse("应用不存在或已停用，或者回调地址没有登记；选的范围超出应用要的"),
-        401: errorResponse("没有登录"),
+        400: errorResponse("应用不存在或已停用，或回调地址未登记；选的范围超出应用要的"),
+        401: errorResponse("未登录"),
         403: errorResponse("用 token 调用，或者冻结的账号和站长授权 Agent"),
       },
     }),
@@ -167,7 +167,7 @@ export const oauthRoutes = createRouter()
       description: "见 api.md 8.3 节。Agent 注册的应用不在这里，成员在设置里管自己授权过的",
       responses: {
         200: jsonResponse("应用", z.object({ items: z.array(AppSchema) })),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是站长，或者用 token 调用"),
       },
     }),
@@ -200,7 +200,7 @@ export const oauthRoutes = createRouter()
             client_secret: z.string(),
           }),
         ),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是站长，或者用 token 调用"),
       },
     }),
@@ -226,7 +226,7 @@ export const oauthRoutes = createRouter()
       },
       responses: {
         204: { description: "已修改" },
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是站长，或者用 token 调用"),
         404: errorResponse("应用不存在"),
       },
@@ -246,7 +246,7 @@ export const oauthRoutes = createRouter()
       request: { params: IdParam },
       responses: {
         200: jsonResponse("新密钥", z.object({ client_secret: z.string() })),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是站长，或者用 token 调用"),
         404: errorResponse("应用不存在"),
       },
@@ -345,7 +345,7 @@ export async function serveRegistration(c: Context) {
         ? new AppError(
             400,
             "invalid_redirect_uri",
-            "redirect_uris 要 1–5 个：https 地址或本机的 http 地址，不能带 #",
+            "redirect_uris 应为 1–5 个 https 地址或本机的 http 地址，不能带 #",
           )
         : new AppError(
             400,

@@ -109,7 +109,7 @@ export default function App() {
 
 const TITLES: Partial<Record<number, string>> = {
   401: "登录后查看",
-  403: "没有权限",
+  403: "无访问权限",
   404: "页面不存在",
 };
 

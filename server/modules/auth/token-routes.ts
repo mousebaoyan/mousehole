@@ -55,7 +55,7 @@ export const tokenRoutes = createRouter()
       description: "不含 token 本身",
       responses: {
         200: jsonResponse("最新的在前", z.object({ items: z.array(BotTokenSchema) })),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是站长，或者用 bot token 调用"),
       },
     }),
@@ -93,7 +93,7 @@ export const tokenRoutes = createRouter()
       },
       responses: {
         201: jsonResponse("已创建", z.object({ id: z.number(), token: z.string() })),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是站长，或者用 bot token 调用"),
         409: errorResponse("这个 QQ 号是登录过的群友"),
       },
@@ -113,7 +113,7 @@ export const tokenRoutes = createRouter()
       request: { params: IdParam },
       responses: {
         204: { description: "已吊销" },
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是站长，或者用 bot token 调用"),
         404: errorResponse("token 不存在或已吊销"),
       },
@@ -136,7 +136,7 @@ export const memberTokenRoutes = createRouter()
       description: "见 api.md 第 8 节",
       responses: {
         200: jsonResponse("令牌", z.object({ items: z.array(MemberTokenSchema) })),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("用 token 调用"),
       },
     }),
@@ -173,7 +173,7 @@ export const memberTokenRoutes = createRouter()
       },
       responses: {
         201: jsonResponse("已生成", z.object({ id: z.number(), token: z.string() })),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("冻结的账号、站长，或者用 token 调用"),
       },
     }),
@@ -192,7 +192,7 @@ export const memberTokenRoutes = createRouter()
       request: { params: IdParam },
       responses: {
         204: { description: "已撤销" },
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("用 token 调用"),
         404: errorResponse("不是自己的令牌，或者已经撤销"),
       },

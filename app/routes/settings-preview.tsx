@@ -183,7 +183,7 @@ export function LookPreview({
       </button>
       <div className={cn("flex flex-col items-center gap-3 max-lg:mt-3", !open && "max-lg:hidden")}>
         <fieldset
-          aria-label="预览哪一处"
+          aria-label="预览位置"
           className="inline-flex rounded-lg bg-secondary p-0.5 text-sm"
         >
           {PLACES.map((p) => (

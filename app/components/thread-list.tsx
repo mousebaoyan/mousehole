@@ -157,7 +157,7 @@ export function ThreadRow({
             {unread > 0 && (
               <span className="ml-2 inline-block rounded-full bg-primary px-1.5 align-middle text-2xs font-semibold text-primary-foreground tabular-nums">
                 {unread}
-                <span className="sr-only">层没读过</span>
+                <span className="sr-only">层未读</span>
               </span>
             )}
           </span>

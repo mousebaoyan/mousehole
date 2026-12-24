@@ -103,7 +103,7 @@ describe("每周来信", () => {
 
     await sendAgain();
     const [letter] = await lettersTo(enough.qq);
-    expect(letter.subject).toContain("被读了 25 次");
+    expect(letter.subject).toContain("被阅读 25 次");
     expect(letter.body).toContain("被读 25 次（比上周多 25），获赞 5 次（比上周多 5）");
     expect(letter.body).not.toContain("被采纳");
     expect(letter.body).toContain(`夏令营经验 #`);
@@ -111,7 +111,7 @@ describe("每周来信", () => {
     expect(await lettersTo(fewLikes.qq)).toEqual([]);
     expect(await lettersTo(optedOut.qq)).toEqual([]);
     const [answer] = await lettersTo(answered.qq);
-    expect(answer.subject).toContain("被采纳了 1 次");
+    expect(answer.subject).toContain("被采纳 1 次");
     expect(answer.body).not.toContain("被读");
   });
 

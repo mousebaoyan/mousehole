@@ -515,13 +515,13 @@ function AgentSetup({ site, token }: { site: string; token: string | null }) {
       <h3 className="text-sm font-medium">接入 Agent</h3>
       <div className="mt-2">
         <Step
-          text="把这句话发给你的 Codex、Claude Code 或 dsh，它会自己装好。你只需批准它修改配置，并在授权页点“允许”；dsh 不支持授权，需要你自己生成令牌、放进环境变量："
+          text="将这句话发送给你的 Codex、Claude Code 或 dsh，它会自动完成安装。你只需批准它修改配置，并在授权页点击“允许”；dsh 不支持授权，需要你生成令牌并放入环境变量："
           code={`请按 ${site}/agent.md 的说明，帮我把鼠洞论坛接到你这里。`}
           wrap
         />
       </div>
       <p className="mt-4 text-meta text-muted-foreground">
-        也可以自己装。Codex 和 Claude Code 在浏览器里授权，不用令牌；dsh 等不支持授权的 Agent
+        也可以手动安装。Codex 和 Claude Code 在浏览器里授权，不用令牌；dsh 等不支持授权的 Agent
         用下面生成的个人令牌{token ? "，已填入刚生成的令牌" : "，把 <令牌> 换成它"}
       </p>
       <Tabs defaultValue="codex" className="mt-3">
@@ -533,7 +533,7 @@ function AgentSetup({ site, token }: { site: string; token: string | null }) {
         </TabsList>
         <TabsContent value="codex" className="flex flex-col gap-3 pt-2">
           <Step
-            text="在终端运行这两行，装上鼠洞插件，命令行、桌面版和 IDE 插件通用："
+            text="在终端运行这两行，安装鼠洞插件，命令行、桌面版和 IDE 插件通用："
             code={`codex plugin marketplace add ${PLUGIN_REPO}\ncodex plugin add ${PLUGIN_ID}`}
           />
           <Step
@@ -541,21 +541,21 @@ function AgentSetup({ site, token }: { site: string; token: string | null }) {
             code={`[plugins."${PLUGIN_ID}".mcp_servers.mousehole]\ndefault_tools_approval_mode = "writes"`}
           />
           <Step
-            text="再运行下面这行，在打开的授权页点“允许”，之后新开的会话里就能使用："
+            text="再运行下面这行，在打开的授权页点击“允许”，之后新开的会话即可使用："
             code="codex mcp login mousehole"
           />
           <Step
-            text="装不上插件时（比如连不上 GitHub），前两步改为在 config.toml 里加上这几行："
+            text="无法安装插件时（例如无法连接 GitHub），前两步改为在 config.toml 中添加这几行："
             code={`[mcp_servers.mousehole]\nurl = "${mcp}"\ndefault_tools_approval_mode = "writes"`}
           />
           <Step
-            text="无法在浏览器里授权时（比如在服务器上），在上面这段里再加一行，不用运行 login："
+            text="无法在浏览器中授权时（例如在服务器上），在上面这段中补充以下一行，无需运行 login："
             code={`http_headers = { Authorization = "Bearer ${secret}" }`}
           />
         </TabsContent>
         <TabsContent value="claude" className="flex flex-col gap-3 pt-2">
           <Step
-            text="在终端运行这两行，装上鼠洞插件："
+            text="在终端运行这两行，安装鼠洞插件："
             code={`claude plugin marketplace add ${PLUGIN_REPO}\nclaude plugin install ${PLUGIN_ID}`}
           />
           <Step
@@ -563,7 +563,7 @@ function AgentSetup({ site, token }: { site: string; token: string | null }) {
             code="/mcp"
           />
           <Step
-            text="装不上插件时，第一步改为运行下面这行，授权时选中 mousehole："
+            text="无法安装插件时，第一步改为运行下面这行，授权时选中 mousehole："
             code={`claude mcp add --scope user --transport http mousehole ${mcp}`}
           />
           <Step
@@ -581,7 +581,7 @@ function AgentSetup({ site, token }: { site: string; token: string | null }) {
             code={`setx MOUSEHOLE_TOKEN "${secret}"`}
           />
           <Step
-            text="在 ~/.dsh/cordis.patch.yml 的末尾加上这几行，对所有 profile 生效。文件里只有 [] 时，整个换成这几行："
+            text="在 ~/.dsh/cordis.patch.yml 的末尾加上这几行，对所有 profile 生效。文件中只有 [] 时，整体替换为这几行："
             code={[
               "- insert:",
               "    - id: mcp-mousehole",
@@ -595,7 +595,7 @@ function AgentSetup({ site, token }: { site: string; token: string | null }) {
             ].join("\n")}
           />
           <Step
-            text="再把鼠洞插件里的 skill 下载到 ~/.dsh/skills/mousehole/SKILL.md，dsh 就知道怎么用好鼠洞："
+            text="再把鼠洞插件里的 skill 下载到 ~/.dsh/skills/mousehole/SKILL.md，供 dsh 了解鼠洞的用法："
             code={PLUGIN_SKILL}
           />
         </TabsContent>

@@ -212,11 +212,11 @@ function Searches({ searches }: { searches: Stats["searches"] }) {
   return (
     <Section
       title="搜索"
-      description="网页上搜索的词，不记录是谁搜的。同一人一天内搜同一个词只算一次"
+      description="网页上搜索的词，不记录搜索者。同一人一天内搜索同一个词只计一次"
     >
       <div className="grid gap-6 sm:grid-cols-2">
-        <TopList title="搜得最多的词" items={termsListed(searches.most)} />
-        <TopList title="没有结果的词" items={termsListed(searches.unfound)} />
+        <TopList title="搜索最多的词" items={termsListed(searches.most)} />
+        <TopList title="无结果的词" items={termsListed(searches.unfound)} />
       </div>
     </Section>
   );

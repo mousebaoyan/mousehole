@@ -54,7 +54,7 @@ export async function action({ request, context }: Route.ActionArgs) {
     const { client_secret } = await res.json();
     return {
       ok: true,
-      message: "已换密钥",
+      message: "已更换密钥",
       secret: { client_id: field("client_id"), client_secret },
       edited: null,
     };
@@ -82,7 +82,7 @@ export default function Apps({ loaderData: { apps, edit }, actionData }: Route.C
     <>
       <h1 className="text-xl font-semibold">应用</h1>
       <p className="mt-1 text-meta text-muted-foreground">
-        鼠钟等自家网站用论坛的账号登录，不显示授权页。登记后把 client_id 和密钥填进应用的配置
+        鼠钟等自家网站用论坛的账号登录，不显示授权页。登记后将 client_id 和密钥填入应用的配置
       </p>
       {actionData?.secret ? <NewSecret {...actionData.secret} /> : <Result result={actionData} />}
 
@@ -140,11 +140,11 @@ export default function Apps({ loaderData: { apps, edit }, actionData }: Route.C
                     size="sm"
                     disabled={busy}
                     onClick={confirmSubmit(
-                      `给「${app.name}」换一个密钥？旧密钥立即失效，要马上把新的填进应用的配置。`,
-                      "换密钥",
+                      `更换「${app.name}」的密钥？旧密钥立即失效，请立即将新密钥填入应用的配置。`,
+                      "更换密钥",
                     )}
                   >
-                    换密钥
+                    更换密钥
                   </Button>
                   {app.disabled ? (
                     <Button
@@ -166,7 +166,7 @@ export default function Apps({ loaderData: { apps, edit }, actionData }: Route.C
                       size="sm"
                       disabled={busy}
                       onClick={confirmSubmit(
-                        `停用「${app.name}」？它的令牌立即失效，大家在那边都会退出，也不能再登录。`,
+                        `停用「${app.name}」？其令牌立即失效，所有成员都会在该应用退出登录，且无法再次登录。`,
                         "停用",
                       )}
                     >
@@ -181,7 +181,7 @@ export default function Apps({ loaderData: { apps, edit }, actionData }: Route.C
       </Section>
 
       <Form method="post" ref={createForm}>
-        <Section title="登记应用" description="密钥只显示一次，忘了可以换一个">
+        <Section title="登记应用" description="密钥仅显示一次，遗失后可以更换">
           <AppFields />
           <Button type="submit" name="intent" value="create" className="mt-5" disabled={busy}>
             登记
@@ -213,7 +213,7 @@ function AppFields({ app }: { app?: App }) {
       </div>
       <fieldset className="mt-4">
         <legend className="text-sm font-medium">范围</legend>
-        <p className="mt-1 text-meta text-muted-foreground">鼠钟只要 profile</p>
+        <p className="mt-1 text-meta text-muted-foreground">鼠钟仅需 profile</p>
         <div className="mt-2 grid gap-x-6 sm:grid-cols-3">
           {SCOPES.map((s) => (
             <label

@@ -36,7 +36,7 @@ export function OverviewTab({ stats }: { stats: Stats }) {
 const KINDS = [
   { kind: "site", label: "论坛", color: "var(--chart-1)" },
   { kind: "qq", label: "群里", color: "var(--chart-2)" },
-  { kind: "total", label: "合起来", color: "var(--chart-3)" },
+  { kind: "total", label: "合计", color: "var(--chart-3)" },
 ] as const;
 
 // Daily, weekly and monthly actives for each kind, and how many of the month's come on a day.
@@ -47,7 +47,7 @@ function Active({ totals: { now, before } }: { totals: Stats["totals"] }) {
         <thead className="text-left text-meta text-muted-foreground">
           <tr>
             <th className="px-5 py-2 font-medium">
-              <span className="sr-only">在哪里活跃</span>
+              <span className="sr-only">活跃位置</span>
             </th>
             <th className="px-2 py-2 font-medium sm:px-3">平均日活</th>
             <th className="px-2 py-2 font-medium sm:px-3">周活</th>

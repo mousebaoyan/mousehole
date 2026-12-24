@@ -378,7 +378,7 @@ export async function grantBadge(actor: Actor, id: number, userId: number, reaso
       .onConflict((oc) => oc.doNothing())
       .returning(["user_id", "post_id"])
       .executeTakeFirst();
-    if (!granted) throw new AppError(409, "badge_granted", "TA 已经有这枚徽章了");
+    if (!granted) throw new AppError(409, "badge_granted", "TA 已拥有这枚徽章");
     await recordAudit(trx, actor, {
       action: "badge.grant",
       target_type: "user",
@@ -399,7 +399,7 @@ export async function revokeBadge(actor: Actor, id: number, userId: number, reas
       .where("user_id", "=", userId)
       .executeTakeFirst();
     if (revoked.numDeletedRows === 0n) {
-      throw new AppError(404, "badge_not_granted", "TA 没有这枚徽章");
+      throw new AppError(404, "badge_not_granted", "TA 未拥有这枚徽章");
     }
     await dropRevokedBadge(trx, userId, id);
     await recordAudit(trx, actor, {

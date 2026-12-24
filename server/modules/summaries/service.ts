@@ -25,7 +25,7 @@ const FLOOR_TEXT = 1000;
 export type Point = { text: string; floors: number[] };
 
 function notFound() {
-  return new AppError(404, "thread_not_found", "帖子不存在，或者不写 AI 总结");
+  return new AppError(404, "thread_not_found", "帖子不存在，或不生成 AI 总结");
 }
 
 // Public threads that can have one; lotteries are only people taking part.
@@ -117,14 +117,14 @@ export async function saveSummary(
   summary: { lead: string; points: Point[]; replies: number },
 ) {
   if (!(await getSettings()).site.summaries) {
-    throw new AppError(403, "forbidden", "AI 总结没有打开");
+    throw new AppError(403, "forbidden", "AI 总结未开启");
   }
   const floors = [...new Set(summary.points.flatMap((p) => p.floors))].toSorted((a, b) => a - b);
   await db.transaction().execute(async (trx) => {
     const thread = await lockThreadIfThere(trx, threadId);
     if (thread?.status !== "visible" || thread.kind === "lottery") throw notFound();
     if (floors.some((f) => f < 1 || f > thread.floor_count)) {
-      throw new AppError(400, "invalid_request", "引用的楼层不在这个帖子里");
+      throw new AppError(400, "invalid_request", "引用的楼层不在此帖子中");
     }
     // Written from floors deleted or hidden while the LLM was at it, which it would bring back.
     // Fewer replies than it was given tell of one gone, unless new ones came too, but then the
@@ -142,7 +142,7 @@ export async function saveSummary(
       throw new AppError(
         409,
         "summary_outdated",
-        "生成期间有新回复，或者有楼层被删除、隐藏，请重新生成",
+        "生成期间有新回复，或有楼层被删除、隐藏，请重新生成",
       );
     }
     const saved = await trx
@@ -168,7 +168,7 @@ export async function saveSummary(
       )
       .returning("thread_id")
       .executeTakeFirst();
-    if (!saved) throw new AppError(409, "summary_disabled", "版主关闭了这个帖子的 AI 总结");
+    if (!saved) throw new AppError(409, "summary_disabled", "版主已关闭此帖子的 AI 总结");
     await recordAudit(trx, actor, {
       action: "summary.save",
       target_type: "thread",

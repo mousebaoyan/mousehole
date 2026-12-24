@@ -298,7 +298,7 @@ export const listRoutes = createRouter()
             unvoted: z.number(),
           }),
         ),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         404: errorResponse("版块或标签不存在"),
       },
     }),

@@ -45,7 +45,7 @@ export const coinsRoutes = createRouter()
             next_cursor: z.string().nullable(),
           }),
         ),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
       },
     }),
     async (c) => {

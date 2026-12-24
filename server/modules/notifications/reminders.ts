@@ -46,7 +46,7 @@ const SAID: Record<Notice["type"], string> = {
   like: "赞了你",
   boost: "给你留了短评",
   watching: "回复了你关注的帖子",
-  following: "发了新帖",
+  following: "发布了新帖",
   solved: "采纳了你的回答",
   moderation: "处理了你的内容",
 };
@@ -59,13 +59,13 @@ const MODERATED: Record<string, string> = {
   unhide: "恢复了你的内容",
   merge: "把你的帖子合并到了另一个帖子",
 };
-const NOT_SHOWN = "现在别人看不到它。对处理有疑问，可以在群里找版主。";
+const NOT_SHOWN = "该内容目前对他人不可见。如对处理有疑问，可在群里联系版主。";
 const MODERATED_AFTER: Record<string, string> = {
-  approve: "现在大家都能看到它了。",
+  approve: "该内容现已对他人可见。",
   reject: NOT_SHOWN,
   hide: NOT_SHOWN,
-  unhide: "现在大家又能看到它了。",
-  merge: "你的主楼成了这个帖子里的一层，原来的回复也都在这里。",
+  unhide: "该内容已恢复显示。",
+  merge: "你的主楼已成为该帖子中的一层，原有回复也已一并移入。",
 };
 
 // Characters of the floor in an email, and of the floor it replied to.
@@ -244,20 +244,20 @@ export async function floorReminders(trx: Transaction<DB>, people: Person[], not
   switch (notice.type) {
     case "following": {
       const did = [
-        `发过 ${about.author_threads} 个帖子`,
+        `发布过 ${about.author_threads} 个帖子`,
         about.author_accepted > 0 && `回答被采纳 ${about.author_accepted} 次`,
-        about.author_reached > 0 && `帮到过 ${about.author_reached} 位群友`,
+        about.author_reached > 0 && `帮助过 ${about.author_reached} 位群友`,
       ].filter((d) => d !== false);
       mail = {
         subject,
-        said: `你关注的 ${who}发了新帖`,
+        said: `你关注的 ${who}发布了新帖`,
         blocks: [
           { kind: "title", text: about.title },
           small([about.board, ...about.tags]),
           quote,
           { kind: "small", text: `TA 在${SITE_NAME}${did.join("，")}。` },
         ],
-        button: "去看看",
+        button: "查看帖子",
       };
       break;
     }
@@ -279,7 +279,7 @@ export async function floorReminders(trx: Transaction<DB>, people: Person[], not
           floorNumbers,
           next !== undefined && {
             kind: "text",
-            text: `再得 ${next.need - about.like_count} 个赞，就能得到${TIER_NAMES[next.tier]}徽章「${next.name}」。`,
+            text: `再获得 ${next.need - about.like_count} 个赞，即可获得${TIER_NAMES[next.tier]}徽章「${next.name}」。`,
           },
         ],
         button: "查看",
@@ -291,23 +291,23 @@ export async function floorReminders(trx: Transaction<DB>, people: Person[], not
         ? undefined
         : await nextBadge(trx, "accepted", about.author_accepted);
       mail = {
-        subject: `你的回答被采纳了：${about.title}`,
+        subject: `你的回答已被采纳：${about.title}`,
         said: `${who}${verb}`,
         blocks: [
-          { kind: "text", text: "谢谢你帮提问的群友解决了问题。" },
+          { kind: "text", text: "感谢你帮助提问的群友解决问题。" },
           quote,
           small([where]),
           {
             kind: "numbers",
             items: [
               { value: about.author_accepted, label: "回答被采纳" },
-              { value: about.like_count, label: "这一层获赞" },
-              { value: about.author_reached, label: "帮到的群友" },
+              { value: about.like_count, label: "本层获赞" },
+              { value: about.author_reached, label: "帮助的群友" },
             ].filter((n) => n.value > 0),
           },
           next !== undefined && {
             kind: "text",
-            text: `再被采纳 ${next.need - about.author_accepted} 次，就能得到${TIER_NAMES[next.tier]}徽章「${next.name}」。`,
+            text: `再被采纳 ${next.need - about.author_accepted} 次，即可获得${TIER_NAMES[next.tier]}徽章「${next.name}」。`,
           },
         ],
         button: "查看",
@@ -339,7 +339,7 @@ export async function floorReminders(trx: Transaction<DB>, people: Person[], not
             about.parent_floor !== null &&
             about.parent_html !== null && {
               kind: "small",
-              text: `回复的是${about.parent_floor === 1 ? "你的主楼" : `你在 #${about.parent_floor} 说的`}：${excerpt(about.parent_html, CONTEXT_EXCERPT)}`,
+              text: `回复的是${about.parent_floor === 1 ? "你的主楼" : `你在 #${about.parent_floor} 的内容`}：${excerpt(about.parent_html, CONTEXT_EXCERPT)}`,
             },
           small([
             where,
@@ -348,7 +348,7 @@ export async function floorReminders(trx: Transaction<DB>, people: Person[], not
             about.view_count > 0 && `浏览 ${about.view_count}`,
           ]),
         ],
-        button: "去回复",
+        button: "前往回复",
       };
   }
   const full = { ...mail, url };
@@ -367,19 +367,19 @@ export type Standing = {
 
 // Why someone went up a level by themselves, and what it lets them do (design §6.6).
 const LEVEL_WHY: Record<number, string> = {
-  1: `你已经在${SITE_NAME}读了不少帖子`,
-  2: `你开始在${SITE_NAME}参与讨论，也收到了群友的赞`,
-  3: `你常来${SITE_NAME}，读得多、回得多，也得到了不少认可`,
-  4: `最近 ${RECENT_DAYS} 天里，你一直是${SITE_NAME}最活跃的群友之一`,
+  1: `你已在${SITE_NAME}阅读了较多帖子`,
+  2: `你已在${SITE_NAME}参与讨论，并获得群友的赞`,
+  3: `你经常访问${SITE_NAME}，积极阅读和回复，并获得了群友的认可`,
+  4: `最近 ${RECENT_DAYS} 天内，你是${SITE_NAME}最活跃的群友之一`,
 };
 const LEVEL_UNLOCKS: Record<number, string> = {
-  1: "每天发帖、回复不再限次数，每层的站外链接也不再限个数",
-  2: "你可以发投票帖和抽奖帖了",
+  1: "每天发帖、回复不再限制次数，每层的站外链接不再限制数量",
+  2: "你可以发布投票帖和抽奖帖",
   3: "你可以建议修改等级比你低的人发的帖子的标题、版块和标签，楼主或版主同意后生效",
-  4: "你可以直接修改等级比你低的人发的帖子的标题、版块和标签；举报他们的楼层时，这一层会先隐藏，等版主处理",
+  4: "你可以直接修改等级比你低的人发的帖子的标题、版块和标签；举报他们的楼层时，该楼层会先隐藏，等待版主处理",
   5: "你可以编辑等级比你低的人的楼层，锁定和解锁帖子",
 };
-const KEEP_L4 = `${levelName(4)}按最近 ${RECENT_DAYS} 天算：达不到会降回 ${levelName(3)}，刚升上去的两周内不降。`;
+const KEEP_L4 = `${levelName(4)}按最近 ${RECENT_DAYS} 天计算，未达到条件时降为 ${levelName(3)}，升级后两周内不降级。`;
 
 // As the profile shows progress.
 function shown(key: string, n: number) {
@@ -403,10 +403,10 @@ export function levelReminder(person: Person, level: number, standing: Standing)
   const name = levelName(level);
   return reminder(person, "level", {
     subject: `你在${SITE_NAME}升到了 ${name}`,
-    said: standing ? `${LEVEL_WHY[level]}，升到了 ${name}` : `管理员把你的等级调到了 ${name}`,
+    said: standing ? `${LEVEL_WHY[level]}，升到了 ${name}` : `管理员已将你的等级调整为 ${name}`,
     blocks: [
       standing !== null && { kind: "numbers", items: boxed(standing.earned) },
-      { kind: "text", text: `从这一级起，${LEVEL_UNLOCKS[level]}。` },
+      { kind: "text", text: `自该等级起，${LEVEL_UNLOCKS[level]}。` },
       standing !== null && level === 4 && { kind: "text", text: KEEP_L4 },
       standing !== null &&
         standing.next !== null && {
@@ -423,7 +423,7 @@ export function levelReminder(person: Person, level: number, standing: Standing)
           }),
         },
     ],
-    button: standing?.next ? "看看升级进度" : "去我的主页",
+    button: standing?.next ? "查看升级进度" : "前往我的主页",
     url: `${env.PUBLIC_URL}/u/${person.id}`,
   });
 }
@@ -455,18 +455,18 @@ export async function lotteryReminders(
       mails.push(
         await reminder(p, "lottery", {
           subject: `你中奖了：${t.prize}`,
-          said: `恭喜！你在「${thread.title}」里抽中了`,
+          said: `恭喜，你在「${thread.title}」中抽中了`,
           blocks: [
             { kind: "title", text: t.prize },
             {
               kind: "numbers",
               items: [
-                { value: entrants, label: "参与的人" },
-                { value: winners, label: "中奖的人" },
+                { value: entrants, label: "参与人数" },
+                { value: winners, label: "中奖人数" },
               ],
             },
-            { kind: "text", text: "领奖方式写在帖子里，记得去看看。" },
-            { kind: "small", text: "开奖结果公开，谁都能复核。" },
+            { kind: "text", text: "领奖方式见帖子内容，请及时查看。" },
+            { kind: "small", text: "开奖结果公开，任何人都可以复核。" },
           ],
           button: "查看抽奖",
           url,
@@ -516,11 +516,11 @@ async function drawnReminder(
     subject: `你发起的抽奖已开奖：${thread.title}`,
     said:
       entrants === 0
-        ? "这次抽奖没有人参与"
+        ? "本次抽奖无人参与"
         : `共 ${entrants} 人参与，抽出了 ${winners.length} 位中奖的群友`,
     blocks: [
       rows.length > 0 && { kind: "list", title: "中奖名单", rows },
-      rows.length > 0 && { kind: "text", text: "记得按帖子里写的方式给他们发奖。" },
+      rows.length > 0 && { kind: "text", text: "请按帖子中写明的方式向中奖者发放奖品。" },
     ],
     button: "查看抽奖",
     url: `${env.PUBLIC_URL}/t/${thread.id}`,
@@ -566,7 +566,7 @@ export async function badgeReminders(
     granted.map(({ person, post_id }) => {
       const floor = post_id === null ? undefined : floors.get(post_id);
       return reminder(person, "badge", {
-        subject: `你在${SITE_NAME}得到了${tier}「${badge.name}」`,
+        subject: `你在${SITE_NAME}获得了${tier}「${badge.name}」`,
         said: `${tier}「${badge.name}」`,
         blocks: [
           { kind: "text", text: badge.description },
@@ -578,8 +578,7 @@ export async function badgeReminders(
             ]),
           {
             kind: "text",
-            text:
-              holders === 1 ? "你是第一个得到它的人。" : `${SITE_NAME}里有 ${holders} 人得到过它。`,
+            text: holders === 1 ? "你是首位获得者。" : `${SITE_NAME}已有 ${holders} 人获得。`,
           },
           next !== undefined && {
             kind: "text",
@@ -632,7 +631,7 @@ export async function sponsorReminder(
         s.anonymous && { kind: "small", text: "TA 选择在感谢墙上匿名。" },
         { kind: "text", text: `请对照${METHOD_NAMES[s.method]}的收款记录，收到后确认。` },
       ],
-      button: "去确认",
+      button: "前往确认",
       url: `${env.PUBLIC_URL}/admin/sponsor`,
     });
   }

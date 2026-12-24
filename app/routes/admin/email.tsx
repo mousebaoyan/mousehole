@@ -32,7 +32,7 @@ export async function loader({ context }: Route.LoaderArgs) {
 
 const POLICIES = [
   { value: "on", label: "默认发送" },
-  { value: "off", label: "默认不发" },
+  { value: "off", label: "默认不发送" },
   { value: "never", label: "不发送" },
 ] as const;
 
@@ -132,7 +132,7 @@ export default function Email({ loaderData, actionData }: Route.ComponentProps) 
           <Check
             name="unactivated"
             label="也发给未激活的成员"
-            hint="未激活的成员从没登录过论坛。勾选后，他们也会收到通知邮件和每周来信，比如群里的提问被收录后有了回答"
+            hint="未激活的成员从未登录过论坛。勾选后，他们也会收到通知邮件和每周来信，例如群里的提问被收录后有了回答"
             checked={loaderData.unactivated}
           />
           <ul className="divide-y text-sm">
@@ -156,7 +156,7 @@ export default function Email({ loaderData, actionData }: Route.ComponentProps) 
         <input type="hidden" name="intent" value="weekly" />
         <Section
           title="每周来信"
-          description="每周一 9 点起，给上周被读和获赞都达到门槛、或有回答被采纳的成员发一封信，告诉他们自己的分享帮到了多少人。成员可以在设置中关闭"
+          description="每周一 9 点起，向上周被阅读和获赞次数均达到门槛、或有回答被采纳的成员发送一封信，介绍其分享帮助了多少人。成员可以在设置中关闭"
         >
           <Check name="enabled" label="发送每周来信" checked={loaderData.weekly.enabled} />
           <div className="mt-3 flex flex-wrap gap-4">

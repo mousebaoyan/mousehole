@@ -31,7 +31,7 @@ export const readingRoutes = createRouter()
       },
       responses: {
         204: { description: "已记录" },
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         404: errorResponse("帖子不存在"),
       },
     }),

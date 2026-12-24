@@ -42,7 +42,7 @@ export type DraftContent = {
 };
 
 function draftNotFound() {
-  return new AppError(404, "draft_not_found", "没有这份草稿");
+  return new AppError(404, "draft_not_found", "草稿不存在");
 }
 
 function ofThread(threadId: number | null) {

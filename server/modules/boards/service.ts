@@ -92,11 +92,11 @@ export function postingRefusal(
   board: Pick<Awaited<ReturnType<typeof getBoard>>, "post_role" | "read_level" | "post_level">,
 ) {
   if (board.post_role === "moderator" && !STAFF.includes(viewer.role)) {
-    return forbidden("这个版块只有版主能发帖");
+    return forbidden("此版块仅版主可以发帖");
   }
   const level = Math.max(board.read_level, board.post_level);
   if (reaches(viewer, level)) return null;
-  return new AppError(403, "level_required", `这个版块 L${level} 起才能发帖`);
+  return new AppError(403, "level_required", `此版块 L${level} 起才能发帖`);
 }
 
 // New boards go to the end of the list.
@@ -180,7 +180,7 @@ export async function deleteBoard(actor: Actor, slug: string) {
         // Threads keep their board even when deleted, so the foreign key refuses any board
         // that ever had one.
         if (error instanceof DatabaseError && error.code === "23503") {
-          throw new AppError(409, "board_not_empty", "版块中有过帖子，不能删除");
+          throw new AppError(409, "board_not_empty", "版块中已有过帖子，不能删除");
         }
         throw error;
       });
@@ -251,7 +251,7 @@ export async function updateTag(actor: Actor, id: number, change: TagFields) {
 
 // Moves the threads over, then drops the tag. Threads that had both keep one.
 export async function mergeTag(actor: Actor, id: number, into: number) {
-  if (id === into) throw new AppError(400, "invalid_request", "不能合并到自己");
+  if (id === into) throw new AppError(400, "invalid_request", "不能合并到自身");
   return db.transaction().execute(async (trx) => {
     const tags = await trx
       .selectFrom("tags")
@@ -321,7 +321,7 @@ export async function findTags(names: string[]) {
     .execute();
   const missing = names.find((n) => !rows.some((r) => r.name === n));
   if (missing !== undefined) {
-    throw new AppError(400, "invalid_request", `没有「${missing}」这个标签`);
+    throw new AppError(400, "invalid_request", `标签「${missing}」不存在`);
   }
   return rows.map((r) => r.id);
 }

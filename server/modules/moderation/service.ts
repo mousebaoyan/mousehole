@@ -317,7 +317,7 @@ export async function flagArchived(
 ) {
   const post = await getPost(postId, { reach, id: viewer.id, staff: false });
   if (post.deleted_at !== null) throw new AppError(404, "post_not_found", "回复不存在");
-  if (post.via !== "qq") throw new AppError(400, "invalid_request", "这一层不是从群聊收录的");
+  if (post.via !== "qq") throw new AppError(400, "invalid_request", "该楼层不是从群聊收录的");
   if (flagged) {
     await db
       .insertInto("archive_flags")
@@ -410,7 +410,7 @@ export async function clearArchiveFlags(actor: Actor, postId: number) {
       .where("post_id", "=", postId)
       .executeTakeFirst();
     if (numDeletedRows === 0n) {
-      throw new AppError(404, "archive_flags_not_found", "这一层没有收录有误的反馈");
+      throw new AppError(404, "archive_flags_not_found", "该楼层暂无收录有误的反馈");
     }
     await recordAudit(trx, actor, {
       action: "archive_flag.clear",

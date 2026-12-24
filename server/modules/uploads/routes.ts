@@ -81,7 +81,7 @@ const SITE = new URL(env.PUBLIC_URL).origin;
 export async function serveUpload(c: Context) {
   const referer = c.req.header("referer");
   if (referer !== undefined && URL.parse(referer)?.origin !== SITE) {
-    throw new AppError(403, "forbidden", `图片只能在${SITE_NAME}的页面里显示`);
+    throw new AppError(403, "forbidden", `图片只能在${SITE_NAME}的页面中显示`);
   }
   const path = `${UPLOADS_DIR}/${c.req.param("dir")}/${c.req.param("file")}`;
   const file = await readFile(path).catch((error: unknown) => {
