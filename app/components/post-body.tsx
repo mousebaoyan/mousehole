@@ -81,7 +81,12 @@ export function PostBody({ html, className }: { html: string; className?: string
     if (start === -1) return;
     e.preventDefault();
     setViewing({
-      images: shown.map(({ a, img }) => ({ src: img.src, href: a.href, alt: img.alt })),
+      images: shown.map(({ a, img }) => ({
+        src: img.src,
+        href: a.href,
+        alt: img.alt,
+        long: a.classList.contains("long"),
+      })),
       start,
     });
   }

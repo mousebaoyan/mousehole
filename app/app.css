@@ -744,6 +744,23 @@
   border-radius: 0.4rem;
   vertical-align: bottom;
 }
+/* A long screenshot shows only its top, and says so. */
+.prose :where(a.long) {
+  position: relative;
+  display: inline-block;
+  &::after {
+    content: "长图";
+    position: absolute;
+    right: 0.4em;
+    bottom: 0.55em;
+    padding: 0.1em 0.5em;
+    border-radius: 0.3rem;
+    background: rgb(0 0 0 / 55%);
+    color: white;
+    font-size: 0.75em;
+    line-height: 1.5;
+  }
+}
 /* A table fills the column, and one too wide for it scrolls sideways in its box. Cells keep a few
    characters' width besides their padding, since Chinese may break after any one of them and a
    squeezed column runs one or two characters a line. The box is a card of the page's color, so in

@@ -45,10 +45,10 @@ function file(url: string) {
 }
 
 describe("上传图片", () => {
-  test("转成 WebP：大图长边不超过 2048，另有 960 宽的一档；同一张图再传还是同一个", async () => {
-    const png = await picture(3000, 1500, "#e07b53").png().toBuffer();
+  test("转成 WebP：大图长边 2048，另有 960 宽的一档；同一张图再传还是同一个", async () => {
+    const png = await picture(3000, 2000, "#e07b53").png().toBuffer();
     const first = await upload(png);
-    expect(first).toMatchObject({ width: 2048, height: 1024 });
+    expect(first).toMatchObject({ width: 2048, height: 1365 });
     expect(first.url).toMatch(/^\/uploads\/[0-9a-f]{2}\/[0-9a-f]{64}\.webp$/);
 
     const large = await sharp(file(first.url)).metadata();
@@ -57,9 +57,36 @@ describe("上传图片", () => {
       "webp",
       2048,
       960,
-      480,
+      640,
     ]);
     expect((await upload(png)).id).toBe(first.id);
+  });
+
+  test("长截图的大图短边不小于 1080；正文里只取顶上一段，并标成长图", async () => {
+    const top = await picture(1200, 3000, "#ff0000").png().toBuffer();
+    const { url, width, height } = await upload(
+      await picture(1200, 6000, "#0000ff")
+        .composite([{ input: top, left: 0, top: 0 }])
+        .png()
+        .toBuffer(),
+    );
+    expect([width, height]).toEqual([1080, 5400]);
+
+    const display = sharp(file(url.replace(".webp", "-960.webp")));
+    const [red, , blue] = (await display.stats()).channels;
+    expect(await display.metadata()).toMatchObject({ width: 560, height: 1400 });
+    expect([red.min > 200, blue.max < 50]).toEqual([true, true]);
+
+    const res = await api.preview.$post({ json: { markdown: `![图](${url})` } }, member);
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    expect((await res.json()).html).toContain(
+      `<a href="${url}" class="long"><img src="${url.replace(".webp", "-960.webp")}" alt="图" width="140" height="350"`,
+    );
+  });
+
+  test("比 WebP 能存的还长的图缩到它的上限", async () => {
+    const { width, height } = await upload(await picture(300, 20_000, "#3f8f7a").png().toBuffer());
+    expect([width, height]).toEqual([246, 16_383]);
   });
 
   test("别的网站的页面不能引用图片；本站页面和直接打开都可以", async () => {

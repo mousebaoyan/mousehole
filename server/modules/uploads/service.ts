@@ -5,16 +5,18 @@ import type { DB } from "../../../db/types.ts";
 import { readCapped } from "../../platform/body.ts";
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
-import { processImage } from "../../platform/images.ts";
+import { isLong, processImage, TALLEST } from "../../platform/images.ts";
 import type { ShownImage } from "../../platform/markdown.ts";
 
-// Files live under data/uploads/{first two hex digits}/{SHA-256 of the original}.webp, with a
-// -960.webp beside it for still images. The name never changes, so they can be cached for good.
+// Files live under data/uploads/{first two hex digits}/{SHA-256 of the original}.webp, with the
+// page's copy beside it for still images, -960.webp. The name never changes, so they can be cached
+// for good.
 export const UPLOADS_DIR = "data/uploads";
 
 // How large an image appears in a post at most: a wide screenshot takes about 80% of the column on
-// a computer, while one from a phone at full width would fill a few screens. Pages narrow it
-// further to fit; a tap opens the large one.
+// a computer, while one from a phone at full width would fill a few screens. Of a long one only the
+// top shows, as the whole would be a sliver. Pages narrow it further to fit; a tap opens the large
+// one.
 const SHOWN_WIDTH = 560;
 const SHOWN_HEIGHT = 350;
 
@@ -119,8 +121,8 @@ export async function fetchUpload(userId: number, url: string) {
   return storeUpload(userId, data);
 }
 
-// How the uploaded images among these addresses appear in a post: still images load their 960px
-// copy and open the large one; animated ones only have the large one. Either is shown at most
+// How the uploaded images among these addresses appear in a post: still images load the page's copy
+// and open the large one; animated ones only have the large one. Either is shown at most
 // SHOWN_WIDTH wide and SHOWN_HEIGHT tall. Other addresses are left out.
 export async function showImages(srcs: string[]) {
   const named = srcs.flatMap((src) => {
@@ -143,12 +145,15 @@ export async function showImages(srcs: string[]) {
   for (const { src, hex } of named) {
     const size = rows.find((r) => r.hex === hex);
     if (!size) continue;
-    const scale = Math.min(1, SHOWN_WIDTH / size.width, SHOWN_HEIGHT / size.height);
+    const long = !size.animated && isLong(size);
+    const height = long ? size.width * TALLEST : size.height;
+    const scale = Math.min(1, SHOWN_WIDTH / size.width, SHOWN_HEIGHT / height);
     shown.set(src, {
       src: uploadUrl(hex, size.animated ? "large" : "display"),
       href: uploadUrl(hex),
       width: Math.round(size.width * scale),
-      height: Math.round(size.height * scale),
+      height: Math.round(height * scale),
+      long,
     });
   }
   return shown;

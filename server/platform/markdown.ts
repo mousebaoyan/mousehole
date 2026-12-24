@@ -13,7 +13,7 @@ import { env } from "./env.ts";
 
 // Raised whenever the HTML written for the same Markdown changes; start-up then renders the floors
 // written before again.
-export const RENDER_VERSION = 4;
+export const RENDER_VERSION = 5;
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true }).use(mark).use(footnote);
 const { Token } = new md.core.State("", md, {});
@@ -341,8 +341,15 @@ function link(href: string, text: string) {
   return [open, body, new Token("link_close", "a", -1)];
 }
 
-// An image a post may show: the file to load, the larger one it opens, and its size on the page.
-export type ShownImage = { src: string; href: string; width: number; height: number };
+// An image a post may show: the file to load, the larger one it opens, its size on the page, and
+// whether that is only the top of a long one, which app.css and the viewer go by.
+export type ShownImage = {
+  src: string;
+  href: string;
+  width: number;
+  height: number;
+  long: boolean;
+};
 
 md.renderer.rules.shown_image = (tokens, i) => tokens[i].content;
 
@@ -378,7 +385,7 @@ function inline(
     if (image) {
       const shown = new Token("shown_image", "", 0);
       const escape = md.utils.escapeHtml;
-      shown.content = `<a href="${escape(image.href)}"><img src="${escape(image.src)}" alt="${escape(token.content)}" width="${image.width}" height="${image.height}" loading="lazy"></a>`;
+      shown.content = `<a href="${escape(image.href)}"${image.long ? ' class="long"' : ""}><img src="${escape(image.src)}" alt="${escape(token.content)}" width="${image.width}" height="${image.height}" loading="lazy"></a>`;
       out.push(shown);
     } else {
       const [open, ...rest] = link(src, token.content || src);
