@@ -1,30 +1,34 @@
-import sharp from "sharp";
+import sharp, { type Sharp } from "sharp";
 import { AppError } from "./errors.ts";
 
 // libvips caches decoded images and uses a thread per core by default; this process has little
-// memory to spare, so one thread per image and two images at a time.
+// memory to spare, so one thread, and one image at a time: the largest allowed take 200MB.
 sharp.cache(false);
 sharp.concurrency(1);
-const AT_ONCE = 2;
 
+// The large copy is this long, or longer where its short side would come out under READABLE:
+// fitted whole, a long screenshot would be too narrow to read. No WebP is longer than WEBP_MAX.
 const LARGE = 2048;
-const DISPLAY = 960;
+const READABLE = 1080;
+const WEBP_MAX = 16_383;
+// The page's copy: twice and more what shows there (uploads/service.ts).
+const DISPLAY = { width: 960, height: 1400 };
+// A still picture taller than this many of its widths is a long screenshot: the page has its top.
+export const TALLEST = 2.5;
+
+export function isLong({ width, height }: Size) {
+  return height > width * TALLEST;
+}
 // Rejects decompression bombs: a small file that decodes into a huge picture.
 const MAX_PIXELS = 40_000_000;
 const FORMATS = new Set(["jpeg", "png", "webp", "gif", "avif"]);
 
-let running = 0;
-const waiting: (() => void)[] = [];
+let last: Promise<unknown> = Promise.resolve();
 
-async function oneOf<T>(job: () => Promise<T>) {
-  if (running >= AT_ONCE) await new Promise<void>((resolve) => waiting.push(resolve));
-  running++;
-  try {
-    return await job();
-  } finally {
-    running--;
-    waiting.shift()?.();
-  }
+function inTurn<T>(job: () => Promise<T>) {
+  const result = last.then(job);
+  last = result.catch(() => {});
+  return result;
 }
 
 function invalid(): never {
@@ -32,39 +36,44 @@ function invalid(): never {
 }
 
 // Decoding checks it really is an image. Out comes WebP without metadata, turned upright: the
-// large size at most 2048px on its long side, and for still images a 960px wide one for pages.
-// Animated images keep their frames and only the large size.
+// large copy, and for still images the page's. Animated ones keep their frames and only the large
+// copy.
 export async function processImage(input: Buffer) {
-  return oneOf(async () => {
+  return inTurn(async () => {
     const image = sharp(input, { animated: true, limitInputPixels: MAX_PIXELS, failOn: "error" });
     const meta = await image.metadata().catch(invalid);
     if (!FORMATS.has(meta.format)) invalid();
     const animated = (meta.pages ?? 1) > 1;
+    const { width, height } = meta.autoOrient;
+    // An animated picture's height covers every frame stacked.
+    const frame = meta.pageHeight ?? height;
+    const ratio = Math.max(width, frame) / Math.min(width, frame);
+    const side = Math.min(WEBP_MAX, Math.max(LARGE, Math.round(READABLE * ratio)));
     const large = await image
       .clone()
-      .rotate()
-      .resize({ width: LARGE, height: LARGE, fit: "inside", withoutEnlargement: true })
+      .autoOrient()
+      .resize({ width: side, height: side, fit: "inside", withoutEnlargement: true })
       .webp({ quality: 80 })
       .toBuffer({ resolveWithObject: true })
       .catch(invalid);
+    // What is stored, which the post's HTML goes by as well.
+    const size = {
+      width: large.info.width,
+      height: large.info.pageHeight ?? large.info.height,
+    };
     const display = animated
       ? null
-      : await image
-          .clone()
-          .rotate()
-          .resize({ width: DISPLAY, withoutEnlargement: true })
-          .webp({ quality: 78 })
-          .toBuffer()
-          .catch(invalid);
-    return {
-      large: large.data,
-      display,
-      width: large.info.width,
-      // An animated image's height covers every frame stacked.
-      height: large.info.pageHeight ?? large.info.height,
-      animated,
-    };
+      : await pageCopy(image.clone().autoOrient(), { width, height }, isLong(size)).catch(invalid);
+    return { large: large.data, display, ...size, animated };
   });
+}
+
+function pageCopy(image: Sharp, { width, height }: Size, long: boolean) {
+  const top = { left: 0, top: 0, width, height: Math.min(height, Math.round(width * TALLEST)) };
+  return (long ? image.extract(top) : image)
+    .resize({ ...DISPLAY, fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 78 })
+    .toBuffer();
 }
 
 // Avatars show at 40px at most, so 96px covers screens at twice the density. An animated
@@ -72,7 +81,7 @@ export async function processImage(input: Buffer) {
 const AVATAR = 96;
 
 export async function processAvatar(input: Buffer, animate: boolean) {
-  return oneOf(async () => {
+  return inTurn(async () => {
     const image = sharp(input, {
       animated: animate,
       limitInputPixels: MAX_PIXELS,
@@ -102,7 +111,7 @@ export async function cropImage(
   crops: { region: Region; still: Size; moving: Size }[],
   animate: boolean,
 ) {
-  return oneOf(async () => {
+  return inTurn(async () => {
     const image = sharp(input, {
       animated: animate,
       limitInputPixels: MAX_PIXELS,

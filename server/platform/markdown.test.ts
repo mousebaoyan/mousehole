@@ -7,7 +7,10 @@ async function images(srcs: string[]) {
   return new Map<string, ShownImage>(
     srcs
       .filter((s) => s.startsWith("/uploads/"))
-      .map((s) => [s, { src: s.replace(".webp", "-960.webp"), href: s, width: 960, height: 540 }]),
+      .map((s) => [
+        s,
+        { src: s.replace(".webp", "-960.webp"), href: s, width: 960, height: 540, long: false },
+      ]),
   );
 }
 

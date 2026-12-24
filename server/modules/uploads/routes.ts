@@ -34,10 +34,7 @@ export const uploadsRoutes = createRouter()
         },
       },
       responses: {
-        201: jsonResponse(
-          "url 是大图的地址，写进正文时用它；页面上显示的是 960px 宽的一档",
-          UploadSchema,
-        ),
+        201: jsonResponse("url 是大图的地址，写进正文时用它；页面上显示的是小的一档", UploadSchema),
         400: errorResponse("不是能识别的图片"),
         413: errorResponse("超过 20MB"),
         429: errorResponse("上传太频繁"),
