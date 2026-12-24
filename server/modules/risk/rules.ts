@@ -125,6 +125,10 @@ export const RULES: Record<RuleKey, { label: string; unit: string; usual: number
     },
   };
 
+// How many the rules ban in a day at most: past that an admin has to look first. There has been one
+// crawler in the three months before 风控.
+export const MOST_BANS = 5;
+
 // Threads in a day before how many hours it took and from how many networks says anything.
 export const BUSY_THREADS = 100;
 

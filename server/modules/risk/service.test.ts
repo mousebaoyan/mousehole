@@ -1,6 +1,6 @@
 import { testClient } from "hono/testing";
 import { sql } from "kysely";
-import { beforeAll, describe, expect, test, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { as, createUser, login, ownerSession } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
@@ -25,6 +25,14 @@ beforeAll(async () => {
   admin = as(await login(author));
   owner = await ownerSession();
   await api.boards.$post({ json: { slug: "risk", name: "风控" } }, admin);
+});
+
+// Only so many are banned in a day.
+beforeEach(async () => {
+  await db
+    .updateTable("risk_notes")
+    .set({ created_at: sql<Date>`now() - interval '2 days'` })
+    .execute();
 });
 
 async function person(role: "user" | "moderator" = "user") {
@@ -310,6 +318,20 @@ describe("不误伤", () => {
     await watch(moderator.id);
     expect(await standing(moderator.id)).toBeNull();
     expect((await caseOf(moderator.id))?.status).toBe("watched");
+  });
+
+  test("一天自动封禁满 5 个以后只记录，等管理员看是不是界线有问题；手动封禁的不算", async () => {
+    const cases = api.admin.risk.cases;
+    const byHand = await person();
+    await cases.$post({ json: { user: String(byHand.id), text: "手动" } }, admin);
+    const standings = [];
+    for (let i = 0; i < 6; i++) {
+      const user = await person();
+      await asked(user.id, threads(120, 9));
+      await watch(user.id);
+      standings.push((await caseOf(user.id))?.status);
+    }
+    expect(standings).toEqual([...Array<string>(5).fill("banned"), "watched"]);
   });
 
   test("关掉自动封禁后只记录；关掉风控后不判断", async () => {

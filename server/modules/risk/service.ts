@@ -10,7 +10,7 @@ import { findUserId, userBriefs } from "../users/service.ts";
 import { addNote, clearCase, openCaseOf } from "./cases.ts";
 import { flushAccess } from "./log.ts";
 import { numbersOf } from "./numbers.ts";
-import { judge, merged, saidOf, type Tripped } from "./rules.ts";
+import { judge, merged, MOST_BANS, saidOf, type Tripped } from "./rules.ts";
 
 // 风控 (design §10.2): whoever reads as no person does is banned at once, whoever comes near it is
 // watched, and what it rests on is kept for when they appeal.
@@ -47,7 +47,8 @@ export async function watchReaders() {
 }
 
 // Bans someone past the higher limits, if the rules may ban them: not staff, whom only the owner
-// deals with, nor anyone an admin has said to trust. Whoever isn't banned is watched.
+// deals with, nor anyone an admin has said to trust; nor one more after so many, which would rather
+// be a limit that doesn't fit, or an app that reads ahead, than crawlers. Whoever isn't is watched.
 async function takeNote(userId: number, risk: Settings["risk"]) {
   const banned = await db.transaction().execute(async (trx) => {
     const person = await lockPerson(trx, userId);
@@ -67,7 +68,8 @@ async function takeNote(userId: number, risk: Settings["risk"]) {
       over.length > 0 &&
       person.role === "user" &&
       !person.banned &&
-      !(await isTrusted(trx, userId));
+      !(await isTrusted(trx, userId)) &&
+      (await bansToday(trx)) < MOST_BANS;
     const caseId = await saveCase(trx, userId, merged(open?.tripped ?? [], tripped), ban);
     if (ban) {
       const reason = over.map(saidOf).join("；");
@@ -79,6 +81,17 @@ async function takeNote(userId: number, risk: Settings["risk"]) {
     return null;
   });
   if (banned !== null) log("warn", "Banned for how they read", { user: userId, reason: banned });
+}
+
+async function bansToday(trx: Transaction<DB>) {
+  const { count } = await trx
+    .selectFrom("risk_notes")
+    .select(sql<number>`count(*)::integer`.as("count"))
+    .where("action", "=", "ban")
+    .where("author_id", "is", null)
+    .where("created_at", ">", sql<Date>`now() - interval '1 day'`)
+    .executeTakeFirstOrThrow();
+  return count;
 }
 
 async function isTrusted(trx: Transaction<DB>, userId: number) {

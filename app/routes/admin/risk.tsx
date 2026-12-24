@@ -263,7 +263,7 @@ function Rules({
           <Check
             name="ban"
             label="超过封禁线时自动封禁"
-            hint="关闭后只记录。版主和管理员始终只记录，不会自动封禁"
+            hint="关闭后只记录。版主和管理员始终只记录；一天内自动封禁满 5 个后，其余的也先进入「观察中」，请核对界线是否合适"
             checked={rules.ban}
           />
           <div className="mt-3">
