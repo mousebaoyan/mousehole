@@ -7,8 +7,10 @@ import { type AppEnv, clientIp } from "../../platform/http.ts";
 // What signed-in people and their Agents ask of the forum, a row a request (design §10.2): what the
 // rules count, and what a ban is shown to rest on. Gathered in memory and written every few seconds.
 
-// Kept this long, unless a case holds on to them (cases.ts).
+// Kept this long; those a case holds on to until long after it is cleared, should the same person
+// come up again.
 const KEEP_DAYS = 30;
+const KEEP_CLEARED_DAYS = 180;
 
 type Kind = "thread" | "post" | "user" | "read";
 type Access = {
@@ -118,5 +120,14 @@ export async function clearOldAccess() {
     .deleteFrom("access_log")
     .where("case_id", "is", null)
     .where("at", "<", sql<Date>`now() - make_interval(days => ${KEEP_DAYS})`)
+    .execute();
+  await db
+    .deleteFrom("access_log")
+    .where("case_id", "in", (eb) =>
+      eb
+        .selectFrom("risk_cases")
+        .select("id")
+        .where("cleared_at", "<", sql<Date>`now() - make_interval(days => ${KEEP_CLEARED_DAYS})`),
+    )
     .execute();
 }

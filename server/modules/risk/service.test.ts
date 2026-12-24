@@ -67,6 +67,19 @@ function threads(count: number, minutes: number): Asked[] {
   return Array.from({ length: count }, (_, i) => ({ minutesAgo: (i * minutes) / count }));
 }
 
+// Moving from one network to the next while at it.
+function roaming(count: number, networks: number): Asked[] {
+  return threads(count, 12 * 60).map((a, i) => ({ ...a, ip: `10.${i % networks}.0.1` }));
+}
+
+function earlier(rows: Asked[], minutes: number) {
+  return rows.map((r) => ({ ...r, minutesAgo: r.minutesAgo + minutes }));
+}
+
+function setRules(risk: { enabled?: boolean; ban?: boolean }) {
+  return api.admin.settings.$patch({ json: { risk } }, owner);
+}
+
 // The rules look at whoever asked for something just now.
 async function watch(userId: number) {
   const viewer = {
@@ -180,7 +193,8 @@ describe("自动封禁", () => {
     });
 
     const keen = await person();
-    await asked(keen.id, threads(3600, 29 * DAY));
+    const days = Array.from({ length: 29 }, (_, day) => earlier(threads(120, DAY / 2), day * DAY));
+    await asked(keen.id, days.flat());
     await watch(keen.id);
     expect(await caseOf(keen.id)).toBeUndefined();
   });
@@ -201,8 +215,6 @@ describe("自动封禁", () => {
   });
 
   test("一边大量看帖一边不停换网络的封禁；换几个网络的、没看几个帖子的不管", async () => {
-    const roaming = (count: number, networks: number) =>
-      threads(count, 12 * 60).map((a, i) => ({ ...a, ip: `10.${i % networks}.0.1` }));
     const rotating = await person();
     await asked(rotating.id, roaming(110, 25));
     await watch(rotating.id);
@@ -242,12 +254,10 @@ describe("自动封禁", () => {
 describe("不误伤", () => {
   test("看得最多的正常成员、反复看同一个帖子的、App 预先加载的，都不记", async () => {
     const reader = await person();
-    const later = (rows: Asked[], minutes: number) =>
-      rows.map((r) => ({ ...r, minutesAgo: r.minutesAgo + minutes }));
     await asked(reader.id, [
       ...threads(33, 10),
-      ...later(threads(53, 49), 10),
-      ...later(threads(37, 600), 90),
+      ...earlier(threads(53, 49), 10),
+      ...earlier(threads(37, 600), 90),
     ]);
     await asked(
       reader.id,
@@ -284,19 +294,17 @@ describe("不误伤", () => {
   });
 
   test("关掉自动封禁后只记录；关掉风控后不判断", async () => {
-    const set = (risk: { enabled?: boolean; ban?: boolean }) =>
-      api.admin.settings.$patch({ json: { risk } }, owner);
-    await set({ ban: false });
+    await setRules({ ban: false });
     const one = await person();
     await asked(one.id, threads(200, 9));
     await watch(one.id);
     expect((await caseOf(one.id))?.status).toBe("watched");
-    await set({ ban: true, enabled: false });
+    await setRules({ ban: true, enabled: false });
     const two = await person();
     await asked(two.id, threads(200, 9));
     await watch(two.id);
     expect(await caseOf(two.id)).toBeUndefined();
-    await set({ enabled: true });
+    await setRules({ enabled: true });
   });
 });
 
@@ -314,7 +322,10 @@ describe("申诉", () => {
 
   test("管理员看到依据，记下申诉再解封；之前看过的不再算，解封后照常登录", async () => {
     const user = await banned();
-    const count = async () => (await (await api.admin.risk.count.$get({}, admin)).json()).count;
+    const count = async () => {
+      const unseen = await api.admin.risk.count.$get({}, admin);
+      return unseen.ok ? (await unseen.json()).count : Number.NaN;
+    };
     const before = await count();
     const res = await cases[":id"].$get({ param: user.param }, admin);
     if (!res.ok) throw new Error(`status ${res.status}`);

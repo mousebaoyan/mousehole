@@ -212,12 +212,12 @@
 | GET | `/admin/risk/count` | 没看过的风控记录有几条 |  | 管理员，只能在网页上 |
 | GET | `/admin/risk/rules` | 风控的规则和现在的界线<br>总体设计 §10.2。站长用 `PATCH /admin/settings` 的 `risk` 修改 |  | 管理员，只能在网页上 |
 | GET | `/admin/risk/cases` | 风控记录，最近的在前<br>每页 30 条，`cursor` 是上一页最后一条的 ID | [UserBrief](#userbrief) | 管理员，只能在网页上 |
-| POST | `/admin/risk/cases` | 手动封禁一个异常的成员，记成风控记录<br>已经被封禁的只补一条记录，不重复封禁。返回记录的 ID |  | 管理员，只能在网页上 |
+| POST | `/admin/risk/cases` | 手动封禁一个异常的成员，记成风控记录<br>已经被封禁的只补一条记录，不重复封禁；已经因风控被封禁的返回 `409 already_banned`。返回记录的 ID |  | 管理员，只能在网页上 |
 | GET | `/admin/risk/cases/{id}` | 一条风控记录和它的依据<br>超过的规则、按访问日志算出的行为特征、登录和用过的设备、同样地址上的其他账号，以及处理经过。打开后不再算进「没看过的」 | [UserBrief](#userbrief) | 管理员，只能在网页上 |
 | GET | `/admin/risk/cases/{id}/requests` | 这条记录的每一次请求，最近的在前<br>每页 100 条，`threads=true` 只列打开帖子的 |  | 管理员，只能在网页上 |
 | GET | `/admin/risk/cases/{id}/requests.csv` | 导出这条记录的全部请求 |  | 管理员，只能在网页上 |
 | POST | `/admin/risk/cases/{id}/notes` | 记一笔申诉或处理经过 |  | 管理员，只能在网页上 |
-| POST | `/admin/risk/cases/{id}/clear` | 解封，或把观察中的确认为正常<br>之前的阅读从此不再计入规则。`trusted` 为 `true` 时以后只记录，不再自动封禁这个人 |  | 管理员，只能在网页上 |
+| POST | `/admin/risk/cases/{id}/clear` | 解封，或把观察中的确认为正常<br>之前的阅读从此不再计入规则。`trusted` 为 `true` 时以后只记录，不再自动封禁这个人。处理过的返回 `409 case_cleared` |  | 管理员，只能在网页上 |
 | GET | `/admin/overview` | 后台概览<br>`members`（`total`、`activated`、`frozen`，不算 bot 和站长）、`content`（`threads_today`、`posts_today`：今天公开的帖子和回复，按北京时间；`pending`：待审核；`reports`：待处理的举报；`suggestions`：待处理的修改建议；`archive_flags`：被反馈收录有误、还公开着的楼层）、`events`（`streams`：现在连着的事件流；`polled_at`：最近一次按游标拉取的时间，进程重启后为 `null`）、`storage`（`database`、`uploads`：数据库和上传图片占用的字节数）；群的同步状态见 `/admin/groups` |  | 管理员 / `admin` |
 | GET | `/admin/settings` | 站点设置<br>按分组返回。`site`（`banner` 公告横幅，`guest_titles` 访客能否看到仅成员版块的帖子标题，`summaries` 是否显示和生成 AI 总结）、`login`（三种登录方式的开关和口令提示）、`smtp`（`accounts`：发信邮箱，按使用的顺序，每个是 `host`、`port`、`secure`、`user`，密码只返回 `password_set`）、`bot`（`require_operator`）、`notify`（`email`：每类通知的邮件规则，`on` 默认发送、`off` 默认不发、`never` 不发送，成员也不能打开；`unactivated`：未激活的成员也发通知邮件和每周来信，默认 `false`）、`weekly`（每周来信：`enabled`，`min_reads`、`min_likes` 被读和获赞的门槛，`top_likes` 写进信里的楼层至少几个赞）、`sponsor`（赞助：`payee` 收款人，同用户简要信息，另带 `qq`，没设为 `null`；`wechat`、`alipay` 收款码的内容，没设为空字符串）、`risk`（风控：`enabled`、`ban` 是否自动封禁、`notice` 被封禁的人看到的话、`limits` 和默认不同的界线） | [Settings](#settings) | 站长，只能在网页上 |
 | PATCH | `/admin/settings` | 修改站点设置，立即生效<br>只改带了的分组和字段。`smtp.accounts` 整组替换，最多 10 个；某个邮箱不带 `password` 就沿用这个账号原来的密码；`notify.email` 只改带了的类型；`sponsor.payee` 写用户（ID 或 `qq:号码`）或 `null`，只能是管理员，`wechat` 要以 `wxp://` 开头、`alipay` 要以 `https://qr.alipay.com/` 开头，都最多 200 个字，不对返回 `400`。改了的字段连同改前改后的值记进操作日志，密码只记哪个邮箱的改了 |  | 站长，只能在网页上 |
@@ -951,4 +951,4 @@
 | `risk.enabled` | `boolean` | 关掉后不再判断，访问日志照记 |
 | `risk.ban` | `boolean` | 超过封禁线时自动封禁；关掉时只记录 |
 | `risk.notice` | `string` | 因风控被封禁的人登录时看到的话，写明怎么申诉 |
-| `risk.limits` | `{ threads_10m, threads_1h, threads_1d, threads_7d, threads_30d, stretch, networks_1d, ahead_1d, posts_1h, users_1h, users_1d, requests_1h, requests_1d, agent_requests_1d }` | 和默认不同的界线：watch 提醒线，ban 封禁线，null 是不设 |
+| `risk.limits` | `{ threads_10m, threads_1h, threads_1d, old_7d, old_30d, hours_1d, networks_1d, ahead_1d, posts_1h, users_1h, users_1d, requests_1h, requests_1d, agent_requests_1d }` | 和默认不同的界线：watch 提醒线，ban 封禁线，null 是不设 |

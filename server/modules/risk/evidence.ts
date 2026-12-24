@@ -14,9 +14,11 @@ import { caseNotFound } from "./service.ts";
 async function caseRow(id: number) {
   const found = await db
     .selectFrom("risk_cases")
+    .innerJoin("users", "users.id", "risk_cases.user_id")
     .select([
-      "id",
+      "risk_cases.id",
       "user_id",
+      "users.qq",
       "status",
       sql<Tripped[]>`tripped`.as("tripped"),
       "opened_at",
@@ -27,7 +29,7 @@ async function caseRow(id: number) {
       sql<Date | null>`(SELECT max(earlier.cleared_at) FROM risk_cases earlier
         WHERE earlier.user_id = risk_cases.user_id AND earlier.id < risk_cases.id)`.as("since"),
     ])
-    .where("id", "=", id)
+    .where("risk_cases.id", "=", id)
     .executeTakeFirst();
   if (!found) throw caseNotFound();
   return found;
@@ -161,10 +163,10 @@ export async function getCase(id: number) {
       .execute(),
   ]);
   const user = await userBriefs([found.user_id, ...others.map((o) => o.user_id)]);
-  const { user_id, since: _since, ...rest } = found;
+  const { user_id, qq, since: _since, ...rest } = found;
   return {
     ...rest,
-    user: user(user_id),
+    user: { ...user(user_id), qq },
     facts: factsFrom(rows),
     devices,
     logins,

@@ -14,6 +14,7 @@ import {
   MessageSquareWarning,
   ScrollText,
   Settings,
+  Shield,
   Tags,
   Users,
   UsersRound,
@@ -58,6 +59,7 @@ const pages: {
   },
   { to: "/admin/suggestions", label: "修改建议", icon: FilePen, from: "moderator" },
   { to: "/admin/members", label: "成员", icon: Users, from: "moderator" },
+  { to: "/admin/risk", label: "风控", icon: Shield, from: "admin" },
   { to: "/admin/boards", label: "版块", icon: LayoutList, from: "admin" },
   { to: "/admin/tags", label: "标签", icon: Tags, from: "admin" },
   { to: "/admin/badges", label: "徽章", icon: Award, from: "admin" },
@@ -84,10 +86,12 @@ export async function loader({ context, request }: Route.LoaderArgs) {
   if (!rank) throw data("仅版主、管理员和站长可以进入管理后台", { status: 403 });
   const { pathname } = new URL(request.url);
   if (rank === "moderator" && pathname === "/admin") return redirect("/admin/reports");
-  // Floors flagged as wrongly collected and sponsorships to confirm, counted beside their pages in
-  // the menu; only the payee and the owner get the latter.
-  const [flags, sponsorships] = await Promise.all([
+  // Floors flagged as wrongly collected, cases of 风控 nobody has looked at and sponsorships to
+  // confirm, counted beside their pages in the menu: the cases for admins, the last only for the
+  // payee and the owner.
+  const [flags, risk, sponsorships] = await Promise.all([
     api.admin["archive-flags"].count.$get(),
+    api.admin.risk.count.$get(),
     api.admin.sponsorships.count.$get(),
   ]);
   if (!flags.ok) throw new Error("Archive flag count failed");
@@ -96,6 +100,7 @@ export async function loader({ context, request }: Route.LoaderArgs) {
   if (page && !opens(page, rank, pending)) throw data("无权限访问此页面", { status: 403 });
   const counts: Record<string, number> = {
     "/admin/archive-flags": (await flags.json()).count,
+    "/admin/risk": risk.ok ? (await risk.json()).count : 0,
     "/admin/sponsor": pending ?? 0,
   };
   return { rank, pending, counts };

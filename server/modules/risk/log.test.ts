@@ -41,14 +41,12 @@ beforeAll(async () => {
 
 async function person() {
   const { id } = await createUser("user", 3);
-  const { headers } = as(await login(id));
-  return {
-    id,
-    headers: { ...headers, "x-real-ip": "10.1.2.3", "user-agent": DEVICE } as Record<
-      string,
-      string
-    >,
+  const headers: Record<string, string> = {
+    ...as(await login(id)).headers,
+    "x-real-ip": "10.1.2.3",
+    "user-agent": DEVICE,
   };
+  return { id, headers };
 }
 
 async function logged(userId: number) {
@@ -143,7 +141,7 @@ describe("访问日志", () => {
     expect(await db.selectFrom("access_log").select("id").execute()).toHaveLength(before.length);
   });
 
-  test("过了 30 天的清掉，风控记录留着的不清", async () => {
+  test("过了 30 天的清掉；风控记录用到的留着，记录处理完半年后才清", async () => {
     const { id } = await person();
     const old = {
       user_id: id,
@@ -169,6 +167,15 @@ describe("访问日志", () => {
       .where("user_id", "=", id)
       .execute();
     expect(left).toEqual([{ case_id: found.id }]);
+
+    await db
+      .updateTable("risk_cases")
+      .set({ status: "cleared", cleared_at: new Date(Date.now() - 181 * 86_400_000) })
+      .where("id", "=", found.id)
+      .execute();
+    await clearOldAccess();
+    const none = await db.selectFrom("access_log").select("id").where("user_id", "=", id).execute();
+    expect(none).toEqual([]);
   });
 });
 

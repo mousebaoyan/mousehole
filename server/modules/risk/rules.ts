@@ -39,14 +39,14 @@ export const RULES: Record<RuleKey, { label: string; unit: string; usual: number
     // what is new; only a program goes through what has been quiet for a week, thread after thread.
     // Their Agents' reading counts too, or half could be left to them.
     old_7d: {
-      label: "7 天内读过的不同旧帖（7 天以上没有新回复），含 Agent",
+      label: "7 天内读过的不同旧帖（7 天以上无新回复），含 Agent",
       unit: "个",
       usual: 89,
       watch: 250,
       ban: 600,
     },
     old_30d: {
-      label: "30 天内读过的不同旧帖（7 天以上没有新回复），含 Agent",
+      label: "30 天内读过的不同旧帖（7 天以上无新回复），含 Agent",
       unit: "个",
       usual: 89,
       watch: 500,

@@ -40,7 +40,7 @@ function trippedJson(t: Tripped) {
 
 const CaseBriefSchema = z.object({
   id: z.number(),
-  user: UserBriefSchema,
+  user: UserBriefSchema.extend({ qq: z.number().nullable() }),
   status: Status,
   tripped: z.array(TrippedSchema),
   opened_at: z.number(),
@@ -148,6 +148,8 @@ function addressFor(viewer: Viewer) {
         : ip.replace(/\.\d+$/, ".*");
 }
 
+const NOT_ADMIN = errorResponse("不是管理员，或者不在网页上");
+
 const Text = z.string().trim().max(500);
 
 const CSV_COLUMNS = [
@@ -179,7 +181,10 @@ export const riskRoutes = createRouter()
       method: "get",
       path: "/admin/risk/count",
       summary: "没看过的风控记录有几条",
-      responses: { 200: jsonResponse("数量", z.object({ count: z.number() })) },
+      responses: {
+        200: jsonResponse("数量", z.object({ count: z.number() })),
+        403: NOT_ADMIN,
+      },
     }),
     async (c) => c.json({ count: await countUnseen() }, 200),
   )
@@ -229,7 +234,7 @@ export const riskRoutes = createRouter()
       request: {
         query: z.object({ status: Status.default("banned"), cursor: IntParam.optional() }),
       },
-      responses: { 200: jsonResponse("风控记录", pageOf(CaseBriefSchema)) },
+      responses: { 200: jsonResponse("风控记录", pageOf(CaseBriefSchema)), 403: NOT_ADMIN },
     }),
     async (c) => {
       const { status, cursor } = c.req.valid("query");
@@ -249,7 +254,8 @@ export const riskRoutes = createRouter()
       method: "post",
       path: "/admin/risk/cases",
       summary: "手动封禁一个异常的成员，记成风控记录",
-      description: "已经被封禁的只补一条记录，不重复封禁。返回记录的 ID",
+      description:
+        "已经被封禁的只补一条记录，不重复封禁；已经因风控被封禁的返回 `409 already_banned`。返回记录的 ID",
       request: {
         body: jsonBody(z.object({ user: UserRefSchema, text: Text.min(1, "请写明原因") })),
       },
@@ -257,7 +263,7 @@ export const riskRoutes = createRouter()
         201: jsonResponse("已记录", z.object({ id: z.number() })),
         403: errorResponse("不是普通成员"),
         404: errorResponse("用户不存在"),
-        409: errorResponse("已经因风控被封禁（already_banned）"),
+        409: errorResponse("已经因风控被封禁"),
       },
     }),
     async (c) => {
@@ -422,7 +428,7 @@ export const riskRoutes = createRouter()
       path: "/admin/risk/cases/{id}/clear",
       summary: "解封，或把观察中的确认为正常",
       description:
-        "之前的阅读从此不再计入规则。`trusted` 为 `true` 时以后只记录，不再自动封禁这个人",
+        "之前的阅读从此不再计入规则。`trusted` 为 `true` 时以后只记录，不再自动封禁这个人。处理过的返回 `409 case_cleared`",
       request: {
         params: IdParam,
         body: jsonBody(
@@ -435,7 +441,7 @@ export const riskRoutes = createRouter()
       responses: {
         204: { description: "已处理" },
         404: errorResponse("风控记录不存在"),
-        409: errorResponse("已经处理过（case_cleared）"),
+        409: errorResponse("已经处理过"),
       },
     }),
     async (c) => {

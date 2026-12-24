@@ -129,6 +129,8 @@ export async function banByHand(actor: Actor, ref: UserRef, reason: string) {
   const userId = await findUserId(ref);
   // What they asked for this very moment belongs to it too.
   await flushAccess();
+  const { risk } = await getSettings();
+  const tripped = judge(await numbersOf(userId), risk.limits);
   return db.transaction().execute(async (trx) => {
     const person = await lockPerson(trx, userId);
     if (person.role !== "user") throw new AppError(403, "forbidden", "只能封禁普通成员");
@@ -136,7 +138,7 @@ export async function banByHand(actor: Actor, ref: UserRef, reason: string) {
     if (open?.status === "banned") {
       throw new AppError(409, "already_banned", "该成员已因风控被封禁");
     }
-    const id = await saveCase(trx, userId, open?.tripped ?? [], true);
+    const id = await saveCase(trx, userId, merged(open?.tripped ?? [], tripped), true);
     if (!person.banned) {
       await saveChange(trx, actor, userId, { type: "ban", until: null, reason: `风控：${reason}` });
     }
@@ -182,9 +184,11 @@ const PAGE = 30;
 export async function listCases(status: CaseStatus, cursor: number | undefined) {
   let query = db
     .selectFrom("risk_cases")
+    .innerJoin("users", "users.id", "risk_cases.user_id")
     .select([
-      "id",
+      "risk_cases.id",
       "user_id",
+      "users.qq",
       "status",
       sql<Tripped[]>`tripped`.as("tripped"),
       "opened_at",
@@ -193,14 +197,14 @@ export async function listCases(status: CaseStatus, cursor: number | undefined) 
       sql<boolean>`seen_at IS NOT NULL`.as("seen"),
     ])
     .where("status", "=", status)
-    .orderBy("id", "desc")
+    .orderBy("risk_cases.id", "desc")
     .limit(PAGE);
-  if (cursor !== undefined) query = query.where("id", "<", cursor);
+  if (cursor !== undefined) query = query.where("risk_cases.id", "<", cursor);
   const rows = await query.execute();
   const user = await userBriefs(rows.map((r) => r.user_id));
   const last = rows.at(-1);
   return {
-    items: rows.map(({ user_id, ...row }) => ({ ...row, user: user(user_id) })),
+    items: rows.map(({ user_id, qq, ...row }) => ({ ...row, user: { ...user(user_id), qq } })),
     next_cursor: rows.length === PAGE && last ? String(last.id) : null,
   };
 }
