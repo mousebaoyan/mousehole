@@ -31,9 +31,10 @@ const RAMP_MS = 30_000;
 const BOT = {
   authorization: `Bearer ${z.object({ token: z.string() }).parse(JSON.parse(readFileSync(".mock-bot.json", "utf8"))).token}`,
 };
-// The demo group's ordinary members; see scripts/mock-bot.ts.
+// The demo group's ordinary members, one for each reader who is signed in, or they would read faster
+// than one person may (design §10.2); see scripts/mock-bot.ts.
 const FIRST_QQ = 910000000;
-const MEMBERS = Array.from({ length: 27 }, (_, i) => FIRST_QQ + 3 + i);
+const MEMBERS = Array.from({ length: Math.floor(USERS / 2) }, (_, i) => FIRST_QQ + 3 + i);
 
 const Id = z.object({ id: z.number() });
 // Anonymous writers come without an ID.
@@ -92,13 +93,12 @@ async function reader(index: number, members: Member[], threads: number[], until
     const thread = pick(threads);
     // Guests are told apart by the address the reverse proxy passes on.
     const ip = `10.${index % 250}.${round % 250}.${Math.floor(Math.random() * 250)}`;
-    const roll = Math.random();
-    if (roll < 0.5) {
+    if (index % 2 === 0) {
       const guest = { headers: { "x-real-ip": ip } };
       await timed("访客 帖子页", new URL(passLink(thread)).pathname, guest, 200);
       await timed("访客 首页", "/", guest, 200);
     } else {
-      const me = members[index % members.length];
+      const me = members[(index - 1) / 2];
       const headers = { cookie: me.session, "x-real-ip": ip, origin: BASE };
       await timed("成员 帖子页", `/t/${thread}`, { headers }, 200);
       const floors = Floors.parse(
@@ -107,9 +107,10 @@ async function reader(index: number, members: Member[], threads: number[], until
         ),
       ).items.filter((p) => !p.deleted && p.author.id !== me.id);
       const json = { ...headers, "content-type": "application/json" };
-      if (roll < 0.85) {
+      const roll = Math.random();
+      if (roll < 0.7) {
         await timed("成员 首页", "/", { headers }, 200);
-      } else if (roll < 0.97 && floors.length > 0) {
+      } else if (roll < 0.94 && floors.length > 0) {
         const body = JSON.stringify({ emoji: "heart" });
         const path = `/api/v1/posts/${pick(floors).id}/reaction`;
         await timed("点赞", path, { method: "PUT", headers: json, body }, 204);
