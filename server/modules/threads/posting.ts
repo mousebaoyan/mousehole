@@ -73,10 +73,10 @@ export async function resolveContent(
     },
   });
   if (!converted.markdown) {
-    throw new AppError(400, "invalid_request", "消息里没有能转成正文的内容");
+    throw new AppError(400, "invalid_request", "消息中无可转换为正文的内容");
   }
   if (converted.markdown.length > MAX_BODY) {
-    throw new AppError(400, "invalid_request", "消息太长");
+    throw new AppError(400, "invalid_request", "消息过长");
   }
   return converted;
 }
@@ -271,7 +271,7 @@ export async function createPost(
   assertAllowed(threadRules.reply({ viewer, staff: false }, thread));
   const anonymity = replyAnonymity(thread, viewer.id);
   if (input.anonymous !== undefined && anonymity !== "optional") {
-    throw new AppError(400, "invalid_request", "这个帖子里不能自己选择是否匿名");
+    throw new AppError(400, "invalid_request", "此帖子中不能自行选择是否匿名");
   }
   const anonymous =
     anonymity === "optional" ? (input.anonymous ?? false) : anonymity === "anonymous";

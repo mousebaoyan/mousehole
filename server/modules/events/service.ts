@@ -82,7 +82,7 @@ export async function checkCursor(after: number) {
     ])
     .executeTakeFirstOrThrow();
   if (oldest !== null && after < oldest - 1) {
-    throw new AppError(410, "cursor_expired", "游标太旧，事件已经清理", {
+    throw new AppError(410, "cursor_expired", "游标过旧，事件已清理", {
       details: { latest_id: latest },
     });
   }

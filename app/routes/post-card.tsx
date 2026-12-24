@@ -200,7 +200,7 @@ export function PostCard({
         <div className="mb-3 flex items-center gap-1 text-meta font-medium text-warning">
           {post.status === "pending" ? (
             <>
-              <Clock className="size-4" /> 正在审核，通过后其他人才能看到
+              <Clock className="size-4" /> 正在审核，通过后他人可见
             </>
           ) : (
             <>
@@ -523,7 +523,7 @@ function Archived({ post }: { post: PostItem }) {
       const flag = browserApi.posts[":id"]["archive-flag"];
       return answered(on ? flag.$put({ param }) : flag.$delete({ param }));
     },
-    (saved) => (saved ? "已反馈收录有误，再点一下可以撤回" : "已撤回反馈"),
+    (saved) => (saved ? "已反馈收录有误，再次点击可撤回" : "已撤回反馈"),
   );
   return (
     <span
@@ -539,7 +539,9 @@ function Archived({ post }: { post: PostItem }) {
           type="button"
           aria-label="收录有误"
           aria-pressed={flagged}
-          title={flagged ? "已反馈收录有误，再点一下撤回" : "串台、截断或答非所问时，反馈收录有误"}
+          title={
+            flagged ? "已反馈收录有误，再次点击可撤回" : "串台、截断或答非所问时，反馈收录有误"
+          }
           onClick={() => save(!flagged)}
           className={cn(
             "relative ml-0.5 border-l border-foreground/15 pl-1.5 after:absolute after:-inset-x-1.5 after:-inset-y-2 hover:text-foreground",

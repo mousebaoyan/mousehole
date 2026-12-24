@@ -53,12 +53,12 @@ export const qqRoutes = createRouter()
       responses: {
         200: jsonResponse("对应的内容", LinkSchema),
         403: errorResponse("token 没有 read 范围"),
-        404: errorResponse("这条消息没有对应的论坛内容"),
+        404: errorResponse("该消息无对应的论坛内容"),
       },
     }),
     async (c) => {
       const link = await findLink(c.req.valid("param"));
-      if (!link) throw new AppError(404, "message_not_linked", "这条消息没有对应的论坛内容");
+      if (!link) throw new AppError(404, "message_not_linked", "该消息无对应的论坛内容");
       return c.json(link, 200);
     },
   )

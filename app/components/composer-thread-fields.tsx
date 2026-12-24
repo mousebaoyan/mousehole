@@ -75,7 +75,7 @@ export function ThreadFields({
         placeholder={
           positioning
             ? `标题，不填则为「${positioningTitle(content.positioning)}」`
-            : "标题，把问题写清楚，比如「rank 30% 能冲华五的夏令营吗」"
+            : "标题，请写明问题，例如「rank 30% 能冲华五的夏令营吗」"
         }
         maxLength={80}
         className="h-9 text-base md:text-base"
@@ -85,7 +85,7 @@ export function ThreadFields({
           <div className="flex items-center gap-1.5 text-meta text-muted-foreground">
             <Lightbulb className="size-3.5 text-warning" />
             相关的帖子
-            <span className="ml-auto text-2xs">点开查看，草稿会保留</span>
+            <span className="ml-auto text-2xs">点击查看，草稿会保留</span>
           </div>
           <ul className="mt-1">
             {shown.map((t) => (

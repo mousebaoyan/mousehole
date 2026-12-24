@@ -328,7 +328,7 @@ function Result({
         <span className={cn("min-w-0 flex-1 break-words", mine && "font-medium")}>
           {option.label}
           {mine && (
-            <Check aria-label="我投的" className="ml-1 -mt-0.5 inline size-4 text-primary" />
+            <Check aria-label="我的选择" className="ml-1 -mt-0.5 inline size-4 text-primary" />
           )}
         </span>
         {option.votes !== null && (

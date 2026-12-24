@@ -88,7 +88,7 @@ export const storableText = createMiddleware(async (c, next) => {
     ? await c.req.text()
     : "";
   if (c.req.url.includes("%00") || (json.includes("\\u") && !storable(json))) {
-    throw new AppError(400, "invalid_request", "内容里有无法保存的字符");
+    throw new AppError(400, "invalid_request", "内容中有无法保存的字符");
   }
   return next();
 });

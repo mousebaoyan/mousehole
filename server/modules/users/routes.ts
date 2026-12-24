@@ -229,7 +229,7 @@ export const usersRoutes = createRouter()
           "找到的成员",
           z.object({ items: z.array(UserBriefSchema.extend({ qq: z.number() })) }),
         ),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是成员"),
       },
     }),
@@ -274,7 +274,7 @@ export const usersRoutes = createRouter()
             }),
           ),
         ),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是成员"),
       },
     }),
@@ -445,7 +445,7 @@ export const usersRoutes = createRouter()
       description: "bot 代表某人时返回这个人",
       responses: {
         200: jsonResponse("当前用户", MeSchema),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("token 没有 profile 范围"),
       },
     }),
@@ -577,7 +577,7 @@ const SITE = new URL(env.PUBLIC_URL).origin;
 export async function serveBackground(c: Context) {
   const referer = c.req.header("referer");
   if (referer !== undefined && URL.parse(referer)?.origin !== SITE) {
-    throw new AppError(403, "forbidden", `背景只能在${SITE_NAME}的页面里显示`);
+    throw new AppError(403, "forbidden", `背景只能在${SITE_NAME}的页面中显示`);
   }
   const file = await readFile(`${BACKGROUNDS_DIR}/${c.req.param("file")}`).catch(
     (error: unknown) => {

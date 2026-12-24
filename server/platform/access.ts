@@ -86,16 +86,16 @@ export function checkPermission(
 ) {
   if (!viewer) throw new AppError(401, "unauthorized", "请先登录");
   if (token?.kind === "member" && !MEMBER_SCOPES.has(need)) {
-    throw new AppError(403, "forbidden", "版主和管理员的操作只能在网页上做");
+    throw new AppError(403, "forbidden", "版主和管理员的操作只能在网页上进行");
   }
   if (token && !hasScope(token.scopes, need)) {
-    throw new AppError(403, "scope_missing", `这个 token 没有 ${need} 权限`);
+    throw new AppError(403, "scope_missing", `该 token 无 ${need} 权限`);
   }
 
   if (WRITES.has(need)) {
     // What the bot archives was said in the group while they were in it.
     if (viewer.member_status === "frozen" && !(token?.kind === "bot" && archived)) {
-      throw new AppError(403, "member_frozen", "账号已冻结，只能浏览");
+      throw new AppError(403, "member_frozen", "账号已冻结，仅可浏览");
     }
     // Banned people can't log in; this stops bots acting for them.
     if (viewer.restriction?.type === "ban") {
@@ -105,7 +105,7 @@ export function checkPermission(
       throw new AppError(
         403,
         "proxy_disabled",
-        `这位成员已关闭代发，只有本人能让${BOT_NAME} 代为操作`,
+        `该成员已关闭代发，仅本人可以让${BOT_NAME} 代为操作`,
       );
     }
   }
@@ -118,10 +118,10 @@ export function checkPermission(
   if (roles) {
     // The bot's own account is limited by its token's scopes alone.
     if ((token?.kind !== "bot" || token.actingAs) && !roles.includes(viewer.role)) {
-      throw new AppError(403, "forbidden", "没有权限");
+      throw new AppError(403, "forbidden", "无权限");
     }
     if (token?.kind === "bot" && token.operator && !roles.includes(token.operator.role)) {
-      throw new AppError(403, "operator_not_allowed", "操作人没有这个权限");
+      throw new AppError(403, "operator_not_allowed", "操作人无此权限");
     }
   }
   return viewer;
@@ -166,6 +166,6 @@ export function assertAgentMayPost(viewer: Viewer, token: Token | null) {
   throw new AppError(
     403,
     "level_required",
-    `通过 Agent 发帖、回复和互动要 L${AGENT_POSTING_LEVEL} 起，你现在是 L${viewer.level}`,
+    `通过 Agent 发帖、回复和互动需要 L${AGENT_POSTING_LEVEL} 及以上，你目前是 L${viewer.level}`,
   );
 }

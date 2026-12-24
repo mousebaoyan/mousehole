@@ -328,7 +328,7 @@ function SearchFilters({ filters, authorName }: { filters: Filters; authorName: 
         aria-pressed={filters.title_only !== ""}
         className={cn(FILTER, filters.title_only && "border-primary bg-primary/10 text-primary")}
       >
-        只搜标题
+        仅搜索标题
       </Link>
       {filters.author !== "" && (
         <Link to={url({ author: "" })} aria-label="不按楼主筛选" className={FILTER}>

@@ -117,13 +117,13 @@ const seesToThem = signedIn("站长、收款人", "web", async (c) => {
 });
 
 const notOwn = {
-  401: errorResponse("没有登录"),
+  401: errorResponse("未登录"),
   403: errorResponse("不是成员，或者用 token 调用"),
   404: errorResponse("没有这笔赞助，或者不是自己的"),
 };
 
 const notPayee = {
-  401: errorResponse("没有登录"),
+  401: errorResponse("未登录"),
   403: errorResponse("不是收款人或站长，或者用 token 调用"),
 };
 
@@ -208,7 +208,7 @@ export const sponsorsRoutes = createRouter()
         "每条 `{ id, amount, method, status, message, anonymous, show_amount, paid_at, reason }`，`status` 为 `pending`、`confirmed`、`rejected`",
       responses: {
         200: jsonResponse("赞助记录", z.object({ items: z.array(SponsorshipSchema) })),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
       },
     }),
     async (c) => {
@@ -236,7 +236,7 @@ export const sponsorsRoutes = createRouter()
       },
       responses: {
         201: jsonResponse("登记好的记录", SponsorshipSchema),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是成员，用 token 调用，或者没开放这种方式（sponsor_closed）"),
         409: errorResponse("已经有一笔待确认的（sponsorship_pending）"),
       },
@@ -458,7 +458,7 @@ export async function serveSponsorCode(c: Context<AppEnv>) {
   const method = METHODS.find((m) => c.req.path === `/sponsor/${m}.png`);
   const text = method && (await getSettings()).sponsor[method];
   if (!text || c.req.query("v") !== text) {
-    throw new AppError(404, "not_found", "没有设置这种收款码，或者收款码已更换");
+    throw new AppError(404, "not_found", "未设置该收款码，或收款码已更换");
   }
   return c.body(await codeImage(text), 200, {
     "content-type": "image/png",

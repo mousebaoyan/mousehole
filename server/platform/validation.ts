@@ -22,7 +22,7 @@ const LABELS: Record<string, string> = {
   reason: "理由",
   options: "选项",
   max_choices: "最多选几项",
-  results: "结果什么时候公开",
+  results: "结果公开时间",
   closes_at: "截止时间",
   prizes: "奖项",
   winners: "中奖人数",

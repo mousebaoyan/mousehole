@@ -314,7 +314,7 @@ export async function serveMcp(c: Context<AppEnv>) {
     );
   }
   const { viewer, token } = holder;
-  if (token.kind === "bot") throw new AppError(403, "forbidden", "MCP 只给成员的 Agent 用");
+  if (token.kind === "bot") throw new AppError(403, "forbidden", "MCP 仅供成员的 Agent 使用");
   if (!token.scopes.includes("read")) {
     c.header(
       "WWW-Authenticate",

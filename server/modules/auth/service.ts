@@ -230,7 +230,7 @@ export async function requestEmailCode(qq: number, ip: string | null) {
         >
           ${code}
         </p>
-        <p style="margin:0;color:${MUTED};">10 分钟内有效，请勿告诉他人。</p>`,
+        <p style="margin:0;color:${MUTED};">10 分钟内有效，请勿泄露给他人。</p>`,
       ignore,
     ),
   );

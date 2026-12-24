@@ -93,7 +93,7 @@ export async function loader({ context, request }: Route.LoaderArgs) {
   if (!flags.ok) throw new Error("Archive flag count failed");
   const pending = sponsorships.ok ? (await sponsorships.json()).count : null;
   const page = pages.find((p) => p.to === pathname);
-  if (page && !opens(page, rank, pending)) throw data("没有权限访问此页面", { status: 403 });
+  if (page && !opens(page, rank, pending)) throw data("无权限访问此页面", { status: 403 });
   const counts: Record<string, number> = {
     "/admin/archive-flags": (await flags.json()).count,
     "/admin/sponsor": pending ?? 0,

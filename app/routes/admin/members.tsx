@@ -52,13 +52,13 @@ const LEVELS = LEVEL_NAMES.map((_, level) => ({ value: String(level), label: lev
 const SEEN = [
   { value: "7", label: "7 天内访问过" },
   { value: "30", label: "30 天内访问过" },
-  { value: "-30", label: "30 天以上没访问" },
-  { value: "-90", label: "90 天以上没访问" },
+  { value: "-30", label: "30 天以上未访问" },
+  { value: "-90", label: "90 天以上未访问" },
 ] as const;
 
 const EMAIL = [
-  { value: "true", label: "开着邮件提醒" },
-  { value: "false", label: "关了邮件提醒" },
+  { value: "true", label: "已开启邮件提醒" },
+  { value: "false", label: "已关闭邮件提醒" },
 ] as const;
 
 // The filters on top, each a dropdown; the first choice, any, filters nothing.
@@ -82,7 +82,7 @@ const COLUMNS = [
   { key: "thread_count", label: "帖子", sort: "thread_count" },
   { key: "post_count", label: "回复", sort: "post_count" },
   { key: "like_received", label: "获赞", sort: "like_received" },
-  { key: "people_reached", label: "帮到的人", sort: "people_reached" },
+  { key: "people_reached", label: "帮助的人数", sort: "people_reached" },
   { key: "days_visited", label: "访问天数", sort: "days_visited" },
   { key: "notify_email", label: "邮件提醒" },
 ] as const;

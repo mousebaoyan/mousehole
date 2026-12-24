@@ -75,13 +75,13 @@ function levelLine({ name, keep, missing }: NonNullable<Week["level"]>) {
     })
     .join("、");
   return keep
-    ? `要保持 ${name}，最近 ${RECENT_DAYS} 天还差：${left}。`
-    : `离 ${name}还差：${left}。`;
+    ? `保持 ${name}，最近 ${RECENT_DAYS} 天还需：${left}。`
+    : `升到 ${name}还需：${left}。`;
 }
 
 export function subjectOf(week: Week) {
   const said =
-    week.accepted > 0 ? `你的回答被采纳了 ${week.accepted} 次` : `你的分享被读了 ${week.reads} 次`;
+    week.accepted > 0 ? `你的回答被采纳 ${week.accepted} 次` : `你的分享被阅读 ${week.reads} 次`;
   return `谢谢你，${week.name}：上周${said}`;
 }
 
@@ -89,12 +89,12 @@ export function letterText(week: Week) {
   const lines = [
     `${week.name}，你好：`,
     "",
-    `过去一周，你在${SITE_NAME}留下的文字又帮到了一些人：`,
+    `过去一周，你在${SITE_NAME}留下的文字又帮助了一些人：`,
     numbers(week)
       .map((n) => `${n.label} ${n.value} ${n.unit}${n.note ? `（${n.note}）` : ""}`)
       .join("，"),
     ...(week.places.length > 0 ? [placesLine(week)] : []),
-    ...(week.badges.length > 0 ? [`新得到的徽章：${week.badges.join("、")}`] : []),
+    ...(week.badges.length > 0 ? [`新获得的徽章：${week.badges.join("、")}`] : []),
     ...(week.level ? [levelLine(week.level)] : []),
     ...(week.top.length > 0
       ? [
@@ -104,11 +104,11 @@ export function letterText(week: Week) {
         ]
       : []),
     "",
-    `到现在，你的分享一共帮到了 ${week.peopleReached} 位群友。`,
-    "保研路上信息难得，每一条认真的回答，都可能让后来的人少走一段弯路。谢谢你愿意分享。",
+    `至今，你的分享已帮助 ${week.peopleReached} 位群友。`,
+    "保研路上信息难得，每一条认真的回答，都可能让后来的人少走一段弯路。感谢你愿意分享。",
     "",
     week.activated
-      ? `去看看：${week.profileUrl}`
+      ? `查看我的主页：${week.profileUrl}`
       : `你在群里的发言已整理到${SITE_NAME}，记在你的名下。私聊${BOT_NAME} 发送「登录」即可登录查看：${week.profileUrl}`,
     "",
     `${SITE_NAME} 敬上`,
@@ -121,9 +121,7 @@ export function letterText(week: Week) {
 export async function letterHtml(week: Week) {
   const card = html`<div style="font-family:${SERIF};font-size:17px;line-height:1.9;">
       <p style="margin:0 0 12px;">${week.name}，你好：</p>
-      <p style="margin:0 0 12px;">
-        过去一周，你在${SITE_NAME}留下的文字又帮到了一些人。想把这些告诉你：
-      </p>
+      <p style="margin:0 0 12px;">过去一周，你在${SITE_NAME}留下的文字又帮助了一些人：</p>
     </div>
     ${mailNumbers(numbers(week))}
     ${
@@ -134,7 +132,7 @@ export async function letterHtml(week: Week) {
     ${
       week.badges.length > 0
         ? html`<p style="margin:12px 0 0;font-size:14px;">
-            新得到的徽章：${week.badges.map(
+            新获得的徽章：${week.badges.map(
               (b) =>
                 html`<span
                   style="display:inline-block;margin:4px 6px 0 0;padding:2px 10px;border-radius:999px;background:#fbeee4;color:#a9532e;"
@@ -169,13 +167,13 @@ export async function letterHtml(week: Week) {
     }
     <div style="margin-top:24px;font-family:${SERIF};font-size:17px;line-height:1.9;">
       <p style="margin:0 0 12px;">
-        到现在，你的分享一共帮到了 <b style="color:${TEAL};">${week.peopleReached}</b> 位群友。
+        至今，你的分享已帮助 <b style="color:${TEAL};">${week.peopleReached}</b> 位群友。
       </p>
       <p style="margin:0;">
-        保研路上信息难得，每一条认真的回答，都可能让后来的人少走一段弯路。谢谢你愿意分享。
+        保研路上信息难得，每一条认真的回答，都可能让后来的人少走一段弯路。感谢你愿意分享。
       </p>
     </div>
-    ${mailButton(`去${SITE_NAME}看看`, week.profileUrl)}
+    ${mailButton(`前往${SITE_NAME}查看`, week.profileUrl)}
     ${
       week.activated
         ? ""

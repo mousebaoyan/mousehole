@@ -37,7 +37,7 @@ export function TagPicker({
           #{name}
           <button
             type="button"
-            aria-label={`去掉 ${name}`}
+            aria-label={`移除 ${name}`}
             onClick={() => onChange(chosen.filter((t) => t !== name))}
             className="rounded-full p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
           >

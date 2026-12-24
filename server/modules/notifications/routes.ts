@@ -78,7 +78,7 @@ export const notificationsRoutes = createRouter()
       },
       responses: {
         200: jsonResponse("通知", pageOf(NotificationSchema)),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是成员"),
       },
     }),
@@ -108,7 +108,7 @@ export const notificationsRoutes = createRouter()
       description: "`{ count }`",
       responses: {
         200: jsonResponse("未读数", z.object({ count: z.number() })),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是成员"),
       },
     }),
@@ -125,7 +125,7 @@ export const notificationsRoutes = createRouter()
       },
       responses: {
         204: { description: "已标为已读" },
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是成员"),
       },
     }),
@@ -155,7 +155,7 @@ export const notificationsRoutes = createRouter()
       },
       responses: {
         204: { description: "已记下" },
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是成员"),
       },
     }),
@@ -177,7 +177,7 @@ export const notificationsRoutes = createRouter()
           description: "text/event-stream；每 20 秒一条心跳注释",
           content: { "text/event-stream": { schema: z.string() } },
         },
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
       },
     }),
     (c) => {

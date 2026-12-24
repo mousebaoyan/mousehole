@@ -77,7 +77,7 @@ export const pollRoutes = createRouter()
       },
       responses: {
         200: jsonResponse("投了这一项的人", z.object({ items: z.array(UserBriefSchema) })),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("匿名投票，或者还看不到结果"),
         404: errorResponse("帖子或选项不存在，或者不是投票帖"),
       },

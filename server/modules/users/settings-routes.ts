@@ -77,7 +77,7 @@ export const settingsRoutes = createRouter()
       description: "个性化的各项见总体设计 §8.16",
       responses: {
         200: jsonResponse("设置", SettingsSchema),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
       },
     }),
     async (c) => c.json(await settingsJson(c.var.viewer.id), 200),
@@ -91,7 +91,7 @@ export const settingsRoutes = createRouter()
         "作为附件 `mousehole-{id}.json` 下载：`user`（`id`、`qq`、`display_name`、`bio`）、`posts`（发过的主楼和回复，Markdown 原文，含待审核和已隐藏的，不含删掉的；`floor` 为 1 的就是自己发的帖子）、`boosts`、`bookmarks`；每小时最多 3 次",
       responses: {
         200: jsonResponse("JSON 文件", ExportSchema),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("bot 不能代为导出"),
         429: errorResponse("导出太频繁"),
       },

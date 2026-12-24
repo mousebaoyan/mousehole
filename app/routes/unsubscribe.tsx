@@ -46,8 +46,8 @@ export default function Unsubscribe({ loaderData, actionData }: Route.ComponentP
       <h1 className="mt-4 text-xl font-semibold">{done ? "已关闭" : "关闭邮件提醒"}</h1>
       <p className="mt-1 max-w-xs text-center text-sm text-muted-foreground">
         {done
-          ? `以后不再给你发送${loaderData.what}。站内通知不受影响，可以在设置中重新打开`
-          : `不再给你发送${loaderData.what}？`}
+          ? `将不再向你发送${loaderData.what}。站内通知不受影响，可以在设置中重新开启`
+          : `确定不再接收${loaderData.what}？`}
       </p>
       {!done && (
         <Form method="post" className="mt-6 w-full max-w-xs">

@@ -44,10 +44,10 @@ export const idempotency = createMiddleware<AppEnv>(async (c, next) => {
       .where((eb) => eb.and(id))
       .executeTakeFirstOrThrow();
     if (first.method !== method || first.path !== path) {
-      throw new AppError(422, "idempotency_key_reused", "这个 Idempotency-Key 已经用在别的接口上");
+      throw new AppError(422, "idempotency_key_reused", "该 Idempotency-Key 已用于其他接口");
     }
     if (first.status === null) {
-      throw new AppError(409, "idempotency_in_progress", "同一个请求还在处理，请稍后重试");
+      throw new AppError(409, "idempotency_in_progress", "同一请求正在处理，请稍后重试");
     }
     return first.response === null
       ? new Response(null, { status: first.status })

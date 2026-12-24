@@ -14,7 +14,7 @@
 | POST | `/auth/email` | 把登录验证码发到 QQ 邮箱<br>`{ qq }`。把验证码发到 `QQ号@qq.com`，返回 204；没同步过的 QQ 号返回 `403 not_member`；同一个 QQ 号 60 秒内只能发一次、每天最多 10 次，同一个 IP 10 分钟内最多 10 次；发信失败返回 `502 email_failed` |  | 访客 |
 | POST | `/auth/email/verify` | 用邮件验证码登录<br>`{ qq, code }`。校验验证码，建立会话，返回 204；不对、过期或输错 5 次作废都返回 `400 email_code_invalid`，`message` 说明是哪种 |  | 访客 |
 | POST | `/auth/link` | 用一次性登录链接登录<br>`{ token }`。建立会话，返回 204；链接无效、用过或过期返回 `400 login_link_invalid` |  | 访客 |
-| POST | `/auth/logout` | 退出当前会话<br>没有登录时也返回成功 |  | 访客 |
+| POST | `/auth/logout` | 退出当前会话<br>未登录时也返回成功 |  | 访客 |
 | GET | `/me/sessions` | 已登录的设备<br>`user_agent`、`device`（例如"Chrome · macOS"）、`ip`、时间、是否当前设备 | [Session](#session) | 已登录，只能在网页上 |
 | PUT | `/me/phone` | 这台手机弹不弹通知<br>总体设计 §6.8，鼠兜用。`{ notifies }` 记在当前会话上；为 `true` 时，提醒邮件先等 10 分钟，手机说弹过了（`POST /notifications/shown`）就不发 |  | 成员，只能在网页上 |
 | DELETE | `/me/sessions/{id}` | 让某个设备下线 |  | 已登录，只能在网页上 |

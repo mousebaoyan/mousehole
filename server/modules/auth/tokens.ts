@@ -22,7 +22,7 @@ const TOKEN_USE_WRITE_MS = 60 * 1000;
 
 async function memberOrThrow(ref: UserRef, who: string) {
   const member = await findMember(ref);
-  if (!member) throw new AppError(404, "unknown_member", `${who}不是论坛里已同步的成员`);
+  if (!member) throw new AppError(404, "unknown_member", `${who}不是论坛中已同步的成员`);
   return member;
 }
 
@@ -90,11 +90,7 @@ export async function resolveToken(
   if (!bot) return { viewer: own, token: { kind: "member", id: row.id, scopes: row.scopes } };
 
   if (actAs && !operatorRef && (await getSettings()).bot.require_operator) {
-    throw new AppError(
-      400,
-      "operator_required",
-      "代表成员操作时要用 X-Operator 指明是谁让 bot 做的",
-    );
+    throw new AppError(400, "operator_required", "代表成员操作时需要用 X-Operator 指明发起人");
   }
   const member = actAs && (await memberOrThrow(actAs, "X-Act-As 指定的人"));
   const operator = operatorRef && (await memberOrThrow(operatorRef, "X-Operator 指定的人"));

@@ -99,7 +99,7 @@ export async function getSettings(userId: number) {
 // picture's lets animated pictures through.
 export async function buyLook(actor: Actor, look: Look) {
   const moving = movingLook(look);
-  if (!moving) throw new AppError(400, "invalid_request", "这一款没有动态版");
+  if (!moving) throw new AppError(400, "invalid_request", "该款式无动态版");
   await db.transaction().execute(async (trx) => {
     const user = await trx
       .selectFrom("users")
@@ -107,7 +107,7 @@ export async function buyLook(actor: Actor, look: Look) {
       .where("id", "=", actor.userId)
       .executeTakeFirstOrThrow();
     if (!reaches(user, moving.level)) {
-      throw new AppError(403, "cosmetic_locked", `L${moving.level} 起才能兑换这一款`);
+      throw new AppError(403, "cosmetic_locked", `L${moving.level} 起才能兑换该款式`);
     }
     const fresh = await trx
       .insertInto("user_looks")
@@ -115,7 +115,7 @@ export async function buyLook(actor: Actor, look: Look) {
       .onConflict((oc) => oc.doNothing())
       .returning("key")
       .executeTakeFirst();
-    if (!fresh) throw new AppError(409, "look_owned", "已经兑换过这一款了");
+    if (!fresh) throw new AppError(409, "look_owned", "已兑换过该款式");
     await spendCoins(trx, actor.userId, moving.price, {
       reason: "look",
       look_kind: look.kind,
@@ -193,7 +193,7 @@ async function assertBackground(
     .forNoKeyUpdate()
     .executeTakeFirstOrThrow();
   if (next !== null && next !== user.background && !reaches(user, BACKGROUND_PRESETS[next].level)) {
-    throw new AppError(403, "cosmetic_locked", "还没有解锁这个背景");
+    throw new AppError(403, "cosmetic_locked", "尚未解锁此背景");
   }
   return user.background;
 }
@@ -208,7 +208,7 @@ async function assertFrame(trx: Transaction<DB>, userId: number, next: Frame | n
     .executeTakeFirstOrThrow();
   if (next === null || next === user.frame) return;
   if (!unlockedFrames(user, await badgeUnlocks(trx, userId)).includes(next)) {
-    throw new AppError(403, "cosmetic_locked", "还没有解锁这个头像框");
+    throw new AppError(403, "cosmetic_locked", "尚未解锁此头像框");
   }
 }
 
@@ -222,7 +222,7 @@ async function assertTitleBadge(trx: Transaction<DB>, userId: number, badgeId: n
     .where("user_badges.badge_id", "=", badgeId)
     .where("badges.tier", "in", ["gold", "silver"])
     .executeTakeFirst();
-  if (!own) throw new AppError(400, "badge_not_title", "只能选自己得到的金徽章或银徽章作为头衔");
+  if (!own) throw new AppError(400, "badge_not_title", "只能选择自己获得的金徽章或银徽章作为头衔");
 }
 
 async function assertOwnBadges(trx: Transaction<DB>, userId: number, badgeIds: number[]) {
@@ -233,7 +233,7 @@ async function assertOwnBadges(trx: Transaction<DB>, userId: number, badgeIds: n
     .where("badge_id", "=", sql<number>`any(${badgeIds}::integer[])`)
     .executeTakeFirstOrThrow();
   if (owned !== badgeIds.length) {
-    throw new AppError(400, "badge_not_owned", "只能展示自己得到的徽章");
+    throw new AppError(400, "badge_not_owned", "只能展示自己获得的徽章");
   }
 }
 
@@ -248,7 +248,7 @@ async function assertPinnable(trx: Transaction<DB>, userId: number, threadIds: n
     .where(isPublic("threads"))
     .executeTakeFirstOrThrow();
   if (pinnable !== threadIds.length) {
-    throw new AppError(400, "thread_not_pinnable", "代表作只能选自己公开发布的帖子");
+    throw new AppError(400, "thread_not_pinnable", "代表作只能选择自己公开发布的帖子");
   }
 }
 

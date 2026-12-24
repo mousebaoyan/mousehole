@@ -105,7 +105,7 @@ export const lotteryRoutes = createRouter()
             ),
           }),
         ),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         404: notFound,
       },
     }),

@@ -32,11 +32,11 @@ function threadLocked() {
 }
 
 export function pollNotFound() {
-  return new AppError(404, "poll_not_found", "这个帖子没有投票");
+  return new AppError(404, "poll_not_found", "此帖子不含投票");
 }
 
 export function lotteryNotFound() {
-  return new AppError(404, "lottery_not_found", "这个帖子没有抽奖");
+  return new AppError(404, "lottery_not_found", "此帖子不含抽奖");
 }
 
 function invalid(message: string) {
@@ -146,7 +146,7 @@ export const postRules = {
       ? invalid("主楼不能单独删除，可以删除整个帖子")
       : changing(who, post.author_id, post.thread.locked),
   history: ({ viewer, staff }: Who, post: Post) =>
-    staff || post.author_id === viewer.id ? null : forbidden("只有作者和版主能看编辑记录"),
+    staff || post.author_id === viewer.id ? null : forbidden("只有作者和版主能查看编辑记录"),
   // Taking one back works on a floor hidden since.
   accept: (who: Who, post: Post) =>
     answering(who, post.thread) ??
@@ -159,7 +159,7 @@ export const postRules = {
       ? invalid("主楼的状态随帖子变化，请修改帖子的状态")
       : waiting(post.thread);
   },
-  remove_boosts: ({ staff }: Who) => (staff ? null : forbidden("只有版主能移除别人的短评")),
+  remove_boosts: ({ staff }: Who) => (staff ? null : forbidden("只有版主能移除他人的短评")),
 } satisfies Record<PostAction, (who: Who, post: Post) => Refusal>;
 
 export function assertAllowed(refusal: Refusal) {

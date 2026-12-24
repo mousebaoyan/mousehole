@@ -18,7 +18,7 @@ export async function relationsShown(viewerId: number, userId: number) {
 
 export async function assertRelationsShown(viewerId: number, userId: number) {
   if (!(await relationsShown(viewerId, userId))) {
-    throw new AppError(403, "relations_hidden", "TA 没有公开自己的赞和关系");
+    throw new AppError(403, "relations_hidden", "TA 未公开自己的赞和关系");
   }
 }
 

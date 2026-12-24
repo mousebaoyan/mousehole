@@ -47,7 +47,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
             个投票等你参与
           </span>
           <span className="flex shrink-0 items-center text-meta text-primary">
-            去投票
+            前往投票
             <ChevronRight className="size-4" />
           </span>
         </Link>

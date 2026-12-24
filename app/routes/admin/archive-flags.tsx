@@ -48,7 +48,7 @@ export default function ArchiveFlags({ loaderData, actionData }: Route.Component
         <Result result={actionData} />
       </div>
       <p className="mt-1 text-meta text-muted-foreground">
-        成员认为不该收录的群聊楼层，比如串台、截断或答非所问。查看后隐藏这一层，或者确认没有问题。
+        成员认为不该收录的群聊楼层，比如串台、截断或答非所问。查看后隐藏这一层，或确认无误。
       </p>
       {items.length === 0 && (
         <p className="py-16 text-center text-sm text-muted-foreground">暂无待处理的反馈</p>
@@ -110,7 +110,7 @@ export default function ArchiveFlags({ loaderData, actionData }: Route.Component
                 variant="ghost"
                 disabled={busy}
               >
-                <Check /> 没有问题
+                <Check /> 确认无误
               </Button>
             </Form>
           </li>

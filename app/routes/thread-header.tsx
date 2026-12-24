@@ -312,7 +312,7 @@ export function ThreadHeader({
         <p className="mt-3 flex items-center gap-2 rounded-xl bg-warning/10 px-3 py-2 text-meta text-warning">
           {thread.status === "pending" ? (
             <>
-              <Clock className="size-4 shrink-0" /> 正在审核，通过后其他人才能看到
+              <Clock className="size-4 shrink-0" /> 正在审核，通过后他人可见
             </>
           ) : (
             <>

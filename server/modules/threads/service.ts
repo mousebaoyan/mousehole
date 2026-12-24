@@ -168,7 +168,7 @@ async function mergedAway(id: number, floor: number, reader: Reader) {
     .executeTakeFirst();
   return (
     now &&
-    new AppError(404, "thread_merged", "这个帖子已合并到另一个帖子", {
+    new AppError(404, "thread_merged", "此帖子已合并到另一个帖子", {
       details: { thread_id: now.thread_id, floor: now.floor },
     })
   );

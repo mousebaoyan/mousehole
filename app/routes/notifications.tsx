@@ -116,7 +116,7 @@ const SHOWN: Record<Item["type"], { icon: typeof Reply; headline: (n: Item) => s
     headline: (n) =>
       n.count > 1 ? `你关注的帖子有 ${n.count} 条新回复` : `${whoOf(n)} 回复了你关注的帖子`,
   },
-  following: { icon: UserPlus, headline: (n) => `${whoOf(n)} 发了新帖` },
+  following: { icon: UserPlus, headline: (n) => `${whoOf(n)} 发布了新帖` },
   solved: { icon: CircleCheck, headline: (n) => `${whoOf(n)} 采纳了你的回答` },
   moderation: {
     icon: ShieldCheck,

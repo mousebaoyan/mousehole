@@ -236,9 +236,9 @@ function Profile({
       {stats.reads > 0 && (
         <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-1 text-meta text-muted-foreground">
           <Sparkles className="size-4 text-brand-strong" aria-hidden />
-          {self ? "你的" : "TA 的"}分享帮到了
+          {self ? "你的" : "TA 的"}分享帮助了
           <span className="font-semibold text-foreground tabular-nums">{stats.people_reached}</span>
-          人，被读
+          人，被阅读
           <span className="font-semibold text-foreground tabular-nums">{stats.reads}</span>次
           {stats.reads_week !== undefined && `，最近 7 天 ${stats.reads_week} 次`}
         </p>

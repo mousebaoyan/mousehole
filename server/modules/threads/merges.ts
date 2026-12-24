@@ -45,14 +45,14 @@ export async function mergeThread(
   choice: MergeChoice,
 ) {
   if (choice.into === threadId) {
-    throw new AppError(400, "invalid_request", "不能把帖子合并到它自己");
+    throw new AppError(400, "invalid_request", "不能将帖子合并到自身");
   }
   const thread = await getThread(threadId, reader);
   const into = await getThread(choice.into, reader);
   const board = choice.board === undefined ? null : await getBoard(choice.board, reader.reach);
   const tags = choice.tags ?? [...new Set([...into.tags, ...thread.tags])];
   if (tags.length > MAX_TAGS) {
-    throw new AppError(400, "invalid_request", `两个帖子合起来有 ${tags.length} 个标签，最多 5 个`);
+    throw new AppError(400, "invalid_request", `两个帖子共有 ${tags.length} 个标签，最多 5 个`);
   }
   const tagIds = await findTags(tags);
 

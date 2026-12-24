@@ -47,7 +47,7 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
   const id = threadIdOf(ref);
   if (id === null) return { ...page, other: null, problem: "请填写帖子的链接或编号" };
   if (id === String(thread.id)) {
-    return { ...page, other: null, problem: "这就是当前的帖子，请填写另一个帖子" };
+    return { ...page, other: null, problem: "这是当前帖子，请填写另一个帖子" };
   }
   const found = await api.threads[":id"].$get({ param: { id } });
   if (!found.ok) return { ...page, other: null, problem: (await found.json()).error.message };
@@ -93,7 +93,7 @@ export default function ThreadMerge({ loaderData }: Route.ComponentProps) {
       </Link>
       <h1 className="px-1 text-xl font-semibold">合并帖子</h1>
       <p className="mt-1 px-1 text-meta text-muted-foreground">
-        把讲同一件事的两个帖子合成一个，楼层按发布时间重新编号。合并后不能撤销。
+        将讨论同一件事的两个帖子合并为一个，楼层按发布时间重新编号。合并后不能撤销。
       </p>
       {unmergeable ? (
         <p role="alert" className="mt-4 rounded-xl bg-warning/10 px-3 py-2 text-meta text-warning">
@@ -284,7 +284,7 @@ function MergeForm({
           ))}
           {tags.length > MAX_TAGS && (
             <span role="alert" className="text-meta text-destructive">
-              最多 {MAX_TAGS} 个标签，请去掉 {tags.length - MAX_TAGS} 个
+              最多 {MAX_TAGS} 个标签，请移除 {tags.length - MAX_TAGS} 个
             </span>
           )}
         </div>

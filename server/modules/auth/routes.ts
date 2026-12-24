@@ -350,7 +350,7 @@ export const authRoutes = createRouter()
       method: "post",
       path: "/auth/logout",
       summary: "退出当前会话",
-      description: "没有登录时也返回成功",
+      description: "未登录时也返回成功",
       responses: { 204: { description: "已退出" } },
     }),
     async (c) => {
@@ -369,7 +369,7 @@ export const authRoutes = createRouter()
       description: '`user_agent`、`device`（例如"Chrome · macOS"）、`ip`、时间、是否当前设备',
       responses: {
         200: jsonResponse("按最近使用时间排序", z.object({ items: z.array(SessionSchema) })),
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
       },
     }),
     async (c) => {
@@ -395,7 +395,7 @@ export const authRoutes = createRouter()
       request: { body: jsonBody(z.object({ notifies: z.boolean() })) },
       responses: {
         204: { description: "已记下" },
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         403: errorResponse("不是成员"),
       },
     }),
@@ -413,7 +413,7 @@ export const authRoutes = createRouter()
       request: { params: IdParam },
       responses: {
         204: { description: "已下线" },
-        401: errorResponse("没有登录"),
+        401: errorResponse("未登录"),
         404: errorResponse("不是自己的设备，或者已经下线"),
       },
     }),

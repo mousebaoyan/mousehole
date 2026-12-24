@@ -85,7 +85,7 @@ const DraftSchema = z
   .openapi("Draft");
 
 const notFound = errorResponse("没有这份草稿");
-const signedOut = errorResponse("没有登录；bot 返回 403");
+const signedOut = errorResponse("未登录；bot 返回 403");
 
 export const draftsRoutes = createRouter()
   .openapi(

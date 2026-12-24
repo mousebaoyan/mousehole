@@ -91,7 +91,7 @@ export const UnixSecondsParam = z.coerce.number().int().min(0).max(LAST_SECOND);
 
 // What a PATCH changes: any of the fields, but not none.
 export function changesTo<S extends z.ZodRawShape>(fields: z.ZodObject<S>) {
-  return fields.partial().refine((change) => Object.keys(change).length > 0, "没有要修改的内容");
+  return fields.partial().refine((change) => Object.keys(change).length > 0, "未提供要修改的内容");
 }
 
 // Who asks and how: all the functions below need of a request, so any route's context will do.

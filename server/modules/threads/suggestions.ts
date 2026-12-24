@@ -39,7 +39,7 @@ export async function suggestChange(
       : null;
   const tagIds = tags && (await findTags(tags));
   if (title === null && boardId === null && tags === null) {
-    throw new AppError(400, "invalid_request", "建议的标题、版块和标签都和现在一样");
+    throw new AppError(400, "invalid_request", "建议的标题、版块和标签与当前相同");
   }
 
   await db.transaction().execute(async (trx) => {
@@ -61,7 +61,7 @@ export async function suggestChange(
       .returning("id")
       .executeTakeFirst();
     if (!created) {
-      throw new AppError(409, "suggestion_exists", "你对这个帖子的修改建议还在等待处理");
+      throw new AppError(409, "suggestion_exists", "你对此帖子的修改建议正在等待处理");
     }
     await recordAudit(trx, actor, {
       action: "suggestion.create",
@@ -195,7 +195,7 @@ export async function decideSuggestion(
       .where("id", "=", id)
       .executeTakeFirstOrThrow();
     if (s.status !== "open") {
-      throw new AppError(409, "suggestion_handled", "这条修改建议已经处理过了");
+      throw new AppError(409, "suggestion_handled", "该修改建议已处理");
     }
     // Those still there: one deleted or merged into another since drops out.
     const tags =

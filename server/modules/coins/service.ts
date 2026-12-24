@@ -63,7 +63,7 @@ export async function spendCoins(
     .where("coins", ">=", amount)
     .returning("user_id")
     .executeTakeFirst();
-  if (!paid) throw new AppError(403, "coins_insufficient", `鼠币不够，要 ${amount} 个`);
+  if (!paid) throw new AppError(403, "coins_insufficient", `鼠币不足，需要 ${amount} 个`);
   await trx
     .insertInto("coin_ledger")
     .values({ user_id: userId, amount: -amount, day: TODAY, ...spending })
