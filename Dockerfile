@@ -1,7 +1,7 @@
 # Built by GitHub Actions and pulled by the server, which never compiles; see design §12.
 FROM node:26-slim AS base
 WORKDIR /app
-RUN npm install --global pnpm@12.8.1
+RUN npm install --global pnpm@12.30.1
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
 FROM base AS build
