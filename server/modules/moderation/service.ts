@@ -9,6 +9,7 @@ import { recordAudit } from "../audit/service.ts";
 import { endAllSessions } from "../auth/service.ts";
 import { revokeTokensOf } from "../auth/tokens.ts";
 import { recordEvent } from "../events/service.ts";
+import { clearCase } from "../risk/cases.ts";
 import { holdReported, releaseReported, reportHolds } from "../threads/review.ts";
 import { getPost } from "../threads/service.ts";
 import { anonymousBrief, saveRestriction, userBriefs, writer } from "../users/service.ts";
@@ -31,53 +32,73 @@ async function lockOrdinaryMember(trx: Transaction<DB>, ref: UserRef) {
   return user;
 }
 
-// Replaces any restriction already there, a ban only by an admin. A ban also logs them out
-// everywhere and ends their tokens.
-export async function restrict(
-  actor: Actor,
-  admin: boolean,
-  ref: UserRef,
-  change: { type: "mute" | "ban"; until: Date | null; reason: string },
-) {
+type Change = { type: "mute" | "ban"; until: Date | null; reason: string };
+
+// Replaces any restriction already there, a ban only by an admin.
+export async function restrict(actor: Actor, admin: boolean, ref: UserRef, change: Change) {
   await db.transaction().execute(async (trx) => {
     const user = await lockOrdinaryMember(trx, ref);
-    if (!admin && restrictionOf(user.restriction, user.restricted_until)?.type === "ban") {
-      throw new AppError(403, "forbidden", "该成员已被封禁，只有管理员能修改");
+    if (restrictionOf(user.restriction, user.restricted_until)?.type === "ban") {
+      if (!admin) throw new AppError(403, "forbidden", "该成员已被封禁，只有管理员能修改");
+      if (change.type === "mute") await clearCase(trx, user.id, actor.userId, change.reason);
     }
-    await saveRestriction(trx, user.id, { type: change.type, until: change.until });
-    if (change.type === "ban") {
-      await endAllSessions(trx, user.id);
-      await revokeTokensOf(trx, user.id);
-    }
-    await recordAudit(trx, actor, {
-      action: "user.restrict",
-      target_type: "user",
-      target_id: user.id,
-      data: {
-        type: change.type,
-        until: change.until?.toISOString() ?? null,
-        reason: change.reason,
-      },
-    });
+    await saveChange(trx, actor, user.id, change);
   });
 }
 
-// Lifting a ban is for admins, as setting one is.
+// A ban also logs them out everywhere and ends their tokens. No actor: the forum's own rules
+// (design §10.2). Whoever calls this has checked who may, with the member's row locked.
+export async function saveChange(
+  trx: Transaction<DB>,
+  actor: Actor | null,
+  userId: number,
+  change: Change,
+) {
+  await saveRestriction(trx, userId, { type: change.type, until: change.until });
+  if (change.type === "ban") {
+    await endAllSessions(trx, userId);
+    await revokeTokensOf(trx, userId);
+  }
+  await recordAudit(trx, actor, {
+    action: "user.restrict",
+    target_type: "user",
+    target_id: userId,
+    data: {
+      type: change.type,
+      until: change.until?.toISOString() ?? null,
+      reason: change.reason,
+    },
+  });
+}
+
+// Lifting a ban is for admins, as setting one is. One made by the forum's rules ends its case too.
 export async function lift(actor: Actor, admin: boolean, ref: UserRef, reason: string | undefined) {
   await db.transaction().execute(async (trx) => {
     const user = await lockOrdinaryMember(trx, ref);
     const current = restrictionOf(user.restriction, user.restricted_until);
     if (!current) throw new AppError(404, "not_restricted", "该成员未被禁言或封禁");
-    if (current.type === "ban" && !admin) {
-      throw new AppError(403, "forbidden", "只有管理员能解除封禁");
+    if (current.type === "ban") {
+      if (!admin) throw new AppError(403, "forbidden", "只有管理员能解除封禁");
+      await clearCase(trx, user.id, actor.userId, reason ?? "");
     }
-    await saveRestriction(trx, user.id, null);
-    await recordAudit(trx, actor, {
-      action: "user.unrestrict",
-      target_type: "user",
-      target_id: user.id,
-      data: { type: current.type, reason: reason ?? null },
-    });
+    await saveLift(trx, actor, user.id, current.type, reason);
+  });
+}
+
+// As for saveChange, whoever calls this has checked who may.
+export async function saveLift(
+  trx: Transaction<DB>,
+  actor: Actor,
+  userId: number,
+  type: Change["type"],
+  reason: string | undefined,
+) {
+  await saveRestriction(trx, userId, null);
+  await recordAudit(trx, actor, {
+    action: "user.unrestrict",
+    target_type: "user",
+    target_id: userId,
+    data: { type, reason: reason ?? null },
   });
 }
 

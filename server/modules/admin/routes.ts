@@ -14,6 +14,7 @@ import { botListening } from "../events/service.ts";
 import { emailPolicies, NOTIFICATION_TYPES } from "../notifications/service.ts";
 import { countArchiveFlags, countOpenReports } from "../moderation/service.ts";
 import { countOpenSuggestions } from "../threads/suggestions.ts";
+import { RULE_KEYS } from "../risk/rules.ts";
 import { contentStats } from "../threads/review.ts";
 import { uploadBytes } from "../uploads/service.ts";
 import { memberStats } from "../users/activity.ts";
@@ -69,6 +70,26 @@ const WeeklySettings = z
 const WECHAT_CODE = /^(wxp:\/\/\S+)?$/;
 const ALIPAY_CODE = /^(https:\/\/qr\.alipay\.com\/\S+)?$/;
 
+const RiskLimit = z
+  .object({ watch: z.number().positive().nullable(), ban: z.number().positive().nullable() })
+  .refine((l) => l.watch === null || l.ban === null || l.watch <= l.ban, "封禁线不能低于提醒线");
+
+const RiskSettings = z
+  .object({
+    enabled: z.boolean().meta({ description: "关掉后不再判断，访问日志照记" }),
+    ban: z.boolean().meta({ description: "超过封禁线时自动封禁；关掉时只记录" }),
+    notice: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .meta({ description: "因风控被封禁的人登录时看到的话，写明怎么申诉" }),
+    limits: z.partialRecord(z.enum(RULE_KEYS), RiskLimit).meta({
+      description: "和默认不同的界线：watch 提醒线，ban 封禁线，null 是不设",
+    }),
+  })
+  .meta({ description: "风控（总体设计 §10.2）" });
+
 const SettingsSchema = z
   .object({
     site: SiteSettings,
@@ -95,6 +116,7 @@ const SettingsSchema = z
         alipay: z.string().meta({ description: "支付宝收款码的内容，没设为空字符串" }),
       })
       .meta({ description: "赞助" }),
+    risk: RiskSettings,
   })
   .openapi("Settings");
 
@@ -183,14 +205,14 @@ export const adminRoutes = createRouter()
       path: "/admin/settings",
       summary: "站点设置",
       description:
-        "按分组返回。`site`（`banner` 公告横幅，`guest_titles` 访客能否看到仅成员版块的帖子标题，`summaries` 是否显示和生成 AI 总结）、`login`（三种登录方式的开关和口令提示）、`smtp`（`accounts`：发信邮箱，按使用的顺序，每个是 `host`、`port`、`secure`、`user`，密码只返回 `password_set`）、`bot`（`require_operator`）、`notify`（`email`：每类通知的邮件规则，`on` 默认发送、`off` 默认不发、`never` 不发送，成员也不能打开；`unactivated`：未激活的成员也发通知邮件和每周来信，默认 `false`）、`weekly`（每周来信：`enabled`，`min_reads`、`min_likes` 被读和获赞的门槛，`top_likes` 写进信里的楼层至少几个赞）、`sponsor`（赞助：`payee` 收款人，同用户简要信息，另带 `qq`，没设为 `null`；`wechat`、`alipay` 收款码的内容，没设为空字符串）",
+        "按分组返回。`site`（`banner` 公告横幅，`guest_titles` 访客能否看到仅成员版块的帖子标题，`summaries` 是否显示和生成 AI 总结）、`login`（三种登录方式的开关和口令提示）、`smtp`（`accounts`：发信邮箱，按使用的顺序，每个是 `host`、`port`、`secure`、`user`，密码只返回 `password_set`）、`bot`（`require_operator`）、`notify`（`email`：每类通知的邮件规则，`on` 默认发送、`off` 默认不发、`never` 不发送，成员也不能打开；`unactivated`：未激活的成员也发通知邮件和每周来信，默认 `false`）、`weekly`（每周来信：`enabled`，`min_reads`、`min_likes` 被读和获赞的门槛，`top_likes` 写进信里的楼层至少几个赞）、`sponsor`（赞助：`payee` 收款人，同用户简要信息，另带 `qq`，没设为 `null`；`wechat`、`alipay` 收款码的内容，没设为空字符串）、`risk`（风控：`enabled`、`ban` 是否自动封禁、`notice` 被封禁的人看到的话、`limits` 和默认不同的界线）",
       responses: {
         200: jsonResponse("当前设置", SettingsSchema),
         403: errorResponse("不是站长，或者用 bot token 调用"),
       },
     }),
     async (c) => {
-      const { site, login, smtp, bot, notify, weekly, sponsor } = await getSettings();
+      const { site, login, smtp, bot, notify, weekly, sponsor, risk } = await getSettings();
       const accounts = smtp.accounts.map(({ password, ...rest }) => ({
         ...rest,
         password_set: password !== "",
@@ -207,6 +229,7 @@ export const adminRoutes = createRouter()
             ...sponsor,
             payee: sponsor.payee === null ? null : await payeeOf(sponsor.payee),
           },
+          risk,
         },
         200,
       );
@@ -239,6 +262,7 @@ export const adminRoutes = createRouter()
               })
               .optional(),
             weekly: WeeklySettings.partial().optional(),
+            risk: RiskSettings.partial().optional(),
             sponsor: z
               .object({
                 payee: UserRefSchema.nullable().meta({ description: "只能是管理员" }),
