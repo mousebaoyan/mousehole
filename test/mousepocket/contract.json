@@ -1,22 +1,59 @@
 {
   "absent": [
     "POST /auth/code (LoginCode).status isn't there",
+    "GET /notifications.items[] (Notification).actor (Writer).user_status (UserStatus).until isn't there",
+    "GET /threads.items[] (Thread).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /threads.items[] (Thread).line (ThreadLine).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /threads/new (NewThreads).items[] (Thread).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /threads/new (NewThreads).items[] (Thread).line (ThreadLine).author (Writer).user_status (UserStatus).until isn't there",
+    "POST /threads (ThreadDetail).author (Writer).user_status (UserStatus).until isn't there",
+    "POST /threads (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).user_status (UserStatus).until isn't there",
     "POST /threads (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
     "POST /threads (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
+    "GET /threads/{} (ThreadDetail).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /threads/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).user_status (UserStatus).until isn't there",
     "GET /threads/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
     "GET /threads/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
+    "GET /threads/{}/posts.items[] (Post).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /threads/{}/posts.items[] (Post).reply_to (ReplyTo).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /threads/{}/posts.items[] (Post).boosts[] (Boost).user (Writer).user_status (UserStatus).until isn't there",
+    "POST /threads/{}/posts (Post).author (Writer).user_status (UserStatus).until isn't there",
+    "POST /threads/{}/posts (Post).reply_to (ReplyTo).author (Writer).user_status (UserStatus).until isn't there",
+    "POST /threads/{}/posts (Post).boosts[] (Boost).user (Writer).user_status (UserStatus).until isn't there",
+    "PUT /threads/{}/lottery/entry (Lottery).prizes[] (Prize).won_by[] (Writer).user_status (UserStatus).until isn't there",
     "PUT /threads/{}/lottery/entry (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
     "PUT /threads/{}/lottery/entry (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
+    "DELETE /threads/{}/lottery/entry (Lottery).prizes[] (Prize).won_by[] (Writer).user_status (UserStatus).until isn't there",
     "DELETE /threads/{}/lottery/entry (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
     "DELETE /threads/{}/lottery/entry (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
+    "GET /threads/{}/lottery/entries.items[] (LotteryEntry).user (Writer).user_status (UserStatus).until isn't there",
+    "GET /threads/{}/lottery/entries.items[] (LotteryEntry).user (Writer).anonymous isn't there",
+    "GET /threads/{}/lottery/entries.items[] (LotteryEntry).user (Writer).number isn't there",
+    "PUT /threads/{}/answers/{} (ThreadDetail).author (Writer).user_status (UserStatus).until isn't there",
+    "PUT /threads/{}/answers/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).user_status (UserStatus).until isn't there",
     "PUT /threads/{}/answers/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
     "PUT /threads/{}/answers/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
+    "DELETE /threads/{}/answers/{} (ThreadDetail).author (Writer).user_status (UserStatus).until isn't there",
+    "DELETE /threads/{}/answers/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).user_status (UserStatus).until isn't there",
     "DELETE /threads/{}/answers/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
     "DELETE /threads/{}/answers/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
+    "PATCH /posts/{} (Post).author (Writer).user_status (UserStatus).until isn't there",
+    "PATCH /posts/{} (Post).reply_to (ReplyTo).author (Writer).user_status (UserStatus).until isn't there",
+    "PATCH /posts/{} (Post).boosts[] (Boost).user (Writer).user_status (UserStatus).until isn't there",
+    "GET /search.items[] (SearchHit).thread (Thread).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /search.items[] (SearchHit).thread (Thread).line (ThreadLine).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /search/similar.items[] (SimilarThread).thread (Thread).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /search/similar.items[] (SimilarThread).thread (Thread).line (ThreadLine).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /users/search.items[] (Writer).user_status (UserStatus).until isn't there",
     "GET /users/search.items[] (Writer).anonymous isn't there",
     "GET /users/search.items[] (Writer).number isn't there",
+    "GET /users.items[] (Writer).user_status (UserStatus).until isn't there",
     "GET /users.items[] (Writer).anonymous isn't there",
     "GET /users.items[] (Writer).number isn't there",
+    "GET /users/{} (User).user_status (UserStatus).until isn't there",
+    "GET /users/{}/threads.items[] (Thread).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /users/{}/threads.items[] (Thread).line (ThreadLine).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /users/{}/relations.items[] (Relation).user (Writer).user_status (UserStatus).until isn't there",
     "GET /users/{}/relations.items[] (Relation).user (Writer).anonymous isn't there",
     "GET /users/{}/relations.items[] (Relation).user (Writer).number isn't there"
   ],
@@ -99,8 +136,55 @@
       }
     },
     {
+      "call": "PATCH /me",
+      "body": {
+        "custom_name?": "string|null",
+        "custom_bio?": "string|null",
+        "title_badge_id?": "integer|null",
+        "background?": "mist|paper|waves|sunrise|stars|aurora|shimmer|gilded|null",
+        "frame?": "teal|apricot|flow|breath|laurel|sprout|gilt|trophy|wreath|confetti|medal|null",
+        "user_status?": {
+          "emoji": "string",
+          "text": "string",
+          "until": "integer|null"
+        }
+      }
+    },
+    {
+      "call": "PATCH /me",
+      "body": {
+        "user_status": "null"
+      }
+    },
+    {
       "call": "GET /me/settings",
       "answer": "MySettings"
+    },
+    {
+      "call": "PUT /me/avatar"
+    },
+    {
+      "call": "DELETE /me/avatar"
+    },
+    {
+      "call": "GET /me/coins",
+      "query": {
+        "cursor?": "integer"
+      },
+      "answer": {
+        "items": [
+          "CoinEntry"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
+      "call": "GET /badges",
+      "answer": {
+        "items": [
+          "Badge"
+        ]
+      }
     },
     {
       "call": "GET /me/sessions",
@@ -497,6 +581,14 @@
       "answer?": "Lottery"
     },
     {
+      "call": "GET /threads/{}/lottery/entries",
+      "answer": {
+        "items": [
+          "LotteryEntry"
+        ]
+      }
+    },
+    {
       "call": "PUT /threads/{}/answers/{}",
       "answer": "ThreadDetail"
     },
@@ -672,7 +764,21 @@
   "types": {
     "Background": {
       "preset?": "string",
-      "profile_url?": "string"
+      "card_url?": "string"
+    },
+    "Badge": {
+      "id": "integer",
+      "name": "string",
+      "description": "string",
+      "tier": "string",
+      "grouping": "string",
+      "granted_count?": "integer",
+      "granted?": "integer",
+      "progress?": "BadgeProgress"
+    },
+    "BadgeProgress": {
+      "have": "number",
+      "need": "number"
     },
     "BadgeRef": {
       "id": "integer",
@@ -697,6 +803,13 @@
       "id": "integer",
       "user": "Writer",
       "body": "string"
+    },
+    "CoinEntry": {
+      "amount": "integer",
+      "reason": "string",
+      "day": "string",
+      "created_at": "integer",
+      "thread?": "ThreadRef"
     },
     "Draft": {
       "thread_id?": "integer",
@@ -798,7 +911,13 @@
       "drawn_at?": "integer",
       "cancelled?": "boolean",
       "entry_count?": "integer",
-      "entered?": "boolean"
+      "entered?": "boolean",
+      "seed_hash?": "string",
+      "seed?": "string"
+    },
+    "LotteryEntry": {
+      "user": "Writer",
+      "prize?": "integer"
     },
     "Me": {
       "id": "integer",
@@ -818,6 +937,17 @@
       "badges?": "integer"
     },
     "MySettings": {
+      "custom_name?": "string",
+      "custom_bio?": "string",
+      "avatar_custom?": "boolean",
+      "title_badge_id?": "integer",
+      "title_badges?": [
+        "BadgeRef"
+      ],
+      "background?": "string",
+      "frame?": "string",
+      "unlocked?": "Unlocked",
+      "user_status?": "UserStatus",
       "hide_from_guests?": "boolean",
       "relations_public?": "boolean",
       "allow_proxy?": "boolean",
@@ -1040,6 +1170,14 @@
       "id": "integer",
       "title": "string"
     },
+    "Unlocked": {
+      "backgrounds?": [
+        "string"
+      ],
+      "frames?": [
+        "string"
+      ]
+    },
     "Upload": {
       "id": "integer",
       "url": "string",
@@ -1087,7 +1225,8 @@
     },
     "UserStatus": {
       "emoji": "string",
-      "text?": "string"
+      "text?": "string",
+      "until?": "integer"
     },
     "Writer": {
       "id?": "integer",
