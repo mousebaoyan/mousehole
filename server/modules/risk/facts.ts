@@ -1,12 +1,14 @@
 import { isoDay } from "../../platform/beijing.ts";
+import type { Kind } from "./reads.ts";
 
 // What the log of a case shows of how someone read (design §10.2), for an admin to hold against
 // what they say when they appeal.
 
 export type Row = {
   at: Date;
-  kind: "thread" | "post" | "user" | "read" | null;
+  kind: Kind | null;
   target: string | null;
+  thread_id: number | null;
   ahead: boolean;
   // Quiet for a week by then.
   old: boolean;
@@ -81,7 +83,10 @@ export function factsFrom(rows: Row[]) {
       : [],
   );
   const threads = new Set(opened.map((o) => o.thread));
-  const different = (of: (r: Row) => boolean) => new Set(rows.filter(of).map((r) => r.target)).size;
+  const own = rows.filter((r) => !r.agent);
+  const different = (of: (r: Row) => boolean) => new Set(own.filter(of).map((r) => r.target)).size;
+  const threadsOf = (some: Row[]) =>
+    new Set(some.flatMap((r) => (r.thread_id === null ? [] : [r.thread_id]))).size;
   const gaps = opened
     .slice(1)
     .map((o, i) => o.at - opened[i].at)
@@ -100,7 +105,7 @@ export function factsFrom(rows: Row[]) {
     last: rows.at(-1)?.at ?? null,
     requests: rows.length,
     threads: threads.size,
-    old: different((r) => r.old),
+    old: threadsOf(own.filter((r) => r.old)),
     threads_10m: mostWithin(opened, 10 * MINUTE),
     threads_1h: mostWithin(opened, HOUR),
     threads_1d: mostWithin(opened, 24 * HOUR),
@@ -116,12 +121,12 @@ export function factsFrom(rows: Row[]) {
     // Threads whose page said they were read; some browsers never do.
     reported: threads.size - threads.difference(reported).size,
     networks_a_day: mostTogether(
-      rows.filter((r) => !r.agent),
+      own,
       (r) => isoDay(r.at),
       (r) => r.network,
     ),
     addresses_a_minute: mostTogether(
-      rows.filter((r) => !r.agent),
+      own,
       (r) => String(Math.floor(r.at.getTime() / MINUTE)),
       (r) => r.ip,
     ),
@@ -129,7 +134,9 @@ export function factsFrom(rows: Row[]) {
     ahead: different((r) => r.ahead),
     posts: different((r) => r.kind === "post"),
     users: different((r) => r.kind === "user"),
-    agent_threads: different((r) => r.agent && r.kind === "thread"),
+    lists: own.filter((r) => r.kind === "list").length,
+    lookups: own.filter((r) => r.kind === "lookup").length,
+    agent_threads: threadsOf(rows.filter((r) => r.agent)),
     chart:
       opened.length === 0
         ? []

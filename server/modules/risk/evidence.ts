@@ -5,7 +5,6 @@ import { othersAtAddresses } from "../stats/recording.ts";
 import { userBriefs } from "../users/service.ts";
 import { deviceSummary } from "../auth/device.ts";
 import { factsFrom, type Row } from "./facts.ts";
-import { THREAD_ID } from "./numbers.ts";
 import type { Tripped } from "./rules.ts";
 import { caseNotFound } from "./service.ts";
 
@@ -37,17 +36,14 @@ async function caseRow(id: number) {
 
 type CaseRow = Awaited<ReturnType<typeof caseRow>>;
 
-// The log of a case: what a ban held on to, and while someone is only watched, what is there of
-// them.
-function logOf({ id, user_id, status, since }: CaseRow) {
+// The log of a case: what they asked for from the end of the one before it to its own.
+function logOf({ user_id, since, cleared_at }: CaseRow) {
   return (eb: ExpressionBuilder<DB, "access_log">) =>
-    status === "watched"
-      ? eb.and([
-          eb("access_log.user_id", "=", user_id),
-          eb("access_log.case_id", "is", null),
-          ...(since === null ? [] : [eb("access_log.at", ">", since)]),
-        ])
-      : eb("access_log.case_id", "=", id);
+    eb.and([
+      eb("access_log.user_id", "=", user_id),
+      ...(since === null ? [] : [eb("access_log.at", ">", since)]),
+      ...(cleared_at === null ? [] : [eb("access_log.at", "<=", cleared_at)]),
+    ]);
 }
 
 const IP = sql<string | null>`host(access_log.ip)`;
@@ -55,13 +51,13 @@ const IP = sql<string | null>`host(access_log.ip)`;
 async function rowsOf(found: CaseRow): Promise<Row[]> {
   return db
     .selectFrom("access_log")
-    .leftJoin("threads", (join) => join.on("threads.id", "=", THREAD_ID))
     .select([
       "at",
-      "access_log.kind",
+      "kind",
       "target",
+      "thread_id",
       "ahead",
-      sql<boolean>`coalesce(threads.last_post_at < at - interval '7 days', false)`.as("old"),
+      "old",
       sql<boolean>`token_id IS NOT NULL`.as("agent"),
       IP.as("ip"),
       sql<
@@ -70,9 +66,9 @@ async function rowsOf(found: CaseRow): Promise<Row[]> {
       "method",
     ])
     .where(logOf(found))
-    .where("access_log.status", "<", 400)
+    .where("status", "<", 400)
     .orderBy("at")
-    .orderBy("access_log.id")
+    .orderBy("id")
     .execute();
 }
 
@@ -189,7 +185,7 @@ export async function listRequests(
   let query = db
     .selectFrom("access_log")
     .leftJoin("api_tokens", "api_tokens.id", "access_log.token_id")
-    .leftJoin("threads", (join) => join.on("threads.id", "=", THREAD_ID))
+    .leftJoin("threads", "threads.id", "access_log.thread_id")
     .select([
       "access_log.id",
       "access_log.at",

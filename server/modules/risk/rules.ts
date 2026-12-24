@@ -13,10 +13,15 @@ export const RULE_KEYS = [
   "networks_1d",
   "ahead_1d",
   "posts_1h",
+  "posts_1d",
   "users_1h",
   "users_1d",
+  "lookups_1d",
+  "lists_1h",
+  "lists_1d",
   "requests_1h",
   "requests_1d",
+  "agent_threads_30d",
   "agent_requests_1d",
 ] as const;
 export type RuleKey = (typeof RULE_KEYS)[number];
@@ -37,16 +42,15 @@ export const RULES: Record<RuleKey, { label: string; unit: string; usual: number
     threads_1d: { label: "24 小时内打开的不同帖子", unit: "个", usual: 123, watch: 200, ban: 500 },
     // Someone who sweeps the archive slowly enough for those above. The keenest reader keeps up with
     // what is new; only a program goes through what has been quiet for a week, thread after thread.
-    // Their Agents' reading counts too, or half could be left to them.
     old_7d: {
-      label: "7 天内读过的不同旧帖（7 天以上无新回复），含 Agent",
+      label: "7 天内读过的不同旧帖（7 天以上无新回复）",
       unit: "个",
       usual: 89,
       watch: 250,
       ban: 600,
     },
     old_30d: {
-      label: "30 天内读过的不同旧帖（7 天以上无新回复），含 Agent",
+      label: "30 天内读过的不同旧帖（7 天以上无新回复）",
       unit: "个",
       usual: 89,
       watch: 500,
@@ -55,7 +59,7 @@ export const RULES: Record<RuleKey, { label: string; unit: string; usual: number
     // Everyone sleeps. Counted with a hundred threads in it: a look now and then is no reading.
     hours_1d: {
       label: "24 小时里在看帖的小时数",
-      unit: "个",
+      unit: "小时",
       usual: 10,
       watch: 16,
       ban: 20,
@@ -76,10 +80,41 @@ export const RULES: Record<RuleKey, { label: string; unit: string; usual: number
       ban: 800,
     },
     posts_1h: { label: "1 小时内逐条获取的不同回复", unit: "条", usual: 53, watch: 120, ban: 300 },
+    posts_1d: {
+      label: "24 小时内逐条获取的不同回复",
+      unit: "条",
+      usual: 111,
+      watch: 300,
+      ban: 800,
+    },
     users_1h: { label: "1 小时内打开的不同个人主页", unit: "个", usual: 6, watch: 40, ban: 100 },
     users_1d: { label: "24 小时内打开的不同个人主页", unit: "个", usual: 12, watch: 80, ban: 250 },
+    lookups_1d: { label: "24 小时内按名字找人的次数", unit: "次", usual: 1, watch: 60, ban: 300 },
+    lists_1h: {
+      label: "1 小时内翻过的列表和搜索结果",
+      unit: "页",
+      usual: 188,
+      watch: 300,
+      ban: 600,
+    },
+    lists_1d: {
+      label: "24 小时内翻过的列表和搜索结果",
+      unit: "页",
+      usual: 278,
+      watch: 500,
+      ban: 1200,
+    },
     requests_1h: { label: "1 小时内的请求", unit: "次", usual: 692, watch: 1200, ban: 2500 },
     requests_1d: { label: "24 小时内的请求", unit: "次", usual: 1070, watch: 2500, ban: 6000 },
+    // At the most it is allowed in a day (below), an Agent is watched from the fifth day on, and its
+    // owner banned from the fifteenth: by then nobody is asking it about anything.
+    agent_threads_30d: {
+      label: "30 天内 Agent 读过的不同帖子",
+      unit: "个",
+      usual: null,
+      watch: 500,
+      ban: 1500,
+    },
     // An Agent caught in a loop asks for thousands and reads nothing new: it is watched, not banned.
     agent_requests_1d: {
       label: "24 小时内 Agent 的请求",
@@ -92,6 +127,11 @@ export const RULES: Record<RuleKey, { label: string; unit: string; usual: number
 
 // Threads in a day before how many hours it took and from how many networks says anything.
 export const BUSY_THREADS = 100;
+
+// What a member's Agents may read in a day: different threads and people, and pages of lists. Past
+// that they are told to come back tomorrow (pace.ts): an Agent asked for too much is stopped, not its
+// owner banned.
+export const AGENT_READS_PER_DAY = { thread: 100, user: 50, list: 200, lookup: 30 };
 
 export type Numbers = Record<RuleKey, number>;
 

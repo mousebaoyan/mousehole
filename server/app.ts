@@ -161,11 +161,7 @@ export const app = new Hono<AppEnv>()
     }
     await next();
   })
-  .use("/api/v1/*", requestBody, storableText, idempotency)
-  // What gives floors (design §10.2).
-  .use("/api/v1/threads/:id/posts", pace)
-  .use("/api/v1/posts/:id", pace)
-  .use("/api/v1/posts/:id/replies", pace)
+  .use("/api/v1/*", requestBody, storableText, idempotency, pace)
   .get("/healthz", async (c) => {
     await sql`select 1`.execute(db);
     return c.text("ok");

@@ -35,7 +35,9 @@ CREATE TABLE risk_notes (
 CREATE INDEX risk_notes_case ON risk_notes (case_id);
 
 -- A row for each page and API request of someone signed in or their Agent, which the rules count.
--- Kept 30 days; those of a case as long as it needs them.
+-- Those of a person's case are the ones since the case before it was cleared, until it was itself:
+-- by the time alone, so that each belongs to one, whenever it is written. Kept 30 days; those of a
+-- case as long as it needs them.
 CREATE TABLE access_log (
   id         bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   user_id    integer     NOT NULL REFERENCES users (id),
@@ -49,13 +51,16 @@ CREATE TABLE access_log (
   -- Without the query, which may hold what was searched for.
   path       text        NOT NULL,
   status     smallint    NOT NULL,
-  -- What it gave to read, or for `read` which thread was reported read; the ID as asked for.
-  kind       text        CHECK (kind IN ('thread', 'post', 'user', 'read')),
+  -- What it gave to read, or `read` for a thread reported read (modules/risk/reads.ts).
+  kind       text        CHECK (kind IN ('thread', 'post', 'user', 'list', 'lookup', 'read')),
+  -- Of which thread, floor or person, as asked for.
   target     text,
+  -- The thread read, also by a single floor, and whether nobody had replied to it for a week by
+  -- then.
+  thread_id  integer,
+  old        boolean     NOT NULL DEFAULT false,
   -- Fetched by the phone app for a row in sight, not opened.
-  ahead      boolean     NOT NULL DEFAULT false,
-  case_id    integer     REFERENCES risk_cases (id) ON DELETE SET NULL
+  ahead      boolean     NOT NULL DEFAULT false
 );
 CREATE INDEX access_log_user ON access_log (user_id, at);
-CREATE INDEX access_log_at ON access_log (at) WHERE case_id IS NULL;
-CREATE INDEX access_log_case ON access_log (case_id, at) WHERE case_id IS NOT NULL;
+CREATE INDEX access_log_at ON access_log (at);

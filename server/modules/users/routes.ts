@@ -23,7 +23,7 @@ import { countMine, listPins } from "../threads/lists.ts";
 import { AVATARS_DIR } from "./avatars.ts";
 import { backgroundOf, BACKGROUNDS_DIR, backgroundUrls } from "./backgrounds.ts";
 import { BACKGROUND_PRESETS, BACKGROUNDS, unlockedFrames, UPLOAD_LEVEL } from "./customization.ts";
-import { findUsers, listMembers, MEMBER_SORTS, searchUsers } from "./directory.ts";
+import { findUsers, listMembers, MEMBER_SORTS, searchUsers, LAST_USERS } from "./directory.ts";
 import { UserBriefSchema, UserRefSchema, BadgeBriefSchema } from "./schemas.ts";
 import { findUserId, getProfile, getUser } from "./service.ts";
 import { getSettings, getShowcase, setQqBio } from "./settings.ts";
@@ -230,11 +230,11 @@ export const usersRoutes = createRouter()
       path: "/users/search",
       summary: "搜索页找人",
       description:
-        '每页 20 个。`q`（最多 30 个字）、`cursor`。名字、所在群（启用的群、还没退）的群名片、QQ 昵称包含 `q` 的，`q` 是 5 位以上的数字时还有 QQ 号以它开头的；QQ 号正好是它的在前，再是还在群里的、名字以它开头的，再按最近活跃；不含 bot 和站长。每项比用户简要信息多 `qq`、`frozen`（已冻结）、`thread_count`、`post_count` 和 `match`：名字以外对上的，`{ field: "card", text, group }` 是 `group` 群里的群名片，`{ field: "qq_nickname", text, group: null }` 是 QQ 昵称，名字或 QQ 号对上的为 `null`。冻结的账号返回 `403`',
+        '每页 20 个，最多 100 个，再多请把名字写全一些。`q`（最多 30 个字）、`cursor`。名字、所在群（启用的群、还没退）的群名片、QQ 昵称包含 `q` 的，`q` 是 5 位以上的数字时还有 QQ 号以它开头的；QQ 号正好是它的在前，再是还在群里的、名字以它开头的，再按最近活跃；不含 bot 和站长。每项比用户简要信息多 `qq`、`frozen`（已冻结）、`thread_count`、`post_count` 和 `match`：名字以外对上的，`{ field: "card", text, group }` 是 `group` 群里的群名片，`{ field: "qq_nickname", text, group: null }` 是 QQ 昵称，名字或 QQ 号对上的为 `null`。冻结的账号返回 `403`',
       request: {
         query: z.object({
           q: z.string().trim().min(1).max(30),
-          cursor: z.coerce.number().int().min(0).default(0),
+          cursor: z.coerce.number().int().min(0).max(LAST_USERS).default(0),
         }),
       },
       responses: {

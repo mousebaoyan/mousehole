@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { testClient } from "hono/testing";
+import { sql } from "kysely";
 import { beforeAll, describe, expect, test } from "vitest";
 import { createApi } from "../../../app/api.server.ts";
 import { as, createUser, login, nextQq } from "../../../test/fixtures.ts";
@@ -9,7 +10,8 @@ import { db } from "../../platform/db.ts";
 import type { AppEnv } from "../../platform/http.ts";
 import { createBotToken } from "../auth/tokens.ts";
 import { clearOldAccess, flushAccess, logAccess } from "./log.ts";
-import { AGENT_READS_PER_DAY } from "./pace.ts";
+import type { Kind } from "./reads.ts";
+import { AGENT_READS_PER_DAY } from "./rules.ts";
 
 const api = testClient(app).api.v1;
 
@@ -28,15 +30,21 @@ const server = new Hono<AppEnv>()
 let thread = 0;
 const DEVICE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/158.0.0.0 Safari/537.36";
 
-beforeAll(async () => {
-  const admin = as(await login((await createUser("admin")).id));
-  await api.boards.$post({ json: { slug: "log", name: "日志" } }, admin);
+let admin = as("");
+
+async function newThread() {
   const res = await api.threads.$post(
     { json: { board: "log", title: "被看的帖子", content: { markdown: "正文" } } },
     admin,
   );
   if (!res.ok) throw new Error(`status ${res.status}`);
-  thread = (await res.json()).id;
+  return (await res.json()).id;
+}
+
+beforeAll(async () => {
+  admin = as(await login((await createUser("admin")).id));
+  await api.boards.$post({ json: { slug: "log", name: "日志" } }, admin);
+  thread = await newThread();
 });
 
 async function person() {
@@ -59,13 +67,17 @@ async function logged(userId: number) {
     .execute();
 }
 
+function daysAgo(days: number) {
+  return new Date(Date.now() - days * 86_400_000);
+}
+
 describe("访问日志", () => {
-  test("登录的人打开的页面和调的接口各记一行，不带查询串；页面自己定时要的、访客的、页面在服务器里调的不记", async () => {
+  test("登录的人打开的页面和调的接口各记一行，不带查询串和通行码；页面自己定时要的、访客的、页面在服务器里调的不记", async () => {
     const reader = await person();
     const { headers } = reader;
     const paths = [
       `/t/${thread}?floor=2`,
-      `/t/${thread}.data?_routes=routes/thread`,
+      `/t/${thread}/ab12cd34.data?_routes=routes/thread`,
       `/api/v1/threads/${thread}/posts?after=20`,
       `/api/v1/search?q=不该记下来的词`,
       "/api/v1/users/qq:12345",
@@ -91,7 +103,7 @@ describe("访问日志", () => {
       [`/t/${thread}`, "thread", target, false],
       [`/t/${thread}`, "thread", target, false],
       [`/api/v1/threads/${thread}/posts`, "thread", target, false],
-      ["/api/v1/search", null, null, false],
+      ["/api/v1/search", "list", null, false],
       ["/api/v1/users/qq:12345", null, null, false],
       ["/missing", null, null, false],
       [`/api/v1/threads/${thread}/posts`, "thread", target, true],
@@ -141,41 +153,74 @@ describe("访问日志", () => {
     expect(await db.selectFrom("access_log").select("id").execute()).toHaveLength(before.length);
   });
 
-  test("过了 30 天的清掉；风控记录用到的留着，记录处理完半年后才清", async () => {
-    const { id } = await person();
-    const old = {
-      user_id: id,
-      at: new Date(Date.now() - 31 * 86_400_000),
-      user_agent: "",
-      method: "GET",
-      path: "/",
-      status: 200,
-    };
+  test("帖子当时旧不旧，记下来就不再变：后来有人回复，也还是翻过的旧帖；单独取楼层的也认得出是哪个帖子", async () => {
+    const reader = await person();
+    const quiet = await newThread();
+    const active = (ago: string) =>
+      db
+        .updateTable("threads")
+        .set({ last_post_at: sql<Date>`now() - ${ago}::interval` })
+        .where("id", "=", quiet)
+        .execute();
+    await active("8 days");
+    for (const path of [`/threads/${quiet}/posts`, await floorOf(quiet), `/threads/${thread}`]) {
+      await (await server.request(`/api/v1${path}`, reader)).arrayBuffer();
+    }
+    await flushAccess();
+    await active("0 days");
+    const rows = await db
+      .selectFrom("access_log")
+      .select(["kind", "thread_id", "old"])
+      .where("user_id", "=", reader.id)
+      .orderBy("id")
+      .execute();
+    expect(rows).toEqual([
+      { kind: "thread", thread_id: quiet, old: true },
+      { kind: "post", thread_id: quiet, old: true },
+      { kind: "thread", thread_id: thread, old: false },
+    ]);
+  });
+
+  test("过了 30 天的清掉；有没处理的风控记录的人的、记录里的留着，记录处理完半年后才清", async () => {
+    const [{ id }, watched] = [await person(), await person()];
+    const row = { user_agent: "", method: "GET", path: "/", status: 200 };
     const found = await db
       .insertInto("risk_cases")
-      .values({ user_id: id, status: "banned" })
+      .values({ user_id: id, status: "cleared", cleared_at: daysAgo(35) })
       .returning("id")
       .executeTakeFirstOrThrow();
+    await db.insertInto("risk_cases").values({ user_id: watched.id, status: "watched" }).execute();
     await db
       .insertInto("access_log")
-      .values([old, { ...old, case_id: found.id }])
+      .values([
+        { ...row, user_id: watched.id, at: daysAgo(40), target: "没处理的" },
+        { ...row, user_id: id, at: daysAgo(36), target: "那条记录里的" },
+        { ...row, user_id: id, at: daysAgo(34), target: "之后的" },
+        { ...row, user_id: id, at: daysAgo(29), target: "最近的" },
+      ])
       .execute();
-    await clearOldAccess();
-    const left = await db
-      .selectFrom("access_log")
-      .select("case_id")
-      .where("user_id", "=", id)
-      .execute();
-    expect(left).toEqual([{ case_id: found.id }]);
-
+    const left = async () => {
+      await clearOldAccess();
+      const rows = await db
+        .selectFrom("access_log")
+        .select("target")
+        .where("user_id", "in", [id, watched.id])
+        .orderBy("at")
+        .execute();
+      return rows.map((r) => r.target);
+    };
+    expect(await left()).toEqual(["没处理的", "那条记录里的", "最近的"]);
     await db
       .updateTable("risk_cases")
-      .set({ status: "cleared", cleared_at: new Date(Date.now() - 181 * 86_400_000) })
+      .set({ cleared_at: daysAgo(181) })
       .where("id", "=", found.id)
       .execute();
-    await clearOldAccess();
-    const none = await db.selectFrom("access_log").select("id").where("user_id", "=", id).execute();
-    expect(none).toEqual([]);
+    await db
+      .updateTable("access_log")
+      .set({ at: daysAgo(182) })
+      .where("target", "=", "那条记录里的")
+      .execute();
+    expect(await left()).toEqual(["没处理的", "最近的"]);
   });
 });
 
@@ -191,34 +236,82 @@ describe("读楼层的快慢", () => {
     expect((await floors({ "sec-purpose": "prefetch" })).status).toBe(200);
   });
 
-  test("Agent 一天读满不同的帖子后，新的要等到明天，读过的还能读；本人在网页上看不受影响", async () => {
-    const owner = await person();
-    const minted = await api.me.tokens.$post({ json: { name: "Agent", scopes: ["read"] } }, owner);
-    if (!minted.ok) throw new Error(`status ${minted.status}`);
-    const { id, token } = await minted.json();
-    const read = (target: number) => ({
-      user_id: owner.id,
-      at: new Date(),
-      user_agent: "",
-      token_id: id,
-      method: "GET",
-      path: "",
-      status: 200,
-      kind: "thread" as const,
-      target: String(target),
-    });
-    await db
-      .insertInto("access_log")
-      .values(Array.from({ length: AGENT_READS_PER_DAY }, (_, i) => read(900_000 + i)))
-      .execute();
-    const headers = { authorization: `Bearer ${token}` };
-    const floors = () => app.request(`/api/v1/threads/${thread}/posts`, { headers });
-    const refused = await floors();
-    expect(refused.status).toBe(429);
-    expect(await refused.text()).toContain("明天恢复");
-    const own = await app.request(`/api/v1/threads/${thread}/posts`, { headers: owner.headers });
+  test("Agent 一天读满不同的帖子后，换哪个接口取新的都要等到明天，读过的还能读；本人在网页上看不受影响", async () => {
+    const agent = await agentOf(await person());
+    const [half, over] = [await newThread(), await newThread()];
+    // Today's so far, from before the server was started.
+    await agent.read([thread, ...others(AGENT_READS_PER_DAY.thread - 2)], "thread");
+    // One that is turned down doesn't take back what another was given meanwhile.
+    const together = [`/threads/${half}/lottery/entries`, `/threads/${half}`].map(agent.get);
+    expect(await Promise.all(together)).toEqual([404, 200]);
+    for (const path of [`/threads/${over}`, `/threads/${over}/posts`, await floorOf(over)]) {
+      expect(await agent.get(path)).toBe(429);
+    }
+    for (const path of [`/threads/${half}/posts`, `/threads/${thread}`, await floorOf(thread)]) {
+      expect(await agent.get(path)).toBe(200);
+    }
+    const own = await app.request(`/api/v1/threads/${over}/posts`, agent.owner);
     expect(own.status).toBe(200);
-    await db.insertInto("access_log").values(read(thread)).execute();
-    expect((await floors()).status).toBe(200);
+  });
+
+  test("Agent 翻列表、找人、看主页一天也有上限，什么都没读到的不算，满了提示明天恢复", async () => {
+    const { id: someone } = await createUser();
+    for (const [kind, failed, last, over] of [
+      ["list", "/search", "/search?q=夏令营", "/threads"],
+      ["lookup", "/users/search", "/users/search?q=鼠", "/users?q=鼠"],
+      ["user", "/users/999999999", `/users/${someone}`, `/users/${someone - 1}`],
+    ] as const) {
+      const agent = await agentOf(await person());
+      await agent.read(others(AGENT_READS_PER_DAY[kind] - 1), kind);
+      expect(await agent.get(failed)).toBeGreaterThanOrEqual(400);
+      expect(await agent.get(last)).toBe(200);
+      const refused = await app.request(`/api/v1${over}`, agent);
+      expect(refused.status).toBe(429);
+      expect(await refused.text()).toContain("明天恢复");
+    }
   });
 });
+
+async function floorOf(id: number) {
+  const { id: floor } = await db
+    .selectFrom("posts")
+    .select("id")
+    .where("thread_id", "=", id)
+    .executeTakeFirstOrThrow();
+  return `/posts/${floor}`;
+}
+
+// IDs of no thread or person there is.
+function others(count: number) {
+  return Array.from({ length: count }, (_, i) => 900_000 + i);
+}
+
+async function agentOf(owner: Awaited<ReturnType<typeof person>>) {
+  const minted = await api.me.tokens.$post({ json: { name: "Agent", scopes: ["read"] } }, owner);
+  if (!minted.ok) throw new Error(`status ${minted.status}`);
+  const { id, token } = await minted.json();
+  const headers = { authorization: `Bearer ${token}` };
+  return {
+    owner,
+    headers,
+    get: async (path: string) => (await app.request(`/api/v1${path}`, { headers })).status,
+    read: (targets: number[], kind: Kind) =>
+      db
+        .insertInto("access_log")
+        .values(
+          targets.map((target) => ({
+            user_id: owner.id,
+            at: new Date(),
+            user_agent: "",
+            token_id: id,
+            method: "GET",
+            path: "",
+            status: 200,
+            kind,
+            target: String(target),
+            thread_id: kind === "thread" ? target : null,
+          })),
+        )
+        .execute(),
+  };
+}

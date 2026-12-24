@@ -26,15 +26,16 @@ export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 export interface AccessLog {
   ahead: Generated<boolean>;
   at: Timestamp;
-  case_id: number | null;
   id: Generated<number>;
   ip: string | null;
-  kind: "thread" | "post" | "user" | "read" | null;
+  kind: "thread" | "post" | "user" | "list" | "lookup" | "read" | null;
   method: string;
+  old: Generated<boolean>;
   path: string;
   session_id: number | null;
   status: number;
   target: string | null;
+  thread_id: number | null;
   token_id: number | null;
   user_agent: string;
   user_id: number;

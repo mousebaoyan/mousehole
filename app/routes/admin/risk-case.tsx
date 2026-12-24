@@ -12,6 +12,7 @@ import { UserAvatar } from "~/components/user-avatar";
 import { answered, useLoadedPages } from "~/requests";
 import { pageTitle } from "~/share-meta";
 import { stamp, unixNow } from "~/time";
+import { AGENT_READS_PER_DAY, RULES } from "../../../server/modules/risk/rules.ts";
 import { BOT_NAME } from "../../../server/platform/site.ts";
 import { apiContext, apiError, failure } from "../../api.server.ts";
 import type { Route } from "./+types/risk-case.ts";
@@ -214,14 +215,19 @@ function Behaviour({ facts: f }: { facts: Found["facts"] }) {
   const lines: { what: string; hint?: string; theirs: string; usual: string }[] = [
     {
       what: "打开过的不同帖子",
-      theirs: `${amount(f.threads)} 个，其中旧帖 ${amount(f.old)} 个`,
-      usual: "一个月最多 232 个，旧帖最多 89 个",
-      hint: "旧帖指打开时 7 天内无新回复的帖子",
+      theirs: `${amount(f.threads)} 个`,
+      usual: "一个月最多 232 个",
+    },
+    {
+      what: "读过的不同旧帖",
+      theirs: `${amount(f.old)} 个`,
+      usual: `一个月最多 ${RULES.old_30d.usual} 个`,
+      hint: "旧帖指当时已有 7 天无新回复的帖子，包括单独获取回复的",
     },
     {
       what: "最密集的时候",
       theirs: `10 分钟 ${amount(f.threads_10m)} 个，1 小时 ${amount(f.threads_1h)} 个，24 小时 ${amount(f.threads_1d)} 个`,
-      usual: "分别最多 33、86、123 个",
+      usual: `分别最多 ${RULES.threads_10m.usual}、${RULES.threads_1h.usual}、${RULES.threads_1d.usual} 个`,
     },
     {
       what: "打开下一个帖子的间隔",
@@ -235,7 +241,7 @@ function Behaviour({ facts: f }: { facts: Found["facts"] }) {
     {
       what: "连续不停的时长",
       theirs: `最长 ${amount(f.stretch)} 小时，一天里最多有 ${f.hours_a_day} 个小时在看`,
-      usual: "最长 1.2 小时，一天最多 10 个小时",
+      usual: `最长 1.2 小时，一天最多 ${RULES.hours_1d.usual} 个小时`,
       hint: "中间停过 30 分钟以上的不算连续",
     },
     {
@@ -248,7 +254,7 @@ function Behaviour({ facts: f }: { facts: Found["facts"] }) {
     {
       what: "网络和地址",
       theirs: `一天最多用过 ${f.networks_a_day} 个网络，同一分钟最多有 ${f.addresses_a_minute} 个地址`,
-      usual: "一天最多 5 个网络",
+      usual: `一天最多 ${RULES.networks_1d.usual} 个网络`,
       hint: "使用 VPN 会更换地址，但不会改变浏览的速度和时段",
     },
     {
@@ -259,15 +265,20 @@ function Behaviour({ facts: f }: { facts: Found["facts"] }) {
     {
       what: "个人主页和单条回复",
       theirs: `${amount(f.users)} 个主页，${amount(f.posts)} 条回复`,
-      usual: "一天最多 12 个主页",
+      usual: `一天最多 ${RULES.users_1d.usual} 个主页，${RULES.posts_1d.usual} 条回复`,
       hint: "逐个打开主页，可能是在收集 QQ 号",
+    },
+    {
+      what: "列表、搜索和找人",
+      theirs: `${amount(f.lists)} 页列表和搜索结果，按名字找人 ${amount(f.lookups)} 次`,
+      usual: `一天最多 ${RULES.lists_1d.usual} 页，找人 ${RULES.lookups_1d.usual} 次`,
     },
   ];
   if (f.agent_threads > 0) {
     lines.push({
       what: "通过 Agent 读的帖子",
       theirs: `${amount(f.agent_threads)} 个`,
-      usual: "一天最多允许 300 个",
+      usual: `一天最多允许 ${AGENT_READS_PER_DAY.thread} 个`,
     });
   }
   return (

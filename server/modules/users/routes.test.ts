@@ -103,16 +103,21 @@ describe("搜索页找用户", () => {
     expect((await find("二群的")).items).toEqual([]);
   });
 
-  test("每页 20 个，往后翻接着列", async () => {
+  test("每页 20 个，往后翻接着列，到 100 个为止", async () => {
     await db
       .insertInto("users")
-      .values(Array.from({ length: 25 }, (_, i) => ({ qq: nextQq(), display_name: `翻页鼠${i}` })))
+      .values(Array.from({ length: 120 }, (_, i) => ({ qq: nextQq(), display_name: `翻页鼠${i}` })))
       .execute();
-    const first = await find("翻页鼠");
-    expect(first.items).toHaveLength(20);
-    const second = await find("翻页鼠", first.next_cursor ?? "");
-    expect(second.items).toHaveLength(5);
-    expect(second.next_cursor).toBeNull();
+    const pages: number[] = [];
+    let cursor: string | null = "0";
+    while (cursor !== null) {
+      const page: Awaited<ReturnType<typeof find>> = await find("翻页鼠", cursor);
+      pages.push(page.items.length);
+      cursor = page.next_cursor;
+    }
+    expect(pages).toEqual([20, 20, 20, 20, 20]);
+    const past = await api.users.search.$get({ query: { q: "翻页鼠", cursor: "100" } }, member);
+    expect(past.status).toBe(400);
   });
 
   test("访客和冻结的账号不能用", async () => {

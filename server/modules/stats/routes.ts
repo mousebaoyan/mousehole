@@ -12,6 +12,7 @@ import {
   jsonBody,
   jsonResponse,
 } from "../../platform/http.ts";
+import { pagePath } from "../../platform/page-path.ts";
 import { createRoute, may } from "../../platform/route.ts";
 import { isApp } from "../auth/device.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
@@ -42,8 +43,9 @@ function openedPage(c: Context, referer: URL | null, fetched: Set<string>) {
   const routes = url.searchParams.get("_routes")?.split(",") ?? [];
   if (routes.some((id) => fetched.has(id))) return null;
   url.searchParams.delete("_routes");
-  const path = url.pathname === "/_root.data" ? "/" : url.pathname.slice(0, -".data".length);
-  return referer?.pathname === path && referer.search === url.search ? null : path;
+  const path = pagePath(url.pathname);
+  const again = referer && pagePath(referer.pathname) === path && referer.search === url.search;
+  return again ? null : path;
 }
 
 // The phone app has no pages; what it loads tells which it opened (design §6.8): its first one, or
@@ -97,8 +99,7 @@ export function countVisits(fetched: Set<string>) {
       // Pages from the guest page cache never reach the session lookup.
       user_id: c.var.viewer?.id ?? null,
       referrer: referer && referer.origin !== SITE ? referer.hostname : null,
-      // The bot's link to a thread leads to the same page as its own address (design §8.10).
-      landing: page.replace(/^(\/t\/\d+)\/\w{8}$/, "$1"),
+      landing: pagePath(page),
     });
   });
 }

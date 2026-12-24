@@ -3,16 +3,17 @@ import { sql } from "kysely";
 import type { Token, Viewer } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
 import { type AppEnv, clientIp } from "../../platform/http.ts";
+import { pagePath } from "../../platform/page-path.ts";
+import { type Kind, whatIsRead } from "./reads.ts";
 
 // What signed-in people and their Agents ask of the forum, a row a request (design §10.2): what the
 // rules count, and what a ban is shown to rest on. Gathered in memory and written every few seconds.
 
-// Kept this long; those a case holds on to until long after it is cleared, should the same person
-// come up again.
+// Kept this long, or while there is an open case of whoever asked; and what a case rests on until
+// long after it is cleared, should the same person come up again.
 const KEEP_DAYS = 30;
 const KEEP_CLEARED_DAYS = 180;
 
-type Kind = "thread" | "post" | "user" | "read";
 type Access = {
   user_id: number;
   at: Date;
@@ -34,36 +35,13 @@ let waiting: Access[] = [];
 const UNASKED =
   /^\/(?:__manifest|api\/v1\/(?:stream|threads\/\d+\/stream|notifications\/unread-count|me))$/;
 
-// What a request gives to read, by its path; a page's data has its page's.
-const READS: [RegExp, Kind][] = [
-  [/^\/t\/(\d+)(?:\/\w+)?$/, "thread"],
-  [/^\/api\/v1\/threads\/(\d+)(?:\/posts)?$/, "thread"],
-  [/^\/api\/v1\/posts\/(\d+)(?:\/replies)?$/, "post"],
-  [/^\/u\/(\d+)$/, "user"],
-  [/^\/api\/v1\/users\/(\d+|qq:\d+)$/, "user"],
-];
-const READING_REPORT = /^\/api\/v1\/threads\/(\d+)\/read$/;
-
-function whatIsRead(method: string, path: string): [Kind, string] | null {
-  if (method === "POST") {
-    const report = READING_REPORT.exec(path);
-    return report && ["read", report[1]];
-  }
-  if (method !== "GET") return null;
-  for (const [pattern, kind] of READS) {
-    const found = pattern.exec(path);
-    if (found) return [kind, found[1]];
-  }
-  return null;
-}
-
 export function recordAccess(
   who: { viewer: Viewer | null; sessionId: number | null; token: Token | null },
   request: { method: string; path: string; ahead?: boolean },
   status: number,
   from: { ip: string | null; userAgent: string | undefined },
 ) {
-  const path = request.path.replace(/\.data$/, "");
+  const path = pagePath(request.path);
   // The plugin's requests aren't anyone's reading.
   if (!who.viewer || who.token?.kind === "bot" || UNASKED.test(path)) return;
   const read = status < 400 ? whatIsRead(request.method, path) : null;
@@ -77,8 +55,8 @@ export function recordAccess(
     method: request.method,
     path: path.slice(0, 200),
     status,
-    kind: read?.[0] ?? null,
-    target: read?.[1] ?? null,
+    kind: read?.kind ?? null,
+    target: read?.target ?? null,
     ahead: request.ahead ?? false,
   });
 }
@@ -102,6 +80,21 @@ export const logAccess = createMiddleware<AppEnv>(async (c, next) => {
 
 const AT_ONCE = 1000;
 
+function threadOf({ kind, target }: Access) {
+  if (kind === "post") {
+    return sql<number | null>`(SELECT thread_id FROM posts WHERE id = ${Number(target)})`;
+  }
+  return kind === "thread" ? Number(target) : null;
+}
+
+// As it is by now: a reply that comes later would make it look read while it was new.
+function wasOld(access: Access) {
+  const thread = threadOf(access);
+  if (thread === null) return false;
+  return sql<boolean>`coalesce((SELECT last_post_at < ${access.at}::timestamptz - interval '7 days'
+    FROM threads WHERE id = ${thread}), false)`;
+}
+
 // Writes them out; returns whose they were.
 export async function flushAccess() {
   const rows = waiting;
@@ -109,7 +102,9 @@ export async function flushAccess() {
   for (let i = 0; i < rows.length; i += AT_ONCE) {
     await db
       .insertInto("access_log")
-      .values(rows.slice(i, i + AT_ONCE))
+      .values(
+        rows.slice(i, i + AT_ONCE).map((r) => ({ ...r, thread_id: threadOf(r), old: wasOld(r) })),
+      )
       .execute();
   }
   return [...new Set(rows.map((r) => r.user_id))];
@@ -118,16 +113,12 @@ export async function flushAccess() {
 export async function clearOldAccess() {
   await db
     .deleteFrom("access_log")
-    .where("case_id", "is", null)
     .where("at", "<", sql<Date>`now() - make_interval(days => ${KEEP_DAYS})`)
-    .execute();
-  await db
-    .deleteFrom("access_log")
-    .where("case_id", "in", (eb) =>
-      eb
-        .selectFrom("risk_cases")
-        .select("id")
-        .where("cleared_at", "<", sql<Date>`now() - make_interval(days => ${KEEP_CLEARED_DAYS})`),
+    .where(
+      sql<boolean>`NOT EXISTS (SELECT FROM risk_cases
+        WHERE risk_cases.user_id = access_log.user_id AND (cleared_at IS NULL
+          OR access_log.at <= cleared_at
+            AND cleared_at > now() - make_interval(days => ${KEEP_CLEARED_DAYS})))`,
     )
     .execute();
 }

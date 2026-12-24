@@ -1,11 +1,13 @@
 import { testClient } from "hono/testing";
 import { sql } from "kysely";
-import { beforeAll, describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 import { as, createUser, login, ownerSession } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
 import { issueLoginLink } from "../auth/service.ts";
+import { clearCase } from "./cases.ts";
 import { recordAccess } from "./log.ts";
+import type { Kind } from "./reads.ts";
 import { watchReaders } from "./service.ts";
 
 const api = testClient(app).api.v1;
@@ -33,30 +35,34 @@ async function person(role: "user" | "moderator" = "user") {
 type Asked = {
   minutesAgo: number;
   target?: string;
-  kind?: "thread" | "post" | "user";
+  kind?: Kind;
   ip?: string;
   ahead?: boolean;
+  old?: boolean;
+  agent?: boolean;
 };
 
-// Past the IDs of the threads there are, whose age counts.
-let lastTarget = 1_000_000;
+let lastTarget = 0;
 
 async function asked(userId: number, rows: Asked[]) {
   await db
     .insertInto("access_log")
     .values(
-      rows.map((r) => ({
+      rows.map(({ target = String(++lastTarget), ...r }) => ({
         user_id: userId,
         at: sql<Date>`now() - ${r.minutesAgo} * interval '1 minute'`,
         ip: r.ip ?? "10.0.0.1",
         user_agent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/156.0.0.0",
-        session_id: 1,
+        session_id: r.agent ? null : 1,
+        token_id: r.agent ? 1 : null,
         method: "GET",
         path: "/t/1",
         status: 200,
         kind: r.kind ?? "thread",
-        target: r.target ?? String(++lastTarget),
+        target,
+        thread_id: (r.kind ?? "thread") === "thread" ? Number(target) : null,
         ahead: r.ahead ?? false,
+        old: r.old ?? false,
       })),
     )
     .execute();
@@ -80,8 +86,7 @@ function setRules(risk: { enabled?: boolean; ban?: boolean }) {
   return api.admin.settings.$patch({ json: { risk } }, owner);
 }
 
-// The rules look at whoever asked for something just now.
-async function watch(userId: number) {
+function asks(userId: number, path: string) {
   const viewer = {
     id: userId,
     role: "user" as const,
@@ -89,10 +94,15 @@ async function watch(userId: number) {
     member_status: "member" as const,
     restriction: null,
   };
-  recordAccess({ viewer, sessionId: null, token: null }, { method: "GET", path: "/" }, 200, {
+  recordAccess({ viewer, sessionId: null, token: null }, { method: "GET", path }, 200, {
     ip: "10.0.0.1",
     userAgent: "test",
   });
+}
+
+// The rules look at whoever asked for something just now.
+async function watch(userId: number) {
+  asks(userId, "/");
   await watchReaders();
 }
 
@@ -120,7 +130,7 @@ async function signIn(userId: number) {
 }
 
 describe("自动封禁", () => {
-  test("十分钟里打开上百个帖子：封禁，登录和令牌都作废，登录时看到怎么申诉；依据留着，操作日志记系统", async () => {
+  test("十分钟里打开上百个帖子：封禁，登录和令牌都作废，登录时看到怎么申诉；操作日志记系统", async () => {
     const crawler = await person();
     await api.me.tokens.$post({ json: { name: "Agent", scopes: ["read"] } }, crawler.who);
     await asked(crawler.id, threads(120, 9));
@@ -146,13 +156,6 @@ describe("自动封禁", () => {
         message: "账号因异常行为被临时封禁。如需申诉，请在 QQ 群内 @ 管理员说明情况。",
       },
     });
-    const kept = await db
-      .selectFrom("access_log")
-      .select("id")
-      .where("user_id", "=", crawler.id)
-      .where("case_id", "is", null)
-      .execute();
-    expect(kept).toEqual([]);
     const audit = await db
       .selectFrom("audit_logs")
       .select(["actor_id", "data"])
@@ -166,22 +169,10 @@ describe("自动封禁", () => {
   });
 
   test("慢慢爬也拦得住：每天翻不到一百个旧帖，一周后封禁；天天把新帖看完的人不管", async () => {
-    const quiet = await db
-      .insertInto("threads")
-      .values((eb) =>
-        Array.from({ length: 620 }, () => ({
-          board_id: eb.selectFrom("boards").select("id").where("slug", "=", "risk"),
-          author_id: author,
-          title: "没人再回的旧帖",
-          last_post_at: sql<Date>`now() - interval '60 days'`,
-        })),
-      )
-      .returning("id")
-      .execute();
     const sweeper = await person();
     await asked(
       sweeper.id,
-      threads(620, 6.9 * DAY).map((a, i) => ({ ...a, target: String(quiet[i].id) })),
+      threads(620, 6.9 * DAY).map((a) => ({ ...a, old: true })),
     );
     await watch(sweeper.id);
     expect(await caseOf(sweeper.id)).toMatchObject({
@@ -234,15 +225,17 @@ describe("自动封禁", () => {
     }
   });
 
-  test("挨个打开个人主页、按编号取楼层的，和批量看帖一样封禁", async () => {
-    for (const [kind, rule] of [
-      ["user", "users_1h"],
-      ["post", "posts_1h"],
+  test("挨个打开个人主页、按编号取楼层、翻列表和搜索、按名字找人的，和批量看帖一样封禁", async () => {
+    for (const [kind, count, rule] of [
+      ["user", 100, "users_1h"],
+      ["post", 300, "posts_1h"],
+      ["list", 600, "lists_1h"],
+      ["lookup", 300, "lookups_1d"],
     ] as const) {
       const harvester = await person();
       await asked(
         harvester.id,
-        threads(310, 50).map((a) => ({ ...a, kind })),
+        threads(count, 50).map((a) => ({ ...a, kind })),
       );
       await watch(harvester.id);
       expect(await standing(harvester.id)).toBe("ban");
@@ -252,6 +245,32 @@ describe("自动封禁", () => {
 });
 
 describe("不误伤", () => {
+  test("Agent 每天读满、挨个取楼层，也不连累本人；天天读满半个月以上的，先观察再封禁", async () => {
+    const member = await person();
+    const daily = (days: number) =>
+      Array.from({ length: days }, (_, day) =>
+        earlier(threads(100, 60), day * DAY).map((a) => ({ ...a, old: true, agent: true })),
+      ).flat();
+    await asked(member.id, daily(4));
+    await asked(
+      member.id,
+      threads(900, 50).map((a) => ({ ...a, kind: "post", agent: true })),
+    );
+    await watch(member.id);
+    expect(await caseOf(member.id)).toBeUndefined();
+
+    const sweeper = await person();
+    await asked(sweeper.id, daily(14));
+    await watch(sweeper.id);
+    expect(await caseOf(sweeper.id)).toMatchObject({
+      status: "watched",
+      tripped: [{ rule: "agent_threads_30d", value: 1400 }],
+    });
+    await asked(sweeper.id, earlier(daily(1), 14 * DAY));
+    await watch(sweeper.id);
+    expect((await caseOf(sweeper.id))?.status).toBe("banned");
+  });
+
   test("看得最多的正常成员、反复看同一个帖子的、App 预先加载的，都不记", async () => {
     const reader = await person();
     await asked(reader.id, [
@@ -362,7 +381,7 @@ describe("申诉", () => {
     expect(facts.threads).toBe(120);
   });
 
-  test("解封时选了信任的人，以后过了线只记录；没选的再犯照封", async () => {
+  test("解封时选了信任的人，以后过了线只记录；没选的再犯照封，那时再处理原来那条不影响新的", async () => {
     const [trusted, again] = [await banned(), await banned()];
     await cases[":id"].clear.$post(
       { param: trusted.param, json: { text: "站务在备份", trusted: true } },
@@ -376,6 +395,61 @@ describe("申诉", () => {
     expect((await caseOf(trusted.id))?.status).toBe("watched");
     expect(await standing(trusted.id)).toBeNull();
     expect((await caseOf(again.id))?.status).toBe("banned");
+    const late = await cases[":id"].clear.$post(
+      { param: again.param, json: { text: "重复处理" } },
+      admin,
+    );
+    expect(late.status).toBe(409);
+    expect(await standing(again.id)).toBe("ban");
+  });
+
+  test("观察中的处理以后，依据留在那条记录里；之后又封禁的，只算后来的", async () => {
+    const user = await person();
+    await asked(user.id, threads(60, 9));
+    await watch(user.id);
+    const first = await caseOf(user.id);
+    const param = { id: String(first?.id) };
+    // Still to be written out as the case ends, which it is part of all the same.
+    asks(user.id, "/t/999999999");
+    const cleared = await cases[":id"].clear.$post({ param, json: { text: "核实过了" } }, admin);
+    expect(cleared.status).toBe(204);
+    await asked(user.id, threads(110, 0));
+    await watch(user.id);
+    const second = await caseOf(user.id);
+    expect(second?.status).toBe("banned");
+    const threadsOf = async (id: string) => {
+      const res = await cases[":id"].$get({ param: { id } }, admin);
+      return res.ok ? (await res.json()).facts.threads : res.status;
+    };
+    expect(await threadsOf(param.id)).toBe(61);
+    expect(await threadsOf(String(second?.id))).toBe(110);
+  });
+
+  test("正要封禁时管理员先处理了，不再封回去", async () => {
+    const user = await person();
+    await asked(user.id, threads(60, 9));
+    await watch(user.id);
+    await asked(user.id, threads(60, 9));
+    let judged = Promise.resolve();
+    await db.transaction().execute(async (trx) => {
+      // As an admin's request does, which leaves room for the log to be written.
+      await trx
+        .selectFrom("users")
+        .select("id")
+        .where("id", "=", user.id)
+        .forNoKeyUpdate()
+        .execute();
+      judged = watch(user.id);
+      await vi.waitFor(async () => {
+        const { rows } = await sql`SELECT FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`.execute(db);
+        expect(rows).toHaveLength(1);
+      });
+      await clearCase(trx, user.id, null, "核实过了");
+    });
+    await judged;
+    expect((await caseOf(user.id))?.status).toBe("cleared");
+    expect(await standing(user.id)).toBeNull();
   });
 
   test("在个人主页上解封，风控记录一起了结", async () => {

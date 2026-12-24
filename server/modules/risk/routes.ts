@@ -74,6 +74,8 @@ const FactsSchema = z.object({
   ahead: z.number(),
   posts: z.number(),
   users: z.number(),
+  lists: z.number().meta({ description: "翻过的列表和搜索结果，按页算" }),
+  lookups: z.number().meta({ description: "按名字找人的次数" }),
   agent_threads: z.number(),
   chart: z.array(z.object({ at: z.number(), threads: z.number() })).meta({
     description: "最后 7 天里逐小时打开的不同帖子",

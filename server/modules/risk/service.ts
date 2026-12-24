@@ -4,7 +4,7 @@ import { type Actor, restrictionOf, type UserRef } from "../../platform/access.t
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { log } from "../../platform/log.ts";
-import { getSettings } from "../../platform/settings.ts";
+import { getSettings, type Settings } from "../../platform/settings.ts";
 import { saveChange, saveLift } from "../moderation/service.ts";
 import { findUserId, userBriefs } from "../users/service.ts";
 import { addNote, clearCase, openCaseOf } from "./cases.ts";
@@ -42,14 +42,13 @@ export async function watchReaders() {
   const { risk } = await getSettings();
   if (!risk.enabled) return;
   for (const userId of readers) {
-    const tripped = judge(await numbersOf(userId), risk.limits);
-    if (tripped.length > 0) await takeNote(userId, tripped, risk.ban);
+    if (judge(await numbersOf(userId), risk.limits).length > 0) await takeNote(userId, risk);
   }
 }
 
 // Bans someone past the higher limits, if the rules may ban them: not staff, whom only the owner
 // deals with, nor anyone an admin has said to trust. Whoever isn't banned is watched.
-async function takeNote(userId: number, tripped: Tripped[], mayBan: boolean) {
+async function takeNote(userId: number, risk: Settings["risk"]) {
   const banned = await db.transaction().execute(async (trx) => {
     const person = await lockPerson(trx, userId);
     if (person.role === "bot" || person.role === "owner") return null;
@@ -59,9 +58,12 @@ async function takeNote(userId: number, tripped: Tripped[], mayBan: boolean) {
       if (!person.banned) await clearCase(trx, userId, null, "封禁已到期");
       return null;
     }
+    // Counted again under the lock: an admin may have cleared them since, which starts it anew.
+    const tripped = judge(await numbersOf(userId, trx), risk.limits);
+    if (tripped.length === 0) return null;
     const over = tripped.filter((t) => t.level === "ban");
     const ban =
-      mayBan &&
+      risk.ban &&
       over.length > 0 &&
       person.role === "user" &&
       !person.banned &&
@@ -89,8 +91,7 @@ async function isTrusted(trx: Transaction<DB>, userId: number) {
   return trusted !== undefined;
 }
 
-// Opens a case, or brings the open one up to date. A ban holds on to all that is in the log of
-// them, and asks to be looked at again.
+// Opens a case, or brings the open one up to date. A ban asks to be looked at again.
 async function saveCase(trx: Transaction<DB>, userId: number, tripped: Tripped[], ban: boolean) {
   const { id } = await trx
     .insertInto("risk_cases")
@@ -111,14 +112,6 @@ async function saveCase(trx: Transaction<DB>, userId: number, tripped: Tripped[]
     )
     .returning("id")
     .executeTakeFirstOrThrow();
-  if (ban) {
-    await trx
-      .updateTable("access_log")
-      .set({ case_id: id })
-      .where("user_id", "=", userId)
-      .where("case_id", "is", null)
-      .execute();
-  }
   return id;
 }
 
@@ -127,10 +120,7 @@ async function saveCase(trx: Transaction<DB>, userId: number, tripped: Tripped[]
 // Bans someone the rules missed, or writes down a ban made before there were rules.
 export async function banByHand(actor: Actor, ref: UserRef, reason: string) {
   const userId = await findUserId(ref);
-  // What they asked for this very moment belongs to it too.
-  await flushAccess();
   const { risk } = await getSettings();
-  const tripped = judge(await numbersOf(userId), risk.limits);
   return db.transaction().execute(async (trx) => {
     const person = await lockPerson(trx, userId);
     if (person.role !== "user") throw new AppError(403, "forbidden", "只能封禁普通成员");
@@ -138,6 +128,7 @@ export async function banByHand(actor: Actor, ref: UserRef, reason: string) {
     if (open?.status === "banned") {
       throw new AppError(409, "already_banned", "该成员已因风控被封禁");
     }
+    const tripped = judge(await numbersOf(userId, trx), risk.limits);
     const id = await saveCase(trx, userId, merged(open?.tripped ?? [], tripped), true);
     if (!person.banned) {
       await saveChange(trx, actor, userId, { type: "ban", until: null, reason: `风控：${reason}` });
@@ -152,30 +143,32 @@ export async function banByHand(actor: Actor, ref: UserRef, reason: string) {
   });
 }
 
-async function caseOf(id: number) {
+async function personOf(id: number) {
   const found = await db
     .selectFrom("risk_cases")
-    .select(["user_id", "status"])
+    .select("user_id")
     .where("id", "=", id)
     .executeTakeFirst();
   if (!found) throw caseNotFound();
-  return found;
+  return found.user_id;
 }
 
 export async function noteOn(actor: Actor, id: number, text: string) {
-  await caseOf(id);
+  await personOf(id);
   await db.transaction().execute((trx) => addNote(trx, id, actor.userId, "note", text));
 }
 
 // Lifts the ban, or finds someone watched fine.
 export async function clear(actor: Actor, id: number, text: string, trusted: boolean) {
-  const { user_id: userId, status } = await caseOf(id);
-  if (status === "cleared") throw new AppError(409, "case_cleared", "该记录已处理");
+  const userId = await personOf(id);
   await db.transaction().execute(async (trx) => {
     const person = await lockPerson(trx, userId);
+    // Another admin may have been first, and there may even be a new case since.
+    const open = await openCaseOf(trx, userId);
+    if (open?.id !== id) throw new AppError(409, "case_cleared", "该记录已处理");
     await clearCase(trx, userId, actor.userId, text, trusted);
     // Someone watched may be banned for something else, which this isn't about.
-    if (status === "banned" && person.banned) await saveLift(trx, actor, userId, "ban", text);
+    if (open.status === "banned" && person.banned) await saveLift(trx, actor, userId, "ban", text);
   });
 }
 
