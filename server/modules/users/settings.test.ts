@@ -1,6 +1,6 @@
 import { testClient } from "hono/testing";
 import { beforeAll, describe, expect, test } from "vitest";
-import { as, createUser, login, nextQq } from "../../../test/fixtures.ts";
+import { as, createUser, login, nextQq, ownerSession } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { createBotToken } from "../auth/tokens.ts";
 
@@ -53,9 +53,22 @@ describe("设置", () => {
     const profile = await api.me.$get({}, me);
     if (!profile.ok) throw new Error(`status ${profile.status}`);
     expect(await profile.json()).toMatchObject({ display_name: "夜猫子" });
+  });
 
-    await api.me.$patch({ json: { allow_proxy: false } }, me);
-    expect(await settings()).toMatchObject({ allow_proxy: false, custom_bio: "26 届，CV 方向" });
+  test("群聊收录默认不能自己关，站点设置开放了才能；再收回去，关掉的还是关着", async () => {
+    const optional = async (on: boolean) =>
+      api.admin.settings.$patch({ json: { site: { proxy_optional: on } } }, await ownerSession());
+
+    expect((await api.me.$patch({ json: { allow_proxy: false } }, me)).status).toBe(403);
+    expect(await settings()).toMatchObject({ allow_proxy: true, proxy_optional: false });
+
+    await optional(true);
+    expect((await api.me.$patch({ json: { allow_proxy: false } }, me)).status).toBe(200);
+    expect(await settings()).toMatchObject({ allow_proxy: false, proxy_optional: true });
+
+    await optional(false);
+    expect((await api.me.$patch({ json: { custom_bio: "换个方向" } }, me)).status).toBe(200);
+    expect(await settings()).toMatchObject({ allow_proxy: false, proxy_optional: false });
   });
 
   test("个性签名最多 60 个字，名字最多 24 个字", async () => {

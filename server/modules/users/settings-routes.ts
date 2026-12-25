@@ -227,7 +227,9 @@ export const settingsRoutes = createRouter()
         400: errorResponse(
           "不是自己的金徽章或银徽章，展示了没得到的徽章，或者代表作不是自己公开的帖子",
         ),
-        403: errorResponse("不是成员，或者选了还没解锁的背景、头像框（cosmetic_locked）"),
+        403: errorResponse(
+          "不是成员，选了还没解锁的背景、头像框（cosmetic_locked），或者不能自己关掉 `allow_proxy`",
+        ),
       },
     }),
     async (c) => {

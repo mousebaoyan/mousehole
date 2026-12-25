@@ -108,7 +108,6 @@ const KINDS: Words = {
   college: "学院新通知",
   thread: "帖子有新回复",
   likes: "赞、短评、徽章、升级",
-  daily: "每日话题",
   live: "后台连接",
   countdown: "报名倒计时",
   update: "新版本",
@@ -120,24 +119,19 @@ const REMINDING: Words = {
   exact: "允许准时的闹钟",
   battery: "不限制后台耗电",
   "hearing.live": "实时接收消息",
-  "hearing.sometimes": "定时检查消息",
-  "hearing.never": "仅打开时更新",
 };
 
 const CHOICES: Words = {
-  mail: "同时发送邮件",
-  alarm_clock: "以闹钟方式提醒",
-  again: "未处理时再次提醒",
-  insists: "持续响铃",
-  stays: "清除通知时保留",
-  by_calendar: "由系统日历补发",
+  "hearing.never": "关闭实时接收",
+  alarm_clock: "使用闹钟提醒",
+  "unseen.once": "未处理时仅提醒一次",
+  "unseen.again": "未处理时再次提醒",
+  "unseen.on": "未处理时持续响铃",
+  quiet: "夜间静音",
   calendar: "同步到系统日历",
-  on_lock: "锁屏显示内容",
-  updates: "自动检查更新",
   "theme.system": "外观跟随系统",
   "theme.light": "浅色外观",
   "theme.dark": "深色外观",
-  wallpaper: "跟随壁纸取色",
   large: "放大文字",
   by_floor: "按楼层显示帖子",
   ...Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [`muted.${k}`, `关闭提醒：${v}`])),
@@ -221,7 +215,7 @@ function People({ app, range }: { app: AppStats; range: number }) {
       .sort((a, b) => b.count - a.count);
   };
   return (
-    <Section title="使用情况" description="按访问记录统计，与成员是否发送使用数据无关">
+    <Section title="使用情况" description="按访问记录统计">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Figure
           label="使用过的成员"
@@ -317,10 +311,7 @@ function Phones({ phones }: { phones: Phone[] }) {
   const [all, setAll] = useState(false);
   const shown = all ? phones : phones.slice(0, PHONES_SHOWN);
   return (
-    <Section
-      title="成员的手机"
-      description="提醒延迟、后台中断和意外退出由 0.2.0 及以上版本发送。显示「—」的尚未发送，或已由本人关闭"
-    >
+    <Section title="成员的手机" description="显示「—」的暂无使用数据">
       {phones.length === 0 ? (
         <p className="py-6 text-center text-sm text-muted-foreground">这段时间暂无记录</p>
       ) : (

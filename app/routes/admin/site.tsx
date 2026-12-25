@@ -26,6 +26,8 @@ export async function action({ request, context }: Route.ActionArgs) {
         banner: field("banner"),
         guest_titles: on("guest_titles"),
         summaries: on("summaries"),
+        proxy_optional: on("proxy_optional"),
+        usage_optional: on("usage_optional"),
       },
       login: {
         code: on("code"),
@@ -68,6 +70,11 @@ export default function Site({
             />
           </div>
         </div>
+      </Section>
+
+      <Section title="成员的设置" description="开启后，成员可以在设置中自行关闭">
+        <Check name="proxy_optional" label="群聊收录" checked={site.proxy_optional} />
+        <Check name="usage_optional" label="鼠兜的使用数据" checked={site.usage_optional} />
       </Section>
 
       <Section title="登录方式" description="关闭的方式不在登录页显示，对应接口也会拒绝请求">

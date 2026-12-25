@@ -50,7 +50,6 @@ const SECTIONS = {
   profile: { id: "profile", title: "资料" },
   customize: { id: "customize", title: "个性化" },
   privacy: { id: "privacy", title: "隐私" },
-  proxy: { id: "proxy", title: "群聊收录" },
   notify: { id: "notify", title: "通知" },
   devices: { id: "devices", title: "登录设备" },
   agent: { id: "agent", title: "Agent" },
@@ -107,12 +106,12 @@ export async function action({ request, context }: Route.ActionArgs) {
   // Only the switches changed here are sent: the rest keep following the owner's defaults.
   const shown = await api.me.settings.$get();
   if (!shown.ok) throw new Error("Settings failed");
-  const { notify_prefs } = await shown.json();
+  const { notify_prefs, proxy_optional } = await shown.json();
   const res = await api.me.$patch({
     json: {
       custom_name: field("custom_name") || null,
       custom_bio: field("custom_bio") || null,
-      allow_proxy: on("allow_proxy"),
+      ...(proxy_optional && { allow_proxy: on("allow_proxy") }),
       hide_from_guests: on("hide_from_guests"),
       relations_public: on("relations_public"),
       title_badge_id: field("title_badge_id") ? Number(field("title_badge_id")) : null,
@@ -244,37 +243,36 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
             <Check
               name="hide_from_guests"
               label="我的内容仅成员可见"
-              hint="未登录的访客将看不到你的帖子标题，以及你在公开版块中的回复和短评（包括以前发布的）"
+              hint="访客无法看到你的帖子和回复"
               checked={settings.hide_from_guests}
             />
             <Check
               name="relations_public"
               label="公开我的点赞和关注列表"
-              hint="其他成员能在你的主页看到你赞过的内容、你关注和认可的人以及你的粉丝。关闭后只显示数量，你也不会出现在他人的这些名单中"
+              hint="关闭后，其他成员只能看到数量"
               checked={settings.relations_public}
             />
-          </Section>
-
-          <Section {...SECTIONS.proxy}>
-            <Check
-              name="allow_proxy"
-              label="允许把我在群里的提问和回答整理到论坛"
-              hint={`由${BOT_NAME} 整理成帖子和回复，署你的名字，你可以随时编辑或删除`}
-              checked={settings.allow_proxy}
-            />
+            {settings.proxy_optional && (
+              <Check
+                name="allow_proxy"
+                label="允许把我在群里的提问和回答整理到论坛"
+                hint={`由${BOT_NAME} 整理，署你的名字，可以随时编辑或删除`}
+                checked={settings.allow_proxy}
+              />
+            )}
           </Section>
 
           <Section {...SECTIONS.notify} description="邮件会发到你的 QQ 邮箱">
             <Check
               name="notify_email"
               label="接收邮件提醒"
-              hint="关闭后不再收到任何通知邮件"
+              hint="关闭后不再发送提醒邮件"
               checked={settings.notify_email}
             />
             <Check
               name="weekly_email"
               label="每周来信"
-              hint="每周一汇总你上周的分享被阅读和获赞的次数"
+              hint="每周一汇总你收到的阅读和赞"
               checked={settings.weekly_email}
             />
             <table className="mt-3 w-full text-sm">
@@ -334,17 +332,11 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
           </ul>
         </Section>
 
-        <Section
-          {...SECTIONS.agent}
-          description="让你的 Agent 和自己写的脚本以你的身份使用鼠洞。令牌 90 天未使用会失效"
-        >
+        <Section {...SECTIONS.agent} description="让你的 Agent 和脚本以你的身份使用鼠洞">
           <AgentTokens tokens={tokens} site={site} />
         </Section>
 
-        <Section
-          {...SECTIONS.export}
-          description="导出你的帖子、回复、短评和收藏，帖子和回复保留 Markdown 原文。每小时最多导出 3 次"
-        >
+        <Section {...SECTIONS.export} description="导出你的帖子、回复、短评和收藏">
           <a href="/api/v1/me/export" download className={buttonVariants({ variant: "outline" })}>
             <Download /> 下载我的内容
           </a>

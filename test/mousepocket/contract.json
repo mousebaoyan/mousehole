@@ -1023,9 +1023,7 @@
       "drawn_at?": "integer",
       "cancelled?": "boolean",
       "entry_count?": "integer",
-      "entered?": "boolean",
-      "seed_hash?": "string",
-      "seed?": "string"
+      "entered?": "boolean"
     },
     "LotteryEntry": {
       "user": "Writer",
@@ -1063,6 +1061,8 @@
       "hide_from_guests?": "boolean",
       "relations_public?": "boolean",
       "allow_proxy?": "boolean",
+      "proxy_optional?": "boolean",
+      "usage_optional?": "boolean",
       "notify_email?": "boolean",
       "weekly_email?": "boolean",
       "notify_prefs?": {
