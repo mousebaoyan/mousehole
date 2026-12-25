@@ -6,6 +6,7 @@ import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
 import { createBotToken } from "../auth/tokens.ts";
 import { recordSeen } from "../users/activity.ts";
+import type { Reason } from "./rules.ts";
 import { settleCoins } from "./service.ts";
 
 const api = testClient(app).api.v1;
@@ -71,6 +72,10 @@ function spoke(qq: number, daysAgo: number) {
     },
     bot,
   );
+}
+
+function midnight(date: string) {
+  return String(Date.parse(`${date}T00:00:00+08:00`) / 1000);
 }
 
 async function thread(who: Who, board = "talk", anonymous = false) {
@@ -250,6 +255,65 @@ describe("鼠币", () => {
       ["check_in", 2],
     ]);
     expect(items[0].thread).toMatchObject({ title: "四非保研经验" });
+  });
+
+  test("明细按天排，能只看一段时间或一种原因；合计只随时间变", async () => {
+    const { id, who } = await person();
+    await db.deleteFrom("coin_ledger").where("user_id", "=", id).execute();
+    const add = (on: string, reason: Reason, amount: number) =>
+      db
+        .insertInto("coin_ledger")
+        .values({ user_id: id, day: sql<Date>`${on}::date`, reason, amount })
+        .execute();
+    await add("2026-11-30", "check_in", 2);
+    await add("2026-12-01", "check_in", 2);
+    await add("2026-12-02", "check_in", 2);
+    // Settled the morning after, when the next day has begun already.
+    await add("2026-12-01", "liked", 3);
+    const list = async (query: Record<string, string> = {}) => {
+      const res = await api.me.coins.$get({ query }, who);
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      const { items, totals } = await res.json();
+      return { items: items.map((e) => `${e.day.slice(5)} ${e.reason}`), totals };
+    };
+    expect(await list()).toEqual({
+      items: ["12-02 check_in", "12-01 liked", "12-01 check_in", "11-30 check_in"],
+      totals: [
+        { reason: "check_in", count: 3, amount: 6 },
+        { reason: "liked", count: 1, amount: 3 },
+      ],
+    });
+    const first = { since: midnight("2026-12-01"), until: midnight("2026-12-02") };
+    const totals = [
+      { reason: "liked", count: 1, amount: 3 },
+      { reason: "check_in", count: 1, amount: 2 },
+    ];
+    expect(await list(first)).toEqual({ items: ["12-01 liked", "12-01 check_in"], totals });
+    expect(await list({ ...first, reason: "check_in" })).toEqual({
+      items: ["12-01 check_in"],
+      totals,
+    });
+  });
+
+  test("明细翻页时，同一天的不漏也不重复，翻到一半多出来的也不影响", async () => {
+    const { id, who } = await person();
+    await db.deleteFrom("coin_ledger").where("user_id", "=", id).execute();
+    await sql`INSERT INTO coin_ledger (user_id, day, reason, amount)
+      SELECT ${id}, date '2026-12-01' - n / 2, CASE n % 2 WHEN 0 THEN 'liked' ELSE 'check_in' END, 1
+      FROM generate_series(0, 60) n`.execute(db);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const res = await api.me.coins.$get({ query: { cursor } }, who);
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      const page = await res.json();
+      seen.push(...page.items.map((e) => `${e.day} ${e.reason}`));
+      cursor = page.next_cursor ?? undefined;
+      await sql`INSERT INTO coin_ledger (user_id, day, reason, amount)
+        VALUES (${id}, date '2026-12-02' + ${seen.length}::integer, 'check_in', 2)`.execute(db);
+    } while (cursor);
+    expect(new Set(seen).size).toBe(61);
+    expect(seen).toHaveLength(61);
   });
 
   test("排行榜按挣到的鼠币排，花掉的不扣，冻结的账号不进；只给成员看", async () => {

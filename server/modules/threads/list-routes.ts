@@ -12,6 +12,7 @@ import {
   UnixSecondsParam,
 } from "../../platform/http.ts";
 import { createRoute, may, only } from "../../platform/route.ts";
+import { SpanParams } from "../../platform/span.ts";
 import { summaryLeads } from "../summaries/service.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { assertRelationsShown, relationsShown } from "../users/relations.ts";
@@ -71,6 +72,7 @@ export const ThreadListQuery = z.object({
     description:
       "latest 按最后回复，created 按发布时间，hot 热门，unsolved 待解答，unanswered 没人回复的提问；要登录的：unvoted 待投票，他人发的、还在投票、自己没投过的投票帖，unread 读过、之后有新楼层，read 读过的、按最后阅读时间，posted 自己发过或回复过的，bookmarked 自己收藏的、按收藏时间",
   }),
+  ...SpanParams,
   cursor: z.string().optional(),
   limit: z.coerce
     .number()
@@ -113,7 +115,7 @@ export const listRoutes = createRouter()
       path: "/threads",
       summary: "帖子列表",
       description:
-        "每页 30 个，`limit` 可以改小。`board`、`tag`、`author`、`kind`、`view`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）、`unanswered`（没人回复的问答帖，收录来的也算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签筛选时不置顶。`lines=true` 时每个帖子带上 `line`，标题下的一句话",
+        "每页 30 个，`limit` 可以改小。`board`、`tag`、`view`、`since`、`until`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）、`unanswered`（没人回复的问答帖，收录来的也算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`since`、`until`（Unix 秒，算 `[since, until)`）按这个列表排序的时间筛，热门按发布时间，`posted` 按自己在里面发言的时间。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签或时间筛选时不置顶。`lines=true` 时每个帖子带上 `line`，标题下的一句话",
       request: {
         query: ThreadListQuery.extend({ lines: Lines }),
       },
@@ -133,7 +135,14 @@ export const listRoutes = createRouter()
       const reach = reachOf(viewer, c.var.token);
       const page = await listThreads(reach, viewer?.id ?? null, query);
       const items = await listJson(page.items, viewer, reach, query.lines);
-      return c.json({ items, next_cursor: page.next_cursor }, 200);
+      if (query.view !== "read" && query.view !== "bookmarked") {
+        return c.json({ items, next_cursor: page.next_cursor }, 200);
+      }
+      const listed = items.map((item, i) => ({
+        ...item,
+        listed_at: Math.floor(page.items[i].micros / 1_000_000),
+      }));
+      return c.json({ items: listed, next_cursor: page.next_cursor }, 200);
     },
   )
   .openapi(
@@ -164,10 +173,11 @@ export const listRoutes = createRouter()
       method: "get",
       path: "/users/{user}/threads",
       summary: "某人发过的帖子，最新的在前",
-      description: "每页 30 个，不含匿名内容",
+      description:
+        "每页 30 个，不含匿名内容。`since`、`until`（Unix 秒，算 `[since, until)`）按发布时间筛",
       request: {
         params: z.object({ user: UserRefSchema }),
-        query: z.object({ cursor: z.string().optional() }),
+        query: z.object({ ...SpanParams, cursor: z.string().optional() }),
       },
       responses: {
         200: jsonResponse("帖子", pageOf(ListedThreadSchema)),
@@ -181,8 +191,8 @@ export const listRoutes = createRouter()
       authorizeToSee(c, author);
       const { viewer, token } = c.var;
       const reach = reachOf(viewer, token);
-      const { cursor } = c.req.valid("query");
-      const page = await listThreads(reach, viewer.id, { author, view: "created", cursor });
+      const query = c.req.valid("query");
+      const page = await listThreads(reach, viewer.id, { ...query, author, view: "created" });
       const items = await listJson(page.items, viewer, reach, false);
       return c.json({ items, next_cursor: page.next_cursor }, 200);
     },
@@ -193,7 +203,7 @@ export const listRoutes = createRouter()
       path: "/users/{user}/posts",
       summary: "某人的回复，最新的在前",
       description:
-        "不含主楼，每页 30 个，`cursor` 是上一页最后一条的 ID。`solved=true` 只要在别人的问答帖里被采纳的回答。每条带所在的帖子和正文前 140 个字的纯文本，不含匿名内容",
+        "不含主楼，每页 30 个，`cursor` 是上一页最后一条的 ID。`solved=true` 只要在别人的问答帖里被采纳的回答，`since`、`until`（Unix 秒，算 `[since, until)`）按发出的时间筛。每条带所在的帖子和正文前 140 个字的纯文本，不含匿名内容",
       request: {
         params: z.object({ user: UserRefSchema }),
         query: z.object({
@@ -201,6 +211,7 @@ export const listRoutes = createRouter()
             .enum(["true", "false"])
             .optional()
             .meta({ description: "true 只要在别人的问答帖里被采纳的回答" }),
+          ...SpanParams,
           cursor: IntParam.optional(),
         }),
       },
@@ -214,9 +225,9 @@ export const listRoutes = createRouter()
     async (c) => {
       const author = await findUserId(c.req.valid("param").user);
       authorizeToSee(c, author);
-      const { solved, cursor } = c.req.valid("query");
+      const { solved, ...query } = c.req.valid("query");
       const reach = reachOf(c.var.viewer, c.var.token);
-      const page = await listUserPosts(reach, author, { solved: solved === "true", cursor });
+      const page = await listUserPosts(reach, author, { ...query, solved: solved === "true" });
       return c.json({ items: page.items.map(userPostJson), next_cursor: page.next_cursor }, 200);
     },
   )
@@ -226,10 +237,11 @@ export const listRoutes = createRouter()
       path: "/users/{user}/likes",
       summary: "某人留过表情回应的楼层，最新的在前",
       description:
-        "每页 30 个，`cursor` 是已经列出的条数。每条同 `/users/{user}/posts`，另带 `emoji` 和 `liked_at`。TA 关掉了公开时只给本人，别人得到 `403 relations_hidden`（总体设计 §9）",
+        "每页 30 个，`cursor` 是已经列出的条数。每条同 `/users/{user}/posts`，另带 `emoji` 和 `liked_at`，`since`、`until`（Unix 秒，算 `[since, until)`）按 `liked_at` 筛。TA 关掉了公开时只给本人，别人得到 `403 relations_hidden`（总体设计 §9）",
       request: {
         params: z.object({ user: UserRefSchema }),
         query: z.object({
+          ...SpanParams,
           cursor: z.coerce.number().int().min(0).optional().meta({ description: "已经列出的条数" }),
         }),
       },
@@ -247,7 +259,8 @@ export const listRoutes = createRouter()
       const userId = await findUserId(c.req.valid("param").user);
       await assertRelationsShown(viewer.id, userId);
       const reach = reachOf(viewer, c.var.token);
-      const page = await listLikedPosts(reach, userId, c.req.valid("query").cursor ?? 0);
+      const { cursor = 0, ...span } = c.req.valid("query");
+      const page = await listLikedPosts(reach, userId, cursor, span);
       return c.json(
         {
           items: page.items.map((p) => ({

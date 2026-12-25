@@ -1,6 +1,8 @@
 import { GUEST } from "../../platform/access.ts";
+import { sql } from "kysely";
 import { db } from "../../platform/db.ts";
 import { excerpt } from "../../platform/markdown.ts";
+import { inSpan, type Span } from "../../platform/span.ts";
 import { shownToGuests } from "../users/service.ts";
 import { PAGE_SIZE } from "./lists.ts";
 import { EXCERPT, visibleThreads } from "./service.ts";
@@ -11,7 +13,7 @@ import { isAnswer, isPublic } from "./visibility.ts";
 export async function listUserPosts(
   reach: number,
   authorId: number,
-  { solved, cursor }: { solved: boolean; cursor?: number },
+  { solved, cursor, ...span }: { solved: boolean; cursor?: number } & Span,
 ) {
   let query = visibleThreads(reach)
     .innerJoin("posts", "posts.thread_id", "threads.id")
@@ -30,6 +32,7 @@ export async function listUserPosts(
     .where("posts.floor", ">", 1)
     .where(isPublic("posts"))
     .$if(solved, (qb) => qb.where(isAnswer("posts", "threads")))
+    .where(inSpan(sql.ref("posts.created_at"), span))
     .orderBy("posts.id", "desc")
     .limit(PAGE_SIZE);
   if (cursor !== undefined) query = query.where("posts.id", "<", cursor);
@@ -75,7 +78,7 @@ export async function topPosts(reach: number, authorId: number) {
 
 // The floors someone reacted to, newest first; the cursor is how many were shown. For members
 // only, so guests' limits don't apply.
-export async function listLikedPosts(reach: number, userId: number, offset: number) {
+export async function listLikedPosts(reach: number, userId: number, offset: number, span: Span) {
   const rows = await readableFloors(reach)
     .innerJoin("reactions", "reactions.post_id", "posts.id")
     .select([
@@ -90,6 +93,7 @@ export async function listLikedPosts(reach: number, userId: number, offset: numb
       "threads.title",
     ])
     .where("reactions.user_id", "=", userId)
+    .where(inSpan(sql.ref("reactions.created_at"), span))
     .orderBy("reactions.created_at", "desc")
     .orderBy("posts.id", "desc")
     .offset(offset)

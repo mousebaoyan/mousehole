@@ -42,8 +42,10 @@
     "PATCH /posts/{} (Post).boosts[] (Boost).user (Writer).user_status (UserStatus).until isn't there",
     "GET /search.items[] (SearchHit).thread (Thread).author (Writer).user_status (UserStatus).until isn't there",
     "GET /search.items[] (SearchHit).thread (Thread).line (ThreadLine).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /search.items[] (SearchHit).thread (Thread).listed_at isn't there",
     "GET /search/similar.items[] (SimilarThread).thread (Thread).author (Writer).user_status (UserStatus).until isn't there",
     "GET /search/similar.items[] (SimilarThread).thread (Thread).line (ThreadLine).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /search/similar.items[] (SimilarThread).thread (Thread).listed_at isn't there",
     "GET /users/search.items[] (Writer).user_status (UserStatus).until isn't there",
     "GET /users/search.items[] (Writer).anonymous isn't there",
     "GET /users/search.items[] (Writer).number isn't there",
@@ -51,6 +53,12 @@
     "GET /users.items[] (Writer).anonymous isn't there",
     "GET /users.items[] (Writer).number isn't there",
     "GET /users/{} (User).user_status (UserStatus).until isn't there",
+    "GET /users/{}/summary (Digest).likers[] (Fan).user (Writer).user_status (UserStatus).until isn't there",
+    "GET /users/{}/summary (Digest).likers[] (Fan).user (Writer).anonymous isn't there",
+    "GET /users/{}/summary (Digest).likers[] (Fan).user (Writer).number isn't there",
+    "GET /users/{}/summary (Digest).liked[] (Fan).user (Writer).user_status (UserStatus).until isn't there",
+    "GET /users/{}/summary (Digest).liked[] (Fan).user (Writer).anonymous isn't there",
+    "GET /users/{}/summary (Digest).liked[] (Fan).user (Writer).number isn't there",
     "GET /users/{}/threads.items[] (Thread).author (Writer).user_status (UserStatus).until isn't there",
     "GET /users/{}/threads.items[] (Thread).line (ThreadLine).author (Writer).user_status (UserStatus).until isn't there",
     "GET /users/{}/relations.items[] (Relation).user (Writer).user_status (UserStatus).until isn't there",
@@ -169,14 +177,12 @@
     {
       "call": "GET /me/coins",
       "query": {
+        "since?": "integer",
+        "until?": "integer",
+        "reason?": "check_in|liked|accepted|bounty|question|look",
         "cursor?": "integer"
       },
-      "answer": {
-        "items": [
-          "CoinEntry"
-        ],
-        "next_cursor?": "string"
-      }
+      "answer": "CoinPage"
     },
     {
       "call": "GET /badges",
@@ -391,6 +397,8 @@
         "view": "latest|hot|created|unread|unsolved|unanswered|unvoted|posted|bookmarked|read",
         "board?": "string",
         "tag?": "string",
+        "since?": "integer",
+        "until?": "integer",
         "cursor?": "string",
         "lines": "true"
       },
@@ -660,6 +668,10 @@
       "call": "GET /search",
       "query": {
         "q": "string",
+        "sort": "relevance|created|last_post|hot",
+        "since?": "integer",
+        "until?": "integer",
+        "author?": "string",
         "cursor?": "integer"
       },
       "answer": {
@@ -712,8 +724,26 @@
       "answer": "LevelProgress"
     },
     {
+      "call": "GET /users/{}/showcase",
+      "answer": "Showcase"
+    },
+    {
+      "call": "GET /users/{}/summary",
+      "answer": "Digest"
+    },
+    {
+      "call": "GET /users/{}/badges",
+      "answer": {
+        "items": [
+          "WonBadge"
+        ]
+      }
+    },
+    {
       "call": "GET /users/{}/threads",
       "query": {
+        "since?": "integer",
+        "until?": "integer",
         "cursor?": "string"
       },
       "answer": {
@@ -726,6 +756,9 @@
     {
       "call": "GET /users/{}/posts",
       "query": {
+        "solved?": "true",
+        "since?": "integer",
+        "until?": "integer",
         "cursor?": "integer"
       },
       "answer": {
@@ -736,9 +769,23 @@
       }
     },
     {
+      "call": "GET /users/{}/likes",
+      "query": {
+        "since?": "integer",
+        "until?": "integer",
+        "cursor?": "integer"
+      },
+      "answer": {
+        "items": [
+          "LikedPost"
+        ],
+        "next_cursor?": "string"
+      }
+    },
+    {
       "call": "GET /users/{}/relations",
       "query": {
-        "list": "following",
+        "list": "following|followers|endorsing|endorsers",
         "cursor?": "integer"
       },
       "answer": {
@@ -772,6 +819,7 @@
       "description": "string",
       "tier": "string",
       "grouping": "string",
+      "hidden?": "boolean",
       "granted_count?": "integer",
       "granted?": "integer",
       "progress?": "BadgeProgress"
@@ -810,6 +858,31 @@
       "day": "string",
       "created_at": "integer",
       "thread?": "ThreadRef"
+    },
+    "CoinPage": {
+      "items": [
+        "CoinEntry"
+      ],
+      "next_cursor?": "string",
+      "totals?": [
+        "CoinTotal"
+      ]
+    },
+    "CoinTotal": {
+      "reason": "string",
+      "count": "integer",
+      "amount": "integer"
+    },
+    "Digest": {
+      "top_posts?": [
+        "UserPost"
+      ],
+      "likers?": [
+        "Fan"
+      ],
+      "liked?": [
+        "Fan"
+      ]
     },
     "Draft": {
       "thread_id?": "integer",
@@ -871,6 +944,10 @@
       "floor": "integer",
       "name": "string"
     },
+    "Fan": {
+      "user": "Writer",
+      "count": "integer"
+    },
     "FloorRef": {
       "id": "integer",
       "floor": "integer"
@@ -889,6 +966,14 @@
       "level": "integer",
       "locked?": "boolean",
       "next?": "NextLevel"
+    },
+    "LikedPost": {
+      "id": "integer",
+      "floor": "integer",
+      "thread": "ThreadRef",
+      "excerpt?": "string",
+      "emoji": "string",
+      "liked_at": "integer"
     },
     "LoginCode": {
       "status?": "string",
@@ -967,7 +1052,8 @@
       "level": "integer",
       "items": [
         "LevelItem"
-      ]
+      ],
+      "days?": "integer"
     },
     "Notification": {
       "id": "integer",
@@ -986,6 +1072,13 @@
     "NotifyPref": {
       "site?": "boolean",
       "email?": "boolean"
+    },
+    "Pin": {
+      "id": "integer",
+      "title": "string",
+      "board": "BoardRef",
+      "reply_count?": "integer",
+      "like_count?": "integer"
     },
     "Poll": {
       "multiple?": "boolean",
@@ -1076,6 +1169,12 @@
       "last_seen_at": "integer",
       "current?": "boolean"
     },
+    "Showcase": {
+      "showcase_html?": "string",
+      "pins?": [
+        "Pin"
+      ]
+    },
     "SimilarThread": {
       "thread": "Thread",
       "score": "number"
@@ -1122,7 +1221,8 @@
       "last_post_at?": "integer",
       "created_at?": "integer",
       "last_read_floor?": "integer",
-      "line?": "ThreadLine"
+      "line?": "ThreadLine",
+      "listed_at?": "integer"
     },
     "ThreadDetail": {
       "id": "integer",
@@ -1197,6 +1297,9 @@
       "background?": "Background",
       "background_opacity?": "integer",
       "card?": "string",
+      "joined_at?": "integer",
+      "last_sent_at?": "integer",
+      "relations_public?": "boolean",
       "followed?": "boolean",
       "endorsed?": "boolean",
       "badges?": [
@@ -1209,6 +1312,7 @@
       "floor": "integer",
       "thread": "ThreadRef",
       "excerpt?": "string",
+      "like_count?": "integer",
       "created_at": "integer"
     },
     "UserStats": {
@@ -1220,12 +1324,25 @@
       "endorsements?": "integer",
       "solved?": "integer",
       "badges?": "integer",
+      "days_visited?": "integer",
+      "read_seconds?": "integer",
+      "threads_read?": "integer",
+      "posts_read?": "integer",
+      "people_reached?": "integer",
       "reads?": "integer"
     },
     "UserStatus": {
       "emoji": "string",
       "text?": "string",
       "until?": "integer"
+    },
+    "WonBadge": {
+      "id": "integer",
+      "name": "string",
+      "description": "string",
+      "tier": "string",
+      "count?": "integer",
+      "granted_at": "integer"
     },
     "Writer": {
       "id?": "integer",

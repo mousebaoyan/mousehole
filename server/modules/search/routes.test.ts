@@ -47,6 +47,15 @@ async function titles(q: string, who?: { headers: Record<string, string> }) {
   return (await find(q, who)).map((r) => r.thread.title);
 }
 
+async function spanned(query: { since?: string; until?: string }) {
+  const res = await api.search.$get(
+    { query: { q: "调剂信息", sort: "created", ...query } },
+    member,
+  );
+  if (!res.ok) throw new Error(`status ${res.status}`);
+  return (await res.json()).items.map((r) => r.thread.title.replace(/\D/g, ""));
+}
+
 async function similarTo(text: string) {
   const res = await api.search.similar.$get({ query: { text } }, member);
   if (!res.ok) throw new Error(`status ${res.status}`);
@@ -135,6 +144,25 @@ describe("搜索", () => {
     expect(await ids({ author: `${(await whoAmI(other)).id}` })).toEqual([asked]);
     expect((await ids({ sort: "hot" }))[0]).toBe(mentioned);
     expect(await ids({ sort: "created" })).toEqual([mentioned, asked, discussion]);
+  });
+
+  test("按时间：一周内的，或者从某一刻起到某一刻为止", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const day = 86_400;
+    for (const days of [1, 10, 40]) {
+      const id = await thread(`调剂信息汇总第 ${days} 天`, "名额");
+      await db
+        .updateTable("threads")
+        .set({ created_at: new Date((now - days * day) * 1000) })
+        .where("id", "=", id)
+        .execute();
+    }
+    expect(await spanned({})).toEqual(["1", "10", "40"]);
+    expect(await spanned({ since: "week" })).toEqual(["1"]);
+    expect(await spanned({ since: String(now - 30 * day) })).toEqual(["1", "10"]);
+    expect(await spanned({ since: String(now - 40 * day), until: String(now - 10 * day) })).toEqual(
+      ["40"],
+    );
   });
 
   test("相似问题：用提问原文找到最像的帖子", async () => {

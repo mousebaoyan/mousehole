@@ -11,8 +11,10 @@ import {
   CHECK_IN,
   PER_LIKER,
   type Period,
+  type Reason,
 } from "./rules.ts";
 import { dayOf, dayStart, TODAY } from "../../platform/beijing.ts";
+import { inSpan, type Span } from "../../platform/span.ts";
 import { isAnswer, isCredited } from "../threads/visibility.ts";
 
 // Coins (design §8.17): earned for coming by, for others' reactions, for accepted answers and for
@@ -141,9 +143,34 @@ export async function coinBalance(userId: number) {
   return row?.coins ?? 0;
 }
 
-export async function listLedger(userId: number, cursor?: number) {
-  let query = db
+// Someone's entries for the days in a span.
+function entries(userId: number, span: Span) {
+  return db
     .selectFrom("coin_ledger")
+    .where("coin_ledger.user_id", "=", userId)
+    .where(inSpan(dayStart(sql.ref("coin_ledger.day")), span));
+}
+
+// What each reason brought or took.
+export async function ledgerTotals(userId: number, span: Span) {
+  return entries(userId, span)
+    .select([
+      sql<Reason>`reason`.as("reason"),
+      sql<number>`count(*)::integer`.as("count"),
+      sql<number>`sum(amount)::integer`.as("amount"),
+    ])
+    .groupBy("reason")
+    .orderBy(sql`abs(sum(amount))`, "desc")
+    .execute();
+}
+
+// By day, the latest first: a day's likes are settled after the next has begun. The cursor is the
+// last one's ID.
+export async function listLedger(
+  userId: number,
+  { cursor, reason, ...span }: { cursor?: number; reason?: Reason } & Span,
+) {
+  let query = entries(userId, span)
     .leftJoin("threads", "threads.id", "coin_ledger.thread_id")
     .select([
       "coin_ledger.id",
@@ -156,10 +183,14 @@ export async function listLedger(userId: number, cursor?: number) {
       "coin_ledger.look_kind",
       "coin_ledger.look_key",
     ])
-    .where("coin_ledger.user_id", "=", userId)
+    .orderBy("coin_ledger.day", "desc")
     .orderBy("coin_ledger.id", "desc")
     .limit(PAGE);
-  if (cursor !== undefined) query = query.where("coin_ledger.id", "<", cursor);
+  if (reason !== undefined) query = query.where("coin_ledger.reason", "=", reason);
+  if (cursor !== undefined) {
+    query = query.where(sql<boolean>`(coin_ledger.day, coin_ledger.id) <
+      (SELECT day, id FROM coin_ledger WHERE id = ${cursor} AND user_id = ${userId})`);
+  }
   const rows = await query.execute();
   const last = rows.at(-1);
   return { rows, next_cursor: rows.length === PAGE && last ? String(last.id) : null };

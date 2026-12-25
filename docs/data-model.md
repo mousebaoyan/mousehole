@@ -149,7 +149,7 @@
 - `coin_balances` 每人一行余额，`CHECK (coins >= 0)`，和流水在同一个事务里改：挣的用 `INSERT … ON CONFLICT DO UPDATE SET coins = coins + n`；花的用 `UPDATE … SET coins = coins - n WHERE user_id = … AND coins >= n`，没改到一行就是不够，返回 `403 coins_insufficient`。没有这一行就是 0。
 - 签到：`users` 记新的一天（`recordDay`，见上面的阅读统计）时调用 `checkIn`；成员同步写入的 `group_members.last_sent_at` 往后移时，也给那一天签到。都只认今天和昨天；冻结的账号、bot 和站长不签到。
 - 结算：每小时的任务看 `job_runs` 里 `coins` 结算到了哪天，昨天还没结算就结算，一天一个事务。获赞：`reactions.created_at` 落在那天、给赞的人不是 bot、楼层没删没隐藏也不匿名、作者是成员的，按（作者，给赞的人）去重计数；采纳：`posts.accepted_at` 落在那天、同样条件的楼层，有就记一次。悬赏：悬赏期间发的、不是楼主的、不是收录来的回复，`created_at` 或 `accepted_at` 落在那天的，每人取一条，被采纳的优先，记上它的帖子。
-- 明细按 `(user_id, id DESC)` 分页。排行榜现算：按 `day` 的范围汇总 `amount > 0` 的流水，走 `coin_ledger (day)`。
+- 明细按 `(day, id)` 倒序，游标是最后一条的 ID：获赞和采纳次日才结算，按 ID 排会夹在后一天里。一个人的流水每天一两条，走 `coin_ledger (user_id, id DESC)` 找出来再排。排行榜现算：按 `day` 的范围汇总 `amount > 0` 的流水，走 `coin_ledger (day)`。
 
 ## 赞助
 

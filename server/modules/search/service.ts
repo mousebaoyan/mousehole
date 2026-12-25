@@ -13,6 +13,7 @@ import {
 import { readable } from "../boards/service.ts";
 import { isoDay, TODAY } from "../../platform/beijing.ts";
 import { isShown } from "../threads/visibility.ts";
+import { inSpan } from "../../platform/span.ts";
 
 // ---- The index: one row per post, its text and, for an opening post, its thread's title weighted
 // above it. Kept in step in the writer's transaction; see docs/data-model.md.
@@ -94,7 +95,9 @@ export type SearchFilter = {
   kind?: "discussion" | "question";
   // False is a question still waiting for its answer.
   solved?: boolean;
-  since?: keyof typeof SINCE;
+  // A while back from now, or the moment itself.
+  since?: keyof typeof SINCE | number;
+  until?: number;
   titleOnly?: boolean;
   sort: (typeof SORTS)[number];
 };
@@ -139,10 +142,16 @@ export async function search(reach: number, q: string, filter: SearchFilter, off
       .where("threads.kind", "=", "question")
       .where("threads.accepted_count", "=", 0);
   }
-  if (filter.since !== undefined) {
-    const since = SINCE[filter.since];
-    matches = matches.where("threads.created_at", ">", sql<Date>`now() - ${since}::interval`);
+  const { since, until } = filter;
+  if (typeof since === "string") {
+    matches = matches.where(
+      "threads.created_at",
+      ">",
+      sql<Date>`now() - ${SINCE[since]}::interval`,
+    );
   }
+  const span = { since: typeof since === "number" ? since : undefined, until };
+  matches = matches.where(inSpan(sql.ref("threads.created_at"), span));
   if (filter.tagId !== undefined) {
     const tagId = filter.tagId;
     matches = matches.where((eb) =>

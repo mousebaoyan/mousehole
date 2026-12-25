@@ -2,6 +2,7 @@
 // The numbers are constants, to be tuned once the forum is in use.
 
 export const REASONS = ["check_in", "liked", "accepted", "bounty", "question", "look"] as const;
+export type Reason = (typeof REASONS)[number];
 
 export const CHECK_IN = 2;
 // Each person reacting to someone's floors in a day.
