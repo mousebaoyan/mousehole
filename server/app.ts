@@ -26,6 +26,7 @@ import { pace } from "./modules/risk/pace.ts";
 import { riskRoutes } from "./modules/risk/routes.ts";
 import { searchRoutes } from "./modules/search/routes.ts";
 import { serveSponsorCode, sponsorsRoutes } from "./modules/sponsors/routes.ts";
+import { appStatsRoutes } from "./modules/stats/app-routes.ts";
 import { serveMailOpen, statsRoutes } from "./modules/stats/routes.ts";
 import { summariesRoutes } from "./modules/summaries/routes.ts";
 import { answerRoutes } from "./modules/threads/answer-routes.ts";
@@ -95,6 +96,7 @@ const api = createRouter()
   .route("/", riskRoutes)
   .route("/", adminRoutes)
   .route("/", statsRoutes)
+  .route("/", appStatsRoutes)
   .route("/", auditRoutes);
 
 const DOCUMENT = { openapi: "3.1.0", info: { title: SITE_NAME, version: "1" } };

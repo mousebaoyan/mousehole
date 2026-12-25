@@ -210,6 +210,33 @@
       }
     },
     {
+      "call": "PUT /me/phone/days/{}",
+      "body": {
+        "version": "string",
+        "counts": {
+          "*": "integer"
+        },
+        "times": {
+          "*": [
+            "integer"
+          ]
+        },
+        "switches": [
+          "string"
+        ],
+        "crashes": [
+          {
+            "at": "integer",
+            "frozen": "boolean",
+            "trace": "string"
+          }
+        ]
+      }
+    },
+    {
+      "call": "DELETE /me/phone/days"
+    },
+    {
       "call": "GET /me/drafts",
       "answer": {
         "items": [

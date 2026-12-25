@@ -23,7 +23,7 @@ import { getStats, RANGES } from "./service.ts";
 
 const SITE = new URL(env.PUBLIC_URL).origin;
 
-const Range = z.coerce
+export const Range = z.coerce
   .number()
   .pipe(z.literal(RANGES))
   .default(30)

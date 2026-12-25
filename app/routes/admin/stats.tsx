@@ -1,8 +1,10 @@
 import { Link } from "react-router";
 import { cn } from "~/cn";
 import { pageTitle } from "~/share-meta";
+import { unixNow } from "~/time";
 import { apiContext } from "../../api.server.ts";
 import type { Route } from "./+types/stats.ts";
+import { AppTab } from "./stats-app.tsx";
 import { ContentTab } from "./stats-content.tsx";
 import { OperationsTab } from "./stats-operations.tsx";
 import { OverviewTab } from "./stats-overview.tsx";
@@ -21,12 +23,13 @@ const RANGES = [
   { range: "365", label: "一年" },
 ] as const;
 
-// The page's tabs, the first by default; each but the last shows some of the figures.
+// The page's tabs, the first by default; each but the last two shows some of the figures.
 const TABS = [
   { tab: "overview", label: "概况" },
   { tab: "visits", label: "访问" },
   { tab: "content", label: "内容" },
   { tab: "operations", label: "运营" },
+  { tab: "app", label: "鼠兜" },
   { tab: "users", label: "活跃用户" },
 ] as const;
 
@@ -49,6 +52,11 @@ export async function loader({ context, request }: Route.LoaderArgs) {
       sort: sort ?? "posts",
       staff: staff === undefined,
     };
+  }
+  if (tab === "app") {
+    const res = await api.app.$get({ query: { range } });
+    if (!res.ok) throw new Error("App stats failed");
+    return { tab, range: Number(range), app: await res.json(), now: unixNow() };
   }
   const res = await api.$get({ query: { range } });
   if (!res.ok) throw new Error("Admin stats failed");
@@ -108,6 +116,7 @@ export default function StatsPage({ loaderData }: Route.ComponentProps) {
       {loaderData.tab === "visits" && <VisitsTab stats={loaderData.stats} />}
       {loaderData.tab === "content" && <ContentTab stats={loaderData.stats} />}
       {loaderData.tab === "operations" && <OperationsTab stats={loaderData.stats} />}
+      {loaderData.tab === "app" && <AppTab {...loaderData} />}
       {loaderData.tab === "users" && <ActiveUsers {...loaderData} />}
     </>
   );

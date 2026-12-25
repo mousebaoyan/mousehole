@@ -20,10 +20,16 @@ const SYSTEMS: [RegExp, string][] = [
 
 // The phone app says which phone it is on, "Mousepocket/1.2 (Android 16; Xiaomi 17)"; pages it opens
 // say so after the browser's own.
-const APP = /\bMousepocket\/\S+ \(Android [^;]+; ([^)]+)\)/;
+const APP = /\bMousepocket\/\S+ \(Android ([^;]{1,20}); ([^)]{1,100})\)/;
+
+// The phone and its Android, for what comes from the app.
+export function appOf(userAgent: string | undefined) {
+  const app = APP.exec(userAgent ?? "");
+  return app && { android: app[1], phone: app[2] };
+}
 
 export function isApp(userAgent: string | undefined) {
-  return userAgent !== undefined && APP.test(userAgent);
+  return appOf(userAgent) !== null;
 }
 
 // Whether a request says itself that no person makes it: an AI assistant's browser signs what it
@@ -34,8 +40,8 @@ export function saysAgent(userAgent: string | undefined, signedBy: string | unde
 }
 
 export function deviceSummary(userAgent: string) {
-  const app = APP.exec(userAgent);
-  if (app) return `鼠兜 · ${app[1]}`;
+  const app = appOf(userAgent);
+  if (app) return `鼠兜 · ${app.phone}`;
   const browser = BROWSERS.find(([re]) => re.test(userAgent))?.[1] ?? "未知浏览器";
   const system = SYSTEMS.find(([re]) => re.test(userAgent))?.[1] ?? "未知系统";
   return `${browser} · ${system}`;

@@ -13,6 +13,13 @@ export const percent = (n: number) => `${number(n)}%`;
 export const hours = (seconds: number) => seconds / 3600;
 export const MB = 1024 ** 2;
 
+// Minutes under an hour, hours under two days, then days.
+export function duration(seconds: number) {
+  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} 分钟`;
+  if (seconds < 48 * 3600) return `${number(seconds / 3600)} 小时`;
+  return `${number(seconds / 86400)} 天`;
+}
+
 export type Day = Stats["days"][number];
 
 // For figures recorded from some day on: from when, if that is within the range.

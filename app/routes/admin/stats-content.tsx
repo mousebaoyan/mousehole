@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import { Section } from "~/components/form-parts";
 import { BOT_NAME } from "../../../server/platform/site.ts";
 import { LineChart } from "./stats-chart.tsx";
-import { Delta, Figure, number, percent, type Stats, TopList } from "./stats-parts.tsx";
+import { Delta, duration, Figure, number, percent, type Stats, TopList } from "./stats-parts.tsx";
 
 export function ContentTab({ stats }: { stats: Stats }) {
   return (
@@ -32,13 +32,6 @@ type Made = Stats["totals"]["now"]["content"];
 
 function allSources(made: Made, kind: (typeof MADE)[number]["kind"]) {
   return VIAS.reduce((total, { via }) => total + made[kind][via], 0);
-}
-
-// Minutes under an hour, hours under two days, then days.
-function duration(seconds: number) {
-  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} 分钟`;
-  if (seconds < 48 * 3600) return `${number(seconds / 3600)} 小时`;
-  return `${number(seconds / 86400)} 天`;
 }
 
 function Content({ stats, dates }: { stats: Stats; dates: string[] }) {
