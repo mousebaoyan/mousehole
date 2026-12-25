@@ -45,6 +45,7 @@ test("记网页上搜的词：每人每天每个词一次，不记 bot、站长�
   await search("夏令营", one);
   await search("夏令营", one, { sort: "created" });
   await search(" 夏令营 ", other);
+  await search("夏令营", browser(admin.headers));
   await search("夏令营", browser({ authorization: `Bearer ${token}` }));
   await search("夏令营", browser((await ownerSession()).headers));
   await search("预推免", one, { cursor: "20" });
@@ -64,7 +65,7 @@ test("记网页上搜的词：每人每天每个词一次，不记 bot、站长�
   if (!res.ok) throw new Error(`status ${res.status}`);
   expect((await res.json()).searches).toEqual({
     most: [
-      { term: "夏令营", searches: 2 },
+      { term: "夏令营", searches: 3 },
       { term: "summer camp", searches: 2 },
     ],
     unfound: [{ term: "summer camp", searches: 2 }],
