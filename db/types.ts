@@ -61,6 +61,19 @@ export interface ApiTokens {
   user_id: number;
 }
 
+export interface AppDays {
+  android: string;
+  counts: Json;
+  crashes: Json;
+  day: Timestamp;
+  phone: string;
+  session_id: number;
+  switches: string[];
+  times: Json;
+  user_id: number;
+  version: string;
+}
+
 export interface ArchiveFlags {
   created_at: Generated<Timestamp>;
   post_id: number;
@@ -692,6 +705,7 @@ export interface DB {
   access_log: AccessLog;
   active_days: ActiveDays;
   api_tokens: ApiTokens;
+  app_days: AppDays;
   archive_flags: ArchiveFlags;
   audit_logs: AuditLogs;
   badges: Badges;

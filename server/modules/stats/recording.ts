@@ -14,6 +14,8 @@ export const PEOPLE = sql<boolean>`users.role NOT IN ('bot', 'owner')`;
 // guests' visits for a season.
 const KEEP_DAYS = 400;
 const GUEST_DAYS = 90;
+// What phones told of the app (app.ts).
+export const APP_DAYS = 90;
 
 // Where someone was active that day: on the site, or in the groups (speaking there, content
 // archived from there, or acting through the bot). A day already marked for the place isn't
@@ -185,4 +187,5 @@ export async function clearOldStats() {
       ]),
     )
     .execute();
+  await db.deleteFrom("app_days").where("day", "<=", daysAgo(APP_DAYS)).execute();
 }
