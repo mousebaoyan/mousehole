@@ -111,7 +111,7 @@ export async function action({ request, context }: Route.ActionArgs) {
     json: {
       custom_name: field("custom_name") || null,
       custom_bio: field("custom_bio") || null,
-      ...(proxy_optional && { allow_proxy: on("allow_proxy") }),
+      ...(proxy_optional && on("proxy_shown") && { allow_proxy: on("allow_proxy") }),
       hide_from_guests: on("hide_from_guests"),
       relations_public: on("relations_public"),
       title_badge_id: field("title_badge_id") ? Number(field("title_badge_id")) : null,
@@ -253,12 +253,16 @@ export default function Settings({ loaderData, actionData }: Route.ComponentProp
               checked={settings.relations_public}
             />
             {settings.proxy_optional && (
-              <Check
-                name="allow_proxy"
-                label="允许把我在群里的提问和回答整理到论坛"
-                hint={`由${BOT_NAME} 整理，署你的名字，可以随时编辑或删除`}
-                checked={settings.allow_proxy}
-              />
+              <>
+                {/* A page from before this was offered must not save it as turned off. */}
+                <input type="hidden" name="proxy_shown" value="on" />
+                <Check
+                  name="allow_proxy"
+                  label="允许把我在群里的提问和回答整理到论坛"
+                  hint={`由${BOT_NAME} 整理，署你的名字，可以随时编辑或删除`}
+                  checked={settings.allow_proxy}
+                />
+              </>
             )}
           </Section>
 
