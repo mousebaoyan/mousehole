@@ -12,6 +12,7 @@ import { getSettings } from "../../platform/settings.ts";
 import { SITE_NAME } from "../../platform/site.ts";
 import { hashToken, newToken } from "../../platform/tokens.ts";
 import { recordAudit } from "../audit/service.ts";
+import { bannedByRules } from "../risk/cases.ts";
 import { recordLogin, recordSeen } from "../users/activity.ts";
 import { findMember } from "../users/service.ts";
 import { deviceSummary } from "./device.ts";
@@ -72,16 +73,7 @@ export async function loginWithLink(token: string, client: Client) {
       .$narrowType<{ user_id: NotNull }>()
       .executeTakeFirst();
     if (!ticket) throw new AppError(400, "login_link_invalid", "登录链接无效或已过期，请重新获取");
-    const actor: Actor = {
-      userId: ticket.user_id,
-      operatorId: null,
-      tokenId: null,
-      via: "web",
-      ip: client.ip,
-      userAgent: client.userAgent,
-    };
-    await recordAudit(trx, actor, { action: "auth.login", data: { method: "link" } });
-    return startSession(trx, ticket.user_id, client);
+    return startSession(trx, ticket.user_id, client, "link");
   });
 }
 
@@ -95,15 +87,23 @@ async function assertNotBanned(trx: Transaction<DB>, userId: number) {
     .executeTakeFirstOrThrow();
   const restriction = restrictionOf(user.restriction, user.restricted_until);
   if (restriction?.type !== "ban") return;
+  if (await bannedByRules(trx, userId)) {
+    throw new AppError(403, "banned", (await getSettings()).risk.notice);
+  }
   const until = restriction.until ? `，到 ${localTime(restriction.until)} 解封` : "";
   throw new AppError(403, "banned", `账号已被封禁${until}`);
 }
 
 // Every way of logging in ends here, so the ban check lives here too.
-async function startSession(trx: Transaction<DB>, userId: number, client: Client) {
+async function startSession(
+  trx: Transaction<DB>,
+  userId: number,
+  client: Client,
+  method: "code" | "link" | "email",
+) {
   await assertNotBanned(trx, userId);
   const token = newToken();
-  await trx
+  const session = await trx
     .insertInto("sessions")
     .values({
       token_hash: hashToken(token),
@@ -112,7 +112,17 @@ async function startSession(trx: Transaction<DB>, userId: number, client: Client
       ip: client.ip,
       expires_at: new Date(Date.now() + SESSION_TTL_MS),
     })
-    .execute();
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const actor: Actor = {
+    userId,
+    operatorId: null,
+    tokenId: null,
+    via: "web",
+    ip: client.ip,
+    userAgent: client.userAgent,
+  };
+  await recordAudit(trx, actor, { action: "auth.login", data: { method, session: session.id } });
   await recordLogin(trx, userId);
   return token;
 }
@@ -264,16 +274,7 @@ export async function loginWithEmailCode(qq: number, code: string, client: Clien
 
   return db.transaction().execute(async (trx) => {
     await trx.deleteFrom("email_codes").where("user_id", "=", member.id).execute();
-    const actor: Actor = {
-      userId: member.id,
-      operatorId: null,
-      tokenId: null,
-      via: "web",
-      ip: client.ip,
-      userAgent: client.userAgent,
-    };
-    await recordAudit(trx, actor, { action: "auth.login", data: { method: "email" } });
-    return startSession(trx, member.id, client);
+    return startSession(trx, member.id, client, "email");
   });
 }
 
@@ -341,16 +342,8 @@ export async function pollLoginCode(secret: string, client: Client) {
       .$narrowType<{ user_id: NotNull }>()
       .executeTakeFirst();
     if (!used) return null;
-    const actor: Actor = {
-      userId: used.user_id,
-      operatorId: null,
-      tokenId: null,
-      via: "web",
-      ip: client.ip,
-      userAgent: client.userAgent,
-    };
-    await recordAudit(trx, actor, { action: "auth.login", data: { method: "code" } });
-    return { status: "confirmed" as const, token: await startSession(trx, used.user_id, client) };
+    const token = await startSession(trx, used.user_id, client, "code");
+    return { status: "confirmed" as const, token };
   });
 }
 

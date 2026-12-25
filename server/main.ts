@@ -23,6 +23,8 @@ import {
 } from "./modules/notifications/live.ts";
 import { promoteActive, recheckL4 } from "./modules/levels/service.ts";
 import { clearOldSearchTerms, indexMissingPosts } from "./modules/search/service.ts";
+import { clearOldAccess, flushAccess, logAccess } from "./modules/risk/log.ts";
+import { watchReaders } from "./modules/risk/service.ts";
 import { countVisits } from "./modules/stats/routes.ts";
 import { clearOldStats, flushVisits, summarizeDays } from "./modules/stats/recording.ts";
 import { startBounties } from "./modules/threads/bounties.ts";
@@ -61,6 +63,7 @@ countFrequent().catch((error: unknown) =>
 );
 every(60_000, "Writing view counts", flushViews);
 every(60_000, "Writing visits and bytes sent", flushVisits);
+every(15_000, "Watching how people read", watchReaders);
 every(60_000, "Drawing lotteries", drawDue);
 every(60_000, "Sending queued mail", sendQueued);
 every(60_000, "Refreshing avatars", refreshAvatars);
@@ -84,6 +87,7 @@ every(10 * 60_000, "Daily jobs", () =>
     recheck_l4: recheckL4,
     old_days: clearOldDays,
     old_stats: clearOldStats,
+    old_access: clearOldAccess,
     old_mail: clearOldMail,
     old_search_terms: clearOldSearchTerms,
   }),
@@ -105,7 +109,9 @@ const cacheForAYear = createMiddleware(async (c, next) => {
 
 // Docker stops the container with SIGTERM; the counts not yet written go out first.
 process.once("SIGTERM", () => {
-  void Promise.allSettled([flushViews(), flushVisits()]).finally(() => process.exit(0));
+  void Promise.allSettled([flushViews(), flushVisits(), flushAccess()]).finally(() =>
+    process.exit(0),
+  );
 });
 
 // Routes without a page are what the pages' fetchers load, whose data isn't a page opened. The
@@ -124,6 +130,7 @@ export default await createHonoServer<{ Variables: SecureHeadersVariables & AppE
   // keeps pages with their headers, and its pages are counted all the same.
   beforeAll(server) {
     server.use(countVisits(fetched));
+    server.use(logAccess);
     server.use(guestPages(server, countCachedView));
     server.use(securityHeaders);
     server.use("/emojibase/*", cacheForAYear);

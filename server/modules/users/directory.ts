@@ -181,6 +181,9 @@ export async function searchUsers(text: string) {
 }
 
 const USERS_PAGE = 20;
+// Where the last page starts. Whoever is looked for is among the first hundred, or needs more of
+// their name: past that it would only be a way to go through everyone, with their QQ numbers.
+export const LAST_USERS = 80;
 
 // For the search page: those who left the groups too, each with where a name other than theirs
 // matched.
@@ -202,6 +205,7 @@ export async function findUsers(text: string, offset: number) {
             ? { field: "qq_nickname" as const, text: r.qq_nickname, group: null }
             : null,
     })),
-    next_cursor: rows.length === USERS_PAGE ? String(offset + USERS_PAGE) : null,
+    next_cursor:
+      rows.length === USERS_PAGE && offset < LAST_USERS ? String(offset + USERS_PAGE) : null,
   };
 }

@@ -73,6 +73,17 @@ const SponsorSchema = z.object({
   alipay: z.string().default(""),
 });
 
+// 风控 (design §10.2): whether it is on and may ban, what someone it banned is told, and the limits
+// the owner set in place of the rules' own (modules/risk/rules.ts).
+const RiskSchema = z.object({
+  enabled: z.boolean().default(true),
+  ban: z.boolean().default(true),
+  notice: z.string().default("账号因异常行为被临时封禁。如需申诉，请在 QQ 群内 @ 管理员说明情况。"),
+  limits: z
+    .record(z.string(), z.object({ watch: z.number().nullable(), ban: z.number().nullable() }))
+    .default({}),
+});
+
 export type Settings = {
   site: z.infer<typeof SiteSchema>;
   login: z.infer<typeof LoginSchema>;
@@ -81,6 +92,7 @@ export type Settings = {
   notify: z.infer<typeof NotifySchema>;
   weekly: z.infer<typeof WeeklySchema>;
   sponsor: z.infer<typeof SponsorSchema>;
+  risk: z.infer<typeof RiskSchema>;
 };
 
 let cache: Promise<Settings> | null = null;
@@ -112,6 +124,7 @@ async function load(): Promise<Settings> {
     notify: NotifySchema.parse(stored.get("notify") ?? {}),
     weekly: WeeklySchema.parse(stored.get("weekly") ?? {}),
     sponsor: SponsorSchema.parse(stored.get("sponsor") ?? {}),
+    risk: RiskSchema.parse(stored.get("risk") ?? {}),
   };
 }
 
@@ -136,6 +149,7 @@ export async function saveSettings(
   if (change.notify) rows.push({ key: "notify", value: JSON.stringify(change.notify) });
   if (change.weekly) rows.push({ key: "weekly", value: JSON.stringify(change.weekly) });
   if (change.sponsor) rows.push({ key: "sponsor", value: JSON.stringify(change.sponsor) });
+  if (change.risk) rows.push({ key: "risk", value: JSON.stringify(change.risk) });
   if (change.smtp) {
     const accounts = change.smtp.accounts.map((a) => ({ ...a, password: encrypt(a.password) }));
     rows.push({ key: "smtp", value: JSON.stringify({ accounts }) });

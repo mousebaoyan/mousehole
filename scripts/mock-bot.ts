@@ -16,7 +16,7 @@ const GROUP = 100200300;
 const BOT_QQ = 900000000;
 // The demo group's members have QQ numbers from here on.
 const FIRST_QQ = 910000000;
-const MEMBERS = 30;
+const MEMBERS = 60;
 
 const StateSchema = z.object({ token: z.string() });
 const Fields = z.record(z.string(), z.unknown());

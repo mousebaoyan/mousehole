@@ -122,6 +122,7 @@
                   "**/server/modules/**",
                   "!**/server/modules/coins/rules.ts",
                   "!**/server/modules/levels/rules.ts",
+                  "!**/server/modules/risk/rules.ts",
                   "!**/server/modules/sponsors/rules.ts",
                   "!**/server/modules/threads/merge-rules.ts",
                   "!**/server/modules/threads/types.ts",

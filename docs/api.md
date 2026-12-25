@@ -12,8 +12,8 @@
 - **QQ 号**：返回给已登录的成员、bot 和管理员；访客和冻结的账号看不到。
 - **帖子的链接**：给 bot 的帖子链接（帖子详情、事件、悬赏、投票汇总、新回答和周榜里的 `url`）末尾带通行码，群里没登录的人 7 天内也打得开，插件原样发出去，不自己拼（[总体设计 §8.10](design.md#810-可见范围)）。打开这种链接的网页和 App 取内容时，把通行码放在请求头 `X-Pass: {帖子 ID}.{通行码}` 里。
 - **分页**：列表返回 `{ "items": [...], "next_cursor": "..." }`，取下一页时带 `?cursor=`。帖子里的楼层不用游标，按楼层号取，见[接口清单 · 楼层](endpoints.md#楼层)。
-- **错误**：HTTP 状态码加 `{ "error": { "code": "thread_locked", "message": "帖子已锁定" } }`。`code` 固定不变，插件据此判断；`message` 给人看，以后可能调整。各接口都可能返回的错误码：`invalid_request`（400，参数不对，`message` 是一句写明哪个字段的话，可以直接转给群友）、`unauthorized`（401，没有登录）、`forbidden`（403，没有权限）、`level_required`（403，等级不够：L0 的链接数和每天的帖子、回复数，L2 才能发投票帖和抽奖帖，版块的阅读和发帖门槛，抽奖的参与等级；`message` 里有要几级）、`not_found`（404；找的是哪一种对象时写明，如 `thread_not_found`、`post_not_found`、`user_not_found`、`tag_not_found`、`badge_not_found`、`boost_not_found`、`option_not_found`、`report_not_found`、`suggestion_not_found`）、`internal_error`（500）。
-- **限流**：按 IP、用户和 token 分别限流，超出时返回 `429 rate_limited` 和 `Retry-After`（秒）。
+- **错误**：HTTP 状态码加 `{ "error": { "code": "thread_locked", "message": "帖子已锁定" } }`。`code` 固定不变，插件据此判断；`message` 给人看，以后可能调整。各接口都可能返回的错误码：`invalid_request`（400，参数不对，`message` 是一句写明哪个字段的话，可以直接转给群友）、`unauthorized`（401，没有登录）、`forbidden`（403，没有权限）、`level_required`（403，等级不够：L0 的链接数和每天的帖子、回复数，L2 才能发投票帖和抽奖帖，版块的阅读和发帖门槛，抽奖的参与等级；`message` 里有要几级）、`not_found`（404；找的是哪一种对象时写明，如 `thread_not_found`、`post_not_found`、`user_not_found`、`tag_not_found`、`badge_not_found`、`boost_not_found`、`option_not_found`、`report_not_found`、`suggestion_not_found`、`case_not_found`）、`internal_error`（500）。
+- **限流**：按 IP、用户和 token 分别限流，超出时返回 `429 rate_limited` 和 `Retry-After`（秒）。取帖子和楼层每人每分钟最多 120 次；为列表里看得见的帖子预先加载时带上请求头 `Sec-Purpose: prefetch`，另外算 120 次，风控也分开数。每人的 Agent 每天能读多少另有上限（[总体设计 §10.2](design.md#102-风控)）。
 - **CSRF**：网页的写请求校验 Origin；带 Bearer token 的请求不受影响。
 
 ## 2. bot 认证与代操作

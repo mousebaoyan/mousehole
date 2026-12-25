@@ -54,7 +54,8 @@ describe("登录链接", () => {
       .where("actor_id", "=", userId)
       .where("action", "=", "auth.login")
       .executeTakeFirst();
-    expect(audit?.data).toEqual({ method: "link" });
+    expect(audit?.data).toMatchObject({ method: "link" });
+    expect(audit?.data).toHaveProperty("session");
   });
 });
 

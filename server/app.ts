@@ -22,6 +22,8 @@ import { moderationRoutes } from "./modules/moderation/routes.ts";
 import { notificationsRoutes } from "./modules/notifications/routes.ts";
 import { qqRoutes } from "./modules/qq/routes.ts";
 import { reactionsRoutes } from "./modules/reactions/routes.ts";
+import { pace } from "./modules/risk/pace.ts";
+import { riskRoutes } from "./modules/risk/routes.ts";
 import { searchRoutes } from "./modules/search/routes.ts";
 import { serveSponsorCode, sponsorsRoutes } from "./modules/sponsors/routes.ts";
 import { serveMailOpen, statsRoutes } from "./modules/stats/routes.ts";
@@ -90,6 +92,7 @@ const api = createRouter()
   .route("/", eventsRoutes)
   .route("/", searchRoutes)
   .route("/", moderationRoutes)
+  .route("/", riskRoutes)
   .route("/", adminRoutes)
   .route("/", statsRoutes)
   .route("/", auditRoutes);
@@ -158,7 +161,7 @@ export const app = new Hono<AppEnv>()
     }
     await next();
   })
-  .use("/api/v1/*", requestBody, storableText, idempotency)
+  .use("/api/v1/*", requestBody, storableText, idempotency, pace)
   .get("/healthz", async (c) => {
     await sql`select 1`.execute(db);
     return c.text("ok");

@@ -11,7 +11,7 @@ import { acceptedEncoding } from "./compress.ts";
 // CSP's nonce among them matches the scripts in the page.
 const PAGES: [RegExp, number][] = [
   [/^\/t\/\d+(?:\/\w+)?(?:\.data)?$/, 10_000],
-  [/^\/(?:_root\.data|b\/[a-z0-9-]+(?:\.data)?)?$/, 30_000],
+  [/^\/(?:_\.data|b\/[a-z0-9-]+(?:\.data)?)?$/, 30_000],
 ];
 
 // Least recently served go first; each is some 10KB compressed.

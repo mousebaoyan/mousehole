@@ -36,6 +36,8 @@ export default [
     route("archive-flags", "routes/admin/archive-flags.tsx"),
     route("suggestions", "routes/admin/suggestions.tsx"),
     route("members", "routes/admin/members.tsx"),
+    route("risk", "routes/admin/risk.tsx"),
+    route("risk/:id", "routes/admin/risk-case.tsx"),
     route("logs", "routes/admin/logs.tsx"),
     route("groups", "routes/admin/groups.tsx"),
     route("boards", "routes/admin/boards.tsx"),

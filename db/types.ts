@@ -23,6 +23,24 @@ export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface AccessLog {
+  ahead: Generated<boolean>;
+  at: Timestamp;
+  id: Generated<number>;
+  ip: string | null;
+  kind: "thread" | "post" | "user" | "list" | "lookup" | "read" | null;
+  method: string;
+  old: Generated<boolean>;
+  path: string;
+  session_id: number | null;
+  status: number;
+  target: string | null;
+  thread_id: number | null;
+  token_id: number | null;
+  user_agent: string;
+  user_id: number;
+}
+
 export interface ActiveDays {
   day: Timestamp;
   qq: Generated<boolean>;
@@ -416,6 +434,27 @@ export interface Reports {
   status: Generated<"open" | "resolved" | "dismissed">;
 }
 
+export interface RiskCases {
+  cleared_at: Timestamp | null;
+  id: Generated<number>;
+  opened_at: Generated<Timestamp>;
+  seen_at: Timestamp | null;
+  status: "watched" | "banned" | "cleared";
+  tripped: Generated<Json>;
+  trusted: Generated<boolean>;
+  updated_at: Generated<Timestamp>;
+  user_id: number;
+}
+
+export interface RiskNotes {
+  action: "watch" | "ban" | "clear" | "note";
+  author_id: number | null;
+  case_id: number;
+  created_at: Generated<Timestamp>;
+  id: Generated<number>;
+  text: Generated<string>;
+}
+
 export interface SearchTerms {
   day: Timestamp;
   empty: number;
@@ -647,6 +686,7 @@ export interface Visits {
 }
 
 export interface DB {
+  access_log: AccessLog;
   active_days: ActiveDays;
   api_tokens: ApiTokens;
   archive_flags: ArchiveFlags;
@@ -683,6 +723,8 @@ export interface DB {
   qq_message_links: QqMessageLinks;
   reactions: Reactions;
   reports: Reports;
+  risk_cases: RiskCases;
+  risk_notes: RiskNotes;
   search_terms: SearchTerms;
   sessions: Sessions;
   settings: Settings;

@@ -220,6 +220,15 @@
 - `search_terms` 每天每个词一行，留 400 天：`term` 是去掉首尾空白、合并中间空白、转成小写后的搜索词，最多 100 字；`searches` 搜了几人次，`empty` 其中没有结果的几次。同一个人（用户 ID，访客按 IP）一天内搜同一个词只算第一次：这天谁搜过哪个词只记在进程内，不存库。只记网页上搜的第一页，不算 bot、站长和爬虫，由 `search` 模块写。
 - 登录方式现查操作日志里 `action = 'auth.login'` 的 `data->>'method'`，鼠币现查 `coin_ledger`，内容和排行现查 `threads`、`posts`、`reactions`，活跃用户再加上 `active_days`、`poll_votes`、`boosts`。这些只有数据页用，不另加索引。
 
+## 风控
+
+规则和用法见[总体设计 §10.2](design.md#102-风控)。
+
+- `access_log` 登录的人每次请求一行，由 `risk` 模块在进程内攒着，每 15 秒写一次：`session_id`、`token_id` 是来自哪次登录、哪个令牌，不设外键，封禁后那两行就没了；`kind` 和 `target` 是读了什么（`thread`、`post`、`user`、一页列表 `list`、找人 `lookup`，或上报阅读的 `read`，见 `modules/risk/reads.ts`）和它的编号，按请求里写的存，个人主页可能是 `qq:号码`，列表和找人的为空；`thread_id` 是读的哪个帖子，单独取楼层的也有；`old` 是那个帖子当时已经 7 天没有新回复；`ahead` 是鼠兜为列表里看得见的帖子预先加载的。`path` 不带查询串和通行码，最多 200 字。规则按 `access_log_user`（`user_id, at`）数最近 30 天；每天清掉 30 天前的，没处理完的记录和处理完不到半年的记录用到的除外。
+- `risk_cases` 一条记录是一个人的一次异常，同一个人同时只有一条没处理完的（部分唯一索引）。`status`：`watched` 只过了提醒线，`banned` 封禁了，`cleared` 解封或确认正常；`tripped` 是过了的线 `[{ rule, level, value, limit }]`，每条规则留到过的最高值。它的依据是这个人从上一条的 `cleared_at` 到自己的 `cleared_at` 之间的日志，只按时间分，不在日志上记是哪一条的：每行日志只属于一条记录，什么时候写进来都一样。`cleared_at` 之前的日志不再计入规则；`trusted` 是处理时选了以后不再自动封禁；`seen_at` 是管理员第一次打开的时间。
+- `risk_notes` 每条记录的经过：进入观察、封禁、处理和记下的申诉，`author_id` 为空的是系统自动做的。
+- 登录和这次登录带来的请求靠操作日志里 `auth.login` 的 `data->>'session'` 对上。
+
 ## 二期（占位）
 
 | 表 | 用途 |

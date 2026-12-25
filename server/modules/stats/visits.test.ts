@@ -143,7 +143,7 @@ describe("访问", () => {
     expect(await visitsFrom("10.0.0.3")).toEqual([]);
 
     // Navigating home from the thread fetches the home page's data.
-    await open("/_root.data?_routes=routes/home", "10.0.0.3", DESKTOP, {
+    await open("/_.data?_routes=routes/home", "10.0.0.3", DESKTOP, {
       referer: `${env.PUBLIC_URL}/t/${thread}`,
     });
     await flushVisits();
