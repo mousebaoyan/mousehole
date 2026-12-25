@@ -141,7 +141,8 @@ function whoIsAt({ role, reader }: { role: Role; reader: string }, agent: boolea
   return reader === "asked" ? "unsaid" : "person";
 }
 
-export async function resolveSession(token: string, agent: boolean) {
+// Any request keeps the login; only one whose answer is `lookedAt` is a visit of theirs.
+export async function resolveSession(token: string, agent: boolean, lookedAt: boolean) {
   const row = await db
     .selectFrom("sessions")
     .innerJoin("users", "users.id", "sessions.user_id")
@@ -155,6 +156,7 @@ export async function resolveSession(token: string, agent: boolean) {
       "users.member_status",
       "users.restriction",
       "users.restricted_until",
+      "users.last_seen_at as looked_at",
     ])
     .where("sessions.token_hash", "=", hashToken(token))
     .where("sessions.expires_at", ">", new Date())
@@ -170,7 +172,7 @@ export async function resolveSession(token: string, agent: boolean) {
       .execute();
   }
   const by = whoIsAt(row, agent);
-  if (renewed && by !== "agent") await recordSeen(row.user_id);
+  if (lookedAt && by !== "agent") await recordSeen(row.user_id, row.looked_at);
   const viewer: Viewer = {
     id: row.user_id,
     role: row.role,

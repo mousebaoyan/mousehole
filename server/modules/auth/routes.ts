@@ -7,6 +7,7 @@ import { AppError } from "../../platform/errors.ts";
 import {
   actorOf,
   type AppEnv,
+  askedAhead,
   authorize,
   clientIp,
   createRouter,
@@ -103,7 +104,7 @@ export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
   }
 
   const token = getCookie(c, COOKIE);
-  const found = token ? await resolveSession(token, fromAgent(c)) : null;
+  const found = token ? await resolveSession(token, fromAgent(c), isLookedAt(c)) : null;
   c.set("viewer", found?.viewer ?? null);
   c.set("sessionId", found?.id ?? null);
   await next();
@@ -114,6 +115,12 @@ export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
   if (!found) deleteCookie(c, COOKIE, { path: "/" });
   else if (found.renewed) setSessionCookie(c, token);
 });
+
+// What someone does counts by itself (users/activity.ts). A stream opens again whenever it broke, also
+// in a tab nobody has looked at for days.
+function isLookedAt(c: Context) {
+  return c.req.method === "GET" && !askedAhead(c) && c.req.header("accept") !== "text/event-stream";
+}
 
 function fromAgent(c: Context) {
   return saysAgent(c.req.header("user-agent"), c.req.header("signature-agent"));

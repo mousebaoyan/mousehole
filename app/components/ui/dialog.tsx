@@ -10,12 +10,13 @@ import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
 
 // A native <dialog>: showModal() brings the backdrop, Esc and focus handling. Visible overflow
-// lets a Select's list reach past the edge of a small dialog.
+// lets a Select's list reach past the edge of a small dialog; on a small screen, where a
+// dialog may be taller than the screen, it scrolls instead.
 export function Dialog({ className, ...props }: ComponentProps<"dialog">) {
   return (
     <dialog
       className={cn(
-        "m-auto w-[min(24rem,calc(100%-2rem))] overflow-visible rounded-2xl border bg-popover p-5 text-popover-foreground shadow-xl backdrop:bg-black/30 open:animate-in open:fade-in open:zoom-in-95 backdrop:animate-in backdrop:fade-in",
+        "m-auto max-h-[calc(100svh-2rem)] w-[min(24rem,calc(100%-2rem))] overflow-visible [@media(max-height:40rem)]:overflow-y-auto rounded-2xl border bg-popover p-5 text-popover-foreground shadow-xl backdrop:bg-black/30 open:animate-in open:fade-in open:zoom-in-95 backdrop:animate-in backdrop:fade-in",
         className,
       )}
       {...props}
