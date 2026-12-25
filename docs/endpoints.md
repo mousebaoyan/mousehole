@@ -417,8 +417,9 @@
 | --- | --- | --- |
 | `level` | `number` |  |
 | `locked` | `boolean` | 管理员定下的等级，不再自动升降 |
-| `next` | `{ level, items } \| null` | 要的各项条件和现在的数；L5 和锁定的等级为 null |
+| `next` | `{ level, days, items } \| null` | 要的各项条件和现在的数；L5 和锁定的等级为 null |
 | `next.level` | `number` | 下一级；和 level 相同时是 L4 保级的条件 |
+| `next.days` | `number \| null` | 只算最近几天的数；累计的为 null |
 | `next.items` | `{ key, label, have, need }[]` |  |
 | `next.items[].key` | `string` |  |
 | `next.items[].label` | `string` |  |

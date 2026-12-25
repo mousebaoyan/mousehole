@@ -22,6 +22,7 @@ const ProgressSchema = z
     next: z
       .object({
         level: z.number().meta({ description: "下一级；和 level 相同时是 L4 保级的条件" }),
+        days: z.number().nullable().meta({ description: "只算最近几天的数；累计的为 null" }),
         items: z.array(
           z.object({
             key: z.string(),

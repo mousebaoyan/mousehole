@@ -135,7 +135,7 @@ export const GUEST = sql<boolean>`v.user_id IS NULL AND NOT EXISTS (
   WHERE m.day = v.day AND m.ip = v.ip AND m.user_agent = v.user_agent AND m.user_id IS NOT NULL)`;
 
 // Hourly: the reading and visits of today and yesterday, and of the days since it last ran, as
-// user_days and guests' visits are kept only some weeks; and today's member counts.
+// user_days and guests' visits are kept only for a time; and today's member counts.
 export async function summarizeDays() {
   const since = sql<Date>`least(${TODAY} - 1,
     (SELECT ${dayOf(sql`ran_at`)} FROM job_runs WHERE name = 'daily_stats'))`;

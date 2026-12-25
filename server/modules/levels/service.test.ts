@@ -123,7 +123,7 @@ describe("等级", () => {
     expect(await levelOf(me.id)).toBe(2);
   });
 
-  test("L4 每天复查，最近 50 天不够就降回 L3；刚升两周内和锁定的不降", async () => {
+  test("L4 每天复查，最近 100 天不够就降回 L3；刚升两周内和锁定的不降", async () => {
     const [lapsed, fresh, locked] = await Promise.all([person(), person(), person()]);
     await db
       .updateTable("users")
@@ -146,12 +146,12 @@ describe("等级", () => {
     ]);
   });
 
-  test("禁言过后 50 天内不算满足 L4；进度只给本人和管理员看", async () => {
+  test("禁言过后 100 天内不算满足 L4；进度只给本人和管理员看", async () => {
     const me = await person();
     await db.updateTable("users").set({ level: 3 }).where("id", "=", me.id).execute();
     const days = async () =>
       (await progress(me.id, admin.who)).next?.items.find((i) => i.key === "clean_days")?.have;
-    expect(await days()).toBe(50);
+    expect(await days()).toBe(100);
 
     const moderator = await person("admin");
     await api.users[":user"].restriction.$put(

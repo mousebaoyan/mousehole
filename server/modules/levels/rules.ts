@@ -11,8 +11,8 @@ export type Totals = {
   read_seconds: number;
 };
 
-// Counted over the last 50 days, for L4. `clean_days` is how many of them were free of any mute
-// or ban, up to 50.
+// Counted over the last RECENT_DAYS days, for L4. `clean_days` is how many of them were free of any
+// mute or ban.
 export type Recent = {
   days_visited: number;
   threads_replied: number;
@@ -22,7 +22,7 @@ export type Recent = {
   clean_days: number;
 };
 
-export const RECENT_DAYS = 50;
+export const RECENT_DAYS = 100;
 // A new L4 keeps it this long whatever its recent days say.
 export const L4_GRACE_DAYS = 14;
 
@@ -47,7 +47,7 @@ const NEEDS: Needs<keyof Totals>[] = [
   ],
 ];
 
-// What L4 needs in the last 50 days, on top of L3; the same keeps it.
+// What L4 needs in the last RECENT_DAYS days, on top of L3; the same keeps it.
 const L4_NEEDS: Needs<keyof Recent> = [
   ["days_visited", 35],
   ["threads_replied", 80],

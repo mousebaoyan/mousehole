@@ -286,7 +286,7 @@ describe("影响力", () => {
     // Still counted once the days they were read on are cleared.
     await db
       .updateTable("user_reads")
-      .set({ day: sql<Date>`day - 60` })
+      .set({ day: sql<Date>`day - 120` })
       .where("user_id", "=", writer.id)
       .execute();
     await clearOldDays();

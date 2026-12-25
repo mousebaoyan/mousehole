@@ -162,7 +162,14 @@ export async function levelProgress(userId: number) {
   return {
     level: row.level,
     locked: row.level_locked,
-    next: target === null ? null : { level: target, items: requirements(target, totals, recent) },
+    next:
+      target === null
+        ? null
+        : {
+            level: target,
+            days: target === 4 ? RECENT_DAYS : null,
+            items: requirements(target, totals, recent),
+          },
   };
 }
 

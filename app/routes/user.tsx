@@ -24,7 +24,6 @@ import { useMe } from "~/forum";
 import { restrictionText } from "~/restriction";
 import { pageTitle } from "~/share-meta";
 import { ago, unixNow } from "~/time";
-import { RECENT_DAYS } from "../../server/modules/levels/rules.ts";
 import { CLEARABLE } from "../../server/modules/users/customization.ts";
 import { levelName, readTime, STAFF } from "../../server/platform/site.ts";
 import { apiContext, apiError, failure, toLogin } from "../api.server.ts";
@@ -447,7 +446,7 @@ function LevelProgress({
       <h2 className="text-sm font-medium">
         {keep ? `保持 ${levelName(level)}` : `升到 ${levelName(next.level)}`}
         <span className="ml-2 text-meta font-normal text-muted-foreground">
-          {next.level === 4 ? `按最近 ${RECENT_DAYS} 天计算` : "累计"}
+          {next.days === null ? "累计" : `按最近 ${next.days} 天计算`}
         </span>
       </h2>
       <ul className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">
