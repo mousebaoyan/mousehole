@@ -71,6 +71,10 @@ export const ListedThreadSchema = ThreadSchema.extend({
     description:
       "访客只看得到标题的帖子为 null，`posters` 是空的，`line` 也为 null；登录的成员和 bot 总有",
   }),
+  listed_at: z
+    .number()
+    .optional()
+    .meta({ description: "自己最后读它的时间（`view=read`）或收藏它的时间（`view=bookmarked`）" }),
 }).openapi("ListedThread");
 
 type ThreadItem = NonNullable<ReturnType<Awaited<ReturnType<typeof threadsByIds>>["get"]>>;

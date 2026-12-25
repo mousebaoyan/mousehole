@@ -1,18 +1,21 @@
 import { z } from "@hono/zod-openapi";
 import { createRouter, errorResponse, IntParam, jsonResponse, unix } from "../../platform/http.ts";
 import { createRoute, may } from "../../platform/route.ts";
+import { SpanParams } from "../../platform/span.ts";
 import { UserBriefSchema } from "../users/schemas.ts";
 import { userBriefs } from "../users/service.ts";
 import { PERIODS, REASONS } from "./rules.ts";
-import { coinBalance, leaderboard, listLedger } from "./service.ts";
+import { coinBalance, leaderboard, ledgerTotals, listLedger } from "./service.ts";
+
+const ReasonSchema = z.enum(REASONS).meta({
+  description:
+    "check_in 签到、liked 获赞、accepted 回复被采纳、bounty 回答悬赏、question 发问答帖、look 兑换动态版",
+});
 
 const EntrySchema = z
   .object({
     amount: z.number().meta({ description: "挣为正、花为负" }),
-    reason: z.enum(REASONS).meta({
-      description:
-        "check_in 签到、liked 获赞、accepted 回复被采纳、bounty 回答悬赏、question 发问答帖、look 兑换动态版",
-    }),
+    reason: ReasonSchema,
     day: z
       .string()
       .meta({ description: "北京时间的日期 YYYY-MM-DD：挣的是算的那天，花的是花的那天" }),
@@ -33,14 +36,24 @@ export const coinsRoutes = createRouter()
     createRoute(may.read, {
       method: "get",
       path: "/me/coins",
-      summary: "鼠币余额和明细，最新的在前",
-      description: "总体设计 §8.17，每页 50 条，另带余额 `coins`",
-      request: { query: z.object({ cursor: IntParam.optional() }) },
+      summary: "鼠币余额和明细，最近的日子在前",
+      description:
+        "总体设计 §8.17，每页 50 条。`since`、`until`（Unix 秒，算 `[since, until)`）按 `day` 那天北京时间的零点筛，`reason` 只要一种。另带余额 `coins`，和这段时间里每种原因的条数和合计 `totals`，不受 `reason` 影响",
+      request: {
+        query: z.object({
+          ...SpanParams,
+          reason: ReasonSchema.optional(),
+          cursor: IntParam.optional().meta({ description: "上一页最后一条的 ID" }),
+        }),
+      },
       responses: {
         200: jsonResponse(
           "余额和明细",
           z.object({
             coins: z.number(),
+            totals: z
+              .array(z.object({ reason: ReasonSchema, count: z.number(), amount: z.number() }))
+              .meta({ description: "合计多的在前，花掉的为负" }),
             items: z.array(EntrySchema),
             next_cursor: z.string().nullable(),
           }),
@@ -50,10 +63,16 @@ export const coinsRoutes = createRouter()
     }),
     async (c) => {
       const { viewer } = c.var;
-      const page = await listLedger(viewer.id, c.req.valid("query").cursor);
+      const query = c.req.valid("query");
+      const [page, totals, coins] = await Promise.all([
+        listLedger(viewer.id, query),
+        ledgerTotals(viewer.id, query),
+        coinBalance(viewer.id),
+      ]);
       return c.json(
         {
-          coins: await coinBalance(viewer.id),
+          coins,
+          totals,
           items: page.rows.map((r) => ({
             amount: r.amount,
             reason: r.reason,

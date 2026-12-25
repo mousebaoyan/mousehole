@@ -31,7 +31,7 @@
 | DELETE | `/me/avatar` | 头像改回跟着 QQ<br>立刻拉一次 QQ 头像，返回 `{ avatar_url }`；拉取失败返回 `502 fetch_failed`，头像不变 |  | 成员 / `act` |
 | PUT | `/me/background` | 上传背景<br>总体设计 §8.16。multipart 的 `file` 字段，格式和大小同图片上传；`card`、`profile` 是在原图（按 EXIF 转正以后）上裁的区域 `x,y,宽,高`，单位像素，`card` 是方形 1:1（资料卡和手机上的主页用），`profile` 是横版 3:1（宽屏的主页用）。返回 `{ card_url, profile_url }`。L3 以下返回 `403 cosmetic_locked`；裁的区域超出图片返回 `400 invalid_crop`；没兑换上传背景的动态版时动图只留第一帧；动图压缩后方形超过 800KB 或横版超过 1MB 返回 `400 background_too_large`；每人每小时最多 10 次 |  | 没被禁言的成员 / `act` |
 | POST | `/me/looks` | 用鼠币兑换动态版<br>总体设计 §8.16。`{ kind, key }`，`kind` 为 `background`、`frame` 或 `avatar`，上传背景的和动态头像的 `key` 为 `custom`，兑换后可以上传动图。只是兑换，换上照常用 `PATCH /me`。返回设置，同 `GET /me/settings`。这一款没有动态版返回 `400 invalid_request`；还没够得上这一款的等级返回 `403 cosmetic_locked`；鼠币不够返回 `403 coins_insufficient`；兑换过了返回 `409 look_owned` | [MySettings](#mysettings) | 成员，只能在网页上 |
-| GET | `/me/coins` | 鼠币余额和明细，最新的在前<br>总体设计 §8.17，每页 50 条，另带余额 `coins` | [CoinEntry](#coinentry) | 已登录 / `read` |
+| GET | `/me/coins` | 鼠币余额和明细，最近的日子在前<br>总体设计 §8.17，每页 50 条。`since`、`until`（Unix 秒，算 `[since, until)`）按 `day` 那天北京时间的零点筛，`reason` 只要一种。另带余额 `coins`，和这段时间里每种原因的条数和合计 `totals`，不受 `reason` 影响 | [CoinEntry](#coinentry) | 已登录 / `read` |
 | GET | `/me/drafts` | 自己的草稿，最近改过的在前<br>`thread`（回复的帖子 `{ id, title, my_anonymity }`，`my_anonymity` 同帖子详情；发帖的为 `null`）、`title`、`excerpt`（正文前 100 个字）、`updated_at` |  | 已登录，只能在网页上 |
 | GET | `/me/drafts/{key}` | 一份草稿<br>`key` 为 `new` 是发帖的，为帖子 ID 是回复这个帖子的；没有返回 `404 draft_not_found` | [Draft](#draft) | 已登录，只能在网页上 |
 | PUT | `/me/drafts/{key}` | 保存草稿，整份替换<br>`{ body, title?, board?, kind?, poll?, lottery?, positioning?, tags?, author_anonymous?, anonymous_replies?, reply_to_id? }`，回复的草稿用 `author_anonymous` 记这条回复是否匿名；回复的帖子不存在返回 `404`，不在这个帖子里的 `reply_to_id`、不存在的版块不保存。发帖、回复成功后论坛删掉对应的草稿，180 天没动过的每天清理 |  | 已登录，只能在网页上 |
@@ -59,9 +59,9 @@
 | GET | `/badges/{id}` | 一枚徽章和得到的人，最近的在前<br>每页 50 个，`cursor` 是已经列出的人数。`{ badge, items: [{ user, granted_at }], next }` | [Badge](#badge)、[UserBrief](#userbrief) | 成员 / `read` |
 | GET | `/users/{user}/badges` | 某人得到的全部徽章<br>按组和档排。每项是徽章，加 `count`（得到几次）、`granted_at`（最近一次）；能得多次的带 `posts`（最近 10 次的 `{ thread_id, title, post_id, floor, granted_at }`） | [UserBadge](#userbadge) | 成员、本人 / `read` |
 | GET | `/coins/leaderboard` | 鼠币排行榜<br>总体设计 §8.17。`period` 为 `week`（默认，本周一起）、`month`（本月 1 日起）或 `all`，按北京时间；前 50 名 `{ items: [{ user, earned }] }`，`earned` 是这段时间挣到的鼠币，`user` 同楼层里的用户；不含 bot 和冻结的账号 | [UserBrief](#userbrief) | 成员 / `read` |
-| GET | `/users/{user}/threads` | 某人发过的帖子，最新的在前<br>每页 30 个，不含匿名内容 | [ListedThread](#listedthread) | 成员、本人 / `read` |
-| GET | `/users/{user}/posts` | 某人的回复，最新的在前<br>不含主楼，每页 30 个，`cursor` 是上一页最后一条的 ID。`solved=true` 只要在别人的问答帖里被采纳的回答。每条带所在的帖子和正文前 140 个字的纯文本，不含匿名内容 |  | 成员、本人 / `read` |
-| GET | `/users/{user}/likes` | 某人留过表情回应的楼层，最新的在前<br>每页 30 个，`cursor` 是已经列出的条数。每条同 `/users/{user}/posts`，另带 `emoji` 和 `liked_at`。TA 关掉了公开时只给本人，别人得到 `403 relations_hidden`（总体设计 §9） |  | 成员 / `read` |
+| GET | `/users/{user}/threads` | 某人发过的帖子，最新的在前<br>每页 30 个，不含匿名内容。`since`、`until`（Unix 秒，算 `[since, until)`）按发布时间筛 | [ListedThread](#listedthread) | 成员、本人 / `read` |
+| GET | `/users/{user}/posts` | 某人的回复，最新的在前<br>不含主楼，每页 30 个，`cursor` 是上一页最后一条的 ID。`solved=true` 只要在别人的问答帖里被采纳的回答，`since`、`until`（Unix 秒，算 `[since, until)`）按发出的时间筛。每条带所在的帖子和正文前 140 个字的纯文本，不含匿名内容 |  | 成员、本人 / `read` |
+| GET | `/users/{user}/likes` | 某人留过表情回应的楼层，最新的在前<br>每页 30 个，`cursor` 是已经列出的条数。每条同 `/users/{user}/posts`，另带 `emoji` 和 `liked_at`，`since`、`until`（Unix 秒，算 `[since, until)`）按 `liked_at` 筛。TA 关掉了公开时只给本人，别人得到 `403 relations_hidden`（总体设计 §9） |  | 成员 / `read` |
 | GET | `/users/{user}/summary` | 某人的概要：获赞最多的楼层，和谁互相常赞<br>`top_posts` 获赞最多的 5 层（含主楼）；`likers` 最常赞 TA 的人、`liked` TA 最常赞的人，各 10 个，每项是 `{ user, count }`。匿名楼层不算，关掉公开的人不出现；两份名单只给成员，TA 关掉公开时只给本人，其余为 `null` | [UserBrief](#userbrief) | 成员、本人 / `read` |
 | PUT | `/users/{user}/restriction` | 禁言或封禁<br>`{ type, until, reason }`，`type` 为 `mute` 或 `ban`，`until` 是到期的 Unix 秒、`null` 为永久，已有的就换掉，封禁只有管理员能换；只能对普通成员（版主和管理员返回 `403`）。封禁同时让他所有设备下线。理由记进操作日志 |  | 封禁要管理员 / `admin`，禁言要版主 / `moderate` |
 | DELETE | `/users/{user}/restriction` | 解除禁言或封禁<br>可附 `{ reason }`。没有被限制返回 `404 not_restricted` |  | 版主，解除封禁要管理员 / `moderate` |
@@ -87,7 +87,7 @@
 
 | 方法 | 路径 | 说明 | 对象 | 权限 |
 | --- | --- | --- | --- | --- |
-| GET | `/threads` | 帖子列表<br>每页 30 个，`limit` 可以改小。`board`、`tag`、`author`、`kind`、`view`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）、`unanswered`（没人回复的问答帖，收录来的也算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签筛选时不置顶。`lines=true` 时每个帖子带上 `line`，标题下的一句话 | [ListedThread](#listedthread) | 访客 |
+| GET | `/threads` | 帖子列表<br>每页 30 个，`limit` 可以改小。`board`、`tag`、`view`、`since`、`until`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）、`unanswered`（没人回复的问答帖，收录来的也算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`since`、`until`（Unix 秒，算 `[since, until)`）按这个列表排序的时间筛，热门按发布时间，`posted` 按自己在里面发言的时间。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签或时间筛选时不置顶。`lines=true` 时每个帖子带上 `line`，标题下的一句话 | [ListedThread](#listedthread) | 访客 |
 | POST | `/threads` | 发帖<br>`board`、`title`（4–80 个字）、`content`、`kind`（不带时用版块的默认类型）、`tags`（最多 5 个，只能用已有的）、`source` 和 `created_at`（api.md 2.5 节）、`anonymous`（楼主匿名）、`anonymous_replies`（楼主以外的人回复时匿名），后两个发出后不能改。`kind` 为 `poll` 时要带 `poll`（对象 PollInput），为 `lottery` 时要带 `lottery`（对象 LotteryInput）而且不能匿名，别的类型不能带；都是发出后不能改。L2 起才能发投票帖和抽奖帖（保研定位除外），否则返回 `403 level_required`。`kind` 为 `question` 时消耗 1 鼠币（总体设计 §8.17），不够返回 `403 coins_insufficient`；带 `source` 的不扣。只有版主能发的版块返回 `403 forbidden`。先审后发的版块里，版主以外的人发的帖子 `status` 为 `pending`，通过后才公开 | [ThreadDetail](#threaddetail) | 没被禁言的成员 / `act` |
 | GET | `/threads/new` | 某个时间以后的新话题，最热的在前<br>总体设计 §6.8。`since` 是 Unix 秒，最多往前 7 天。按回复数 × 2 + 赞数 + 浏览数 / 20 排，返回最热的 30 个和一共有几个，每个带 `line` | [ListedThread](#listedthread) | 访客 |
 | GET | `/threads/counts` | 当前范围里未读、待解答和待投票的帖子各有几个<br>`board`、`tag`，返回 `{ unread, unsolved, unvoted }` |  | 已登录 / `read` |
@@ -145,7 +145,7 @@
 
 | 方法 | 路径 | 说明 | 对象 | 权限 |
 | --- | --- | --- | --- | --- |
-| GET | `/search` | 搜索帖子和回复<br>`q`（最多 100 个字），筛选 `board`、`tag`、`author`（楼主）、`kind`（`discussion`、`question`）、`solved`（`true` 已解决，`false` 还在等回答的问答帖）、`since`（`week`、`month`、`year` 内发的）、`title_only=true`（只搜标题）；排序 `sort`：`relevance`（默认，相关度，旧的逐渐靠后）、`created`（最新发布）、`last_post`（最新回复）、`hot`（最热：回复数 × 2 + 赞数 + 浏览数 / 20）；`cursor`。每个帖子一条，带最相关的那一层（`post`：`id`、`floor`）和命中处前后的纯文本 `snippet`，每页 20 个。只有一个汉字时只搜标题。网页上搜的第一页记进数据页的搜索词（总体设计 §10.1） | [Thread](#thread) | 成员 / `read` |
+| GET | `/search` | 搜索帖子和回复<br>`q`（最多 100 个字），筛选 `board`、`tag`、`author`（楼主）、`kind`（`discussion`、`question`）、`solved`（`true` 已解决，`false` 还在等回答的问答帖）、`since`（`week`、`month`、`year` 内发的，或者 Unix 秒）、`until`（Unix 秒，这一刻以前发的）、`title_only=true`（只搜标题）；排序 `sort`：`relevance`（默认，相关度，旧的逐渐靠后）、`created`（最新发布）、`last_post`（最新回复）、`hot`（最热：回复数 × 2 + 赞数 + 浏览数 / 20）；`cursor`。每个帖子一条，带最相关的那一层（`post`：`id`、`floor`）和命中处前后的纯文本 `snippet`，每页 20 个。只有一个汉字时只搜标题。网页上搜的第一页记进数据页的搜索词（总体设计 §10.1） | [Thread](#thread) | 成员 / `read` |
 | GET | `/search/similar` | 相似问题<br>`text` 是一段提问原文（最多 2000 个字）；返回最相似的 5 个帖子和 0 到 1 之间的得分 `score` | [Thread](#thread) | 成员 / `read` |
 
 ## 上传
@@ -566,6 +566,7 @@
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `author?` | `UserBrief \| Anonymous \| null` | 访客只看得到标题的帖子为 null，`posters` 是空的，`line` 也为 null；登录的成员和 bot 总有 |
+| `listed_at?` | `number` | 自己最后读它的时间（`view=read`）或收藏它的时间（`view=bookmarked`） |
 
 ### Anonymous
 

@@ -3,6 +3,7 @@ import type { DB } from "../../../db/types.ts";
 import { GUEST } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
+import { inSpan, type Span } from "../../platform/span.ts";
 import { getBoard, getTagId } from "../boards/service.ts";
 import {
   listedThreads,
@@ -80,12 +81,20 @@ function unvoted(userId: number | null) {
 }
 
 // The threads someone started or replied in, deleted replies aside.
-function postedIn(userId: number | null) {
+function postedIn(userId: number | null, span: Span = {}) {
   return db
     .selectFrom("posts")
     .select("posts.thread_id")
     .where(sql<boolean>`posts.author_id = ${userId}`)
-    .where("posts.deleted_at", "is", null);
+    .where("posts.deleted_at", "is", null)
+    .where(inSpan(sql.ref("posts.created_at"), span));
+}
+
+// What each list goes by. The hot one is of threads started lately, and has an order of its own.
+function timeOf(view: ThreadView) {
+  if (view === "bookmarked") return "mine.bookmarked_at";
+  if (view === "read") return "mine.last_read_at";
+  return view === "created" || view === "hot" ? "threads.created_at" : "threads.last_post_at";
 }
 
 // A board and a tag to narrow a list to; either may be left out. Members are told the level a
@@ -134,6 +143,9 @@ export async function listPins(reach: number, ids: number[]) {
     .execute();
 }
 
+// Narrowed to a span, a list has what falls in it by the time it goes by; of `posted`, by when the
+// reader wrote there.
+//
 // Cursors: the last thread's ID for `created`, an offset for `hot`, otherwise the time the list
 // is ordered by (last activity, or when the reader bookmarked or last read it) in microseconds and
 // the ID. An ID or offset has at most 9 digits, as the integer it is compared with holds. The
@@ -149,17 +161,13 @@ export async function listThreads(
     view: ThreadView;
     cursor?: string;
     limit?: number;
-  },
+  } & Span,
 ) {
   const { view, cursor, limit = PAGE_SIZE } = filter;
   const scope = await scopeOf(reach, filter);
   const { board, tagId } = scope;
-  const time =
-    view === "bookmarked"
-      ? "mine.bookmarked_at"
-      : view === "read"
-        ? "mine.last_read_at"
-        : "threads.last_post_at";
+  const time = timeOf(view);
+  const spanned = filter.since !== undefined || filter.until !== undefined;
 
   let query = selectThreads(await listedThreads(reach), userId)
     // Microseconds, exact for PostgreSQL timestamps, unlike a JavaScript Date.
@@ -171,9 +179,11 @@ export async function listThreads(
       .where("threads.author_id", "=", filter.author)
       .where("threads.author_anonymous", "=", false);
   }
+  if (view !== "posted") query = query.where(inSpan(sql.ref(time), filter));
   // Pinned threads lead the first page of the latest list instead of taking their turn: site-wide
-  // ones on the home page, the board's own ones as well on a board page. Tag lists don't pin.
-  const pinFrom = view === "latest" && tagId === null ? (board ? 1 : 2) : null;
+  // ones on the home page, the board's own ones as well on a board page. Lists of a tag or a span
+  // of time don't pin.
+  const pinFrom = view === "latest" && tagId === null && !spanned ? (board ? 1 : 2) : null;
   const pinned =
     pinFrom !== null && cursor === undefined
       ? await query
@@ -207,7 +217,7 @@ export async function listThreads(
     if (view === "unread") query = query.where(UNREAD);
     if (view === "read") query = query.where("mine.last_read_at", "is not", null);
     if (view === "bookmarked") query = query.where("mine.bookmarked_at", "is not", null);
-    if (view === "posted") query = query.where("threads.id", "in", postedIn(userId));
+    if (view === "posted") query = query.where("threads.id", "in", postedIn(userId, filter));
     if (pinFrom !== null) query = query.where("threads.pinned", "<", pinFrom);
     query = query.orderBy(time, "desc").orderBy("threads.id", "desc");
     if (cursor !== undefined) {
