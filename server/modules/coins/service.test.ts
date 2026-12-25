@@ -109,7 +109,7 @@ function react(who: Who, postId: number, emoji: "heart" | "+1" = "heart") {
 describe("鼠币", () => {
   test("打开论坛和在群里发言，一天只算一次签到；群里的发言只认今天和昨天，冻结的账号不算", async () => {
     const member = await person();
-    await recordSeen(member.id);
+    await recordSeen(member.id, null);
     expect((await spoke(member.qq, 0)).status).toBe(200);
     expect(await ledger(member.id)).toEqual([
       { reason: "check_in", amount: 2, day: await day(TODAY) },
@@ -134,7 +134,7 @@ describe("鼠币", () => {
       .set({ member_status: "frozen" })
       .where("id", "=", gone.id)
       .execute();
-    await recordSeen(gone.id);
+    await recordSeen(gone.id, null);
     const rows = await db
       .selectFrom("coin_ledger")
       .innerJoin("users", "users.id", "coin_ledger.user_id")

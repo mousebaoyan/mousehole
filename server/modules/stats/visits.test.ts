@@ -129,9 +129,10 @@ describe("访问", () => {
     expect(after.devices.members).toContainEqual({ device: "Firefox · Linux", visits: 1 });
   });
 
-  test("爬虫、页面上的 fetcher、页面重新取数据和出错的页面不算浏览", async () => {
+  test("爬虫、预先加载、页面上的 fetcher、页面重新取数据和出错的页面不算浏览", async () => {
     await open(`/t/${thread}`, "10.0.0.3", "Mozilla/5.0 (compatible; Googlebot/2.1)");
     await open(`/t/${thread}`, "10.0.0.3", "ChatGPT-User/1.0");
+    await open(`/t/${thread}`, "10.0.0.3", DESKTOP, { "sec-purpose": "prefetch" });
     await open("/similar.data?text=1&_routes=routes/similar", "10.0.0.3", DESKTOP);
     await open(`/t/${thread}.data?_routes=routes/thread`, "10.0.0.3", DESKTOP, {
       referer: `${env.PUBLIC_URL}/t/${thread}`,

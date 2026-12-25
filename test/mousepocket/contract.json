@@ -6,6 +6,9 @@
     "GET /threads.items[] (Thread).line (ThreadLine).author (Writer).user_status (UserStatus).until isn't there",
     "GET /threads/new (NewThreads).items[] (Thread).author (Writer).user_status (UserStatus).until isn't there",
     "GET /threads/new (NewThreads).items[] (Thread).line (ThreadLine).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /threads/frequent.items[] (Frequent).thread (Thread).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /threads/frequent.items[] (Frequent).thread (Thread).line (ThreadLine).author (Writer).user_status (UserStatus).until isn't there",
+    "GET /threads/frequent.items[] (Frequent).thread (Thread).listed_at isn't there",
     "POST /threads (ThreadDetail).author (Writer).user_status (UserStatus).until isn't there",
     "POST /threads (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).user_status (UserStatus).until isn't there",
     "POST /threads (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
@@ -14,6 +17,10 @@
     "GET /threads/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).user_status (UserStatus).until isn't there",
     "GET /threads/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
     "GET /threads/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
+    "PATCH /threads/{} (ThreadDetail).author (Writer).user_status (UserStatus).until isn't there",
+    "PATCH /threads/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).user_status (UserStatus).until isn't there",
+    "PATCH /threads/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
+    "PATCH /threads/{} (ThreadDetail).lottery (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
     "GET /threads/{}/posts.items[] (Post).author (Writer).user_status (UserStatus).until isn't there",
     "GET /threads/{}/posts.items[] (Post).reply_to (ReplyTo).author (Writer).user_status (UserStatus).until isn't there",
     "GET /threads/{}/posts.items[] (Post).boosts[] (Boost).user (Writer).user_status (UserStatus).until isn't there",
@@ -26,6 +33,9 @@
     "DELETE /threads/{}/lottery/entry (Lottery).prizes[] (Prize).won_by[] (Writer).user_status (UserStatus).until isn't there",
     "DELETE /threads/{}/lottery/entry (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
     "DELETE /threads/{}/lottery/entry (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
+    "POST /threads/{}/lottery/cancel (Lottery).prizes[] (Prize).won_by[] (Writer).user_status (UserStatus).until isn't there",
+    "POST /threads/{}/lottery/cancel (Lottery).prizes[] (Prize).won_by[] (Writer).anonymous isn't there",
+    "POST /threads/{}/lottery/cancel (Lottery).prizes[] (Prize).won_by[] (Writer).number isn't there",
     "GET /threads/{}/lottery/entries.items[] (LotteryEntry).user (Writer).user_status (UserStatus).until isn't there",
     "GET /threads/{}/lottery/entries.items[] (LotteryEntry).user (Writer).anonymous isn't there",
     "GET /threads/{}/lottery/entries.items[] (LotteryEntry).user (Writer).number isn't there",
@@ -397,6 +407,12 @@
       }
     },
     {
+      "call": "POST /mail/clicks",
+      "body": {
+        "mail": "string"
+      }
+    },
+    {
       "call": "GET /stream",
       "query": {
         "app": "true"
@@ -442,6 +458,19 @@
         "since": "integer"
       },
       "answer": "NewThreads"
+    },
+    {
+      "call": "GET /threads/frequent",
+      "query": {
+        "tag?": "string",
+        "cursor?": "string"
+      },
+      "answer": {
+        "items": [
+          "Frequent"
+        ],
+        "next_cursor?": "string"
+      }
     },
     {
       "call": "POST /threads",
@@ -543,6 +572,16 @@
       "answer": "ThreadDetail"
     },
     {
+      "call": "PATCH /threads/{}",
+      "body": {
+        "title": "string",
+        "tags": [
+          "string"
+        ]
+      },
+      "answer": "ThreadDetail"
+    },
+    {
       "call": "DELETE /threads/{}"
     },
     {
@@ -613,6 +652,10 @@
     },
     {
       "call": "DELETE /threads/{}/lottery/entry",
+      "answer?": "Lottery"
+    },
+    {
+      "call": "POST /threads/{}/lottery/cancel",
       "answer?": "Lottery"
     },
     {
@@ -983,6 +1026,11 @@
       "key": "string",
       "moving?": "boolean"
     },
+    "Frequent": {
+      "thread": "Thread",
+      "askers": "integer",
+      "lead?": "string"
+    },
     "LevelItem": {
       "key": "string",
       "label": "string",
@@ -1141,6 +1189,7 @@
       "html?": "string",
       "via?": "string",
       "reply_to?": "ReplyTo",
+      "reply_count?": "integer",
       "like_count?": "integer",
       "reactions?": {
         "*": "integer"

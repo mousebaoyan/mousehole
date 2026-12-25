@@ -4,7 +4,7 @@ import type { DB } from "../../../db/types.ts";
 import type { Token, Viewer } from "../../platform/access.ts";
 import { dayStart, TODAY } from "../../platform/beijing.ts";
 import { db } from "../../platform/db.ts";
-import { type AppEnv, clientIp } from "../../platform/http.ts";
+import { type AppEnv, askedAhead, clientIp } from "../../platform/http.ts";
 import { pagePath } from "../../platform/page-path.ts";
 import { isApp } from "../auth/device.ts";
 import { type Kind, whatIsRead } from "./reads.ts";
@@ -89,7 +89,7 @@ export const logAccess = createMiddleware<AppEnv>(async (c, next) => {
       method: c.req.method,
       path: c.req.path,
       // The app says so of threads it fetches for the rows in sight (design §6.8).
-      ahead: c.req.header("sec-purpose") === "prefetch",
+      ahead: askedAhead(c),
     },
     c.res.status,
     { ip: clientIp(c), userAgent: c.req.header("user-agent") },

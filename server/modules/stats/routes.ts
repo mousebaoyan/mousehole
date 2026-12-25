@@ -6,6 +6,7 @@ import { env } from "../../platform/env.ts";
 import { recordClick, recordOpen } from "../../platform/mail.ts";
 import {
   type AppEnv,
+  askedAhead,
   clientIp,
   createRouter,
   errorResponse,
@@ -33,7 +34,7 @@ export const Range = z.coerce
 // what the pages' fetchers load, which `_routes` names, nor a page loading again after a change,
 // which it asks for itself.
 function openedPage(c: Context, referer: URL | null, fetched: Set<string>) {
-  if (c.req.method !== "GET" || c.res.status !== 200) return null;
+  if (c.req.method !== "GET" || c.res.status !== 200 || askedAhead(c)) return null;
   const url = new URL(c.req.url);
   if (isApp(c.req.header("user-agent")) && url.pathname.startsWith("/api/")) {
     return appPage(url.pathname);

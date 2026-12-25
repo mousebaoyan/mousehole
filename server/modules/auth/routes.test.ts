@@ -18,6 +18,15 @@ import { issueLoginLink } from "./service.ts";
 
 const api = testClient(app).api.v1;
 
+// As if they had last come two days ago.
+async function longAgo(userId: number) {
+  const last_seen_at = sql<Date>`now() - interval '2 days'`;
+  await db.updateTable("sessions").set({ last_seen_at }).where("user_id", "=", userId).execute();
+  await db.updateTable("users").set({ last_seen_at }).where("id", "=", userId).execute();
+  await db.deleteFrom("active_days").where("user_id", "=", userId).execute();
+  await db.deleteFrom("user_days").where("user_id", "=", userId).execute();
+}
+
 describe("登录链接", () => {
   test("只能用一次", async () => {
     const token = await issueLoginLink((await createUser()).id);
@@ -105,17 +114,31 @@ describe("会话", () => {
     expect(days).toBeGreaterThan(89.9);
   });
 
+  test("没有人看的请求只续期，不算来过：预先加载的、App 在后台取的、自己重连的事件流", async () => {
+    const userId = (await createUser()).id;
+    const cookie = await login(userId);
+    const daysVisited = async () =>
+      (await db.selectFrom("user_days").select("day").where("user_id", "=", userId).execute())
+        .length;
+
+    for (const [name, value] of [
+      ["sec-purpose", "prefetch"],
+      ["accept", "text/event-stream"],
+    ]) {
+      await longAgo(userId);
+      const res = await app.request("/api/v1/me", { headers: { cookie, [name]: value } });
+      expect(sessionCookie(res)).toBe(cookie);
+      expect(await daysVisited()).toBe(0);
+    }
+    // The login is as good as new, and so is their visit.
+    expect(sessionCookie(await api.me.$get({}, as(cookie)))).toBeUndefined();
+    expect(await daysVisited()).toBe(1);
+  });
+
   test("会话续期和另一处登录同时发生，都成功", async () => {
     const userId = (await createUser()).id;
     const cookie = await login(userId);
-    // The first visit of a day, long after the last one.
-    await db
-      .updateTable("sessions")
-      .set({ last_seen_at: sql`now() - interval '2 days'` })
-      .where("user_id", "=", userId)
-      .execute();
-    await db.deleteFrom("active_days").where("user_id", "=", userId).execute();
-    await db.deleteFrom("user_days").where("user_id", "=", userId).execute();
+    await longAgo(userId);
     const res = await inTurn(
       sql`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`,
       () => login(userId),

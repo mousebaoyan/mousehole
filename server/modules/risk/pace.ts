@@ -3,7 +3,7 @@ import { isoDay } from "../../platform/beijing.ts";
 import { db } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
-import type { AppEnv } from "../../platform/http.ts";
+import { type AppEnv, askedAhead } from "../../platform/http.ts";
 import { rateLimit } from "../../platform/rate-limit.ts";
 import { agentsToday, type Reading } from "./log.ts";
 import { whatIsRead } from "./reads.ts";
@@ -102,7 +102,7 @@ export const pace = createMiddleware<AppEnv>(async (c, next) => {
   const { kind, target } = given;
   if (kind === "thread" || kind === "post") {
     // The app fetches ahead for the rows in sight, which mustn't keep anyone from opening one.
-    const ahead = c.req.header("sec-purpose") === "prefetch" ? "ahead:" : "";
+    const ahead = askedAhead(c) ? "ahead:" : "";
     rateLimit(`floors:${ahead}${viewer.id}`, PER_MINUTE, 60_000);
   }
   if (viewer.by !== "agent") return next();

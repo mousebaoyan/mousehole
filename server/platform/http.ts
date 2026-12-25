@@ -172,6 +172,12 @@ export function requireWeb(c: Asking) {
   return c.var.viewer;
 }
 
+// Nobody is looking at it yet: a browser asks ahead for a page, and the phone app for the threads in
+// sight in a list, and for anything while it isn't on the screen (design §6.8).
+export function askedAhead(c: Pick<Asking, "req">) {
+  return c.req.header("sec-purpose") === "prefetch";
+}
+
 export function clientIp(c: Pick<Asking, "req">) {
   return c.req.header("x-real-ip") ?? null;
 }

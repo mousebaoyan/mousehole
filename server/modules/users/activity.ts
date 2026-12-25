@@ -6,7 +6,7 @@ import { checkIn } from "../coins/service.ts";
 import { recordEvent } from "../events/service.ts";
 import { RECENT_DAYS } from "../levels/rules.ts";
 import { recordActive } from "../stats/recording.ts";
-import { dayOf, TODAY } from "../../platform/beijing.ts";
+import { dayOf, isoDay, TODAY } from "../../platform/beijing.ts";
 import { isPublic } from "../threads/visibility.ts";
 
 // A day someone was active, in Beijing time: they visited, read, or had content synced from the
@@ -116,7 +116,13 @@ export async function recordLogin(trx: Transaction<DB>, userId: number, asPerson
   }
 }
 
-export async function recordSeen(userId: number) {
+const SEEN_AGAIN_MS = 60 * 60 * 1000;
+
+// They look at the site, having done so `before`: noted once an hour, and first thing in a day.
+export async function recordSeen(userId: number, before: Date | null) {
+  const now = new Date();
+  const lately = before !== null && now.getTime() - before.getTime() < SEEN_AGAIN_MS;
+  if (lately && isoDay(before) === isoDay(now)) return;
   await db.transaction().execute(async (trx) => {
     const days = await recordDay(trx, userId, "site");
     await trx.updateTable("users").set(seen(days)).where("id", "=", userId).execute();
