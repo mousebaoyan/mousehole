@@ -34,7 +34,7 @@ import {
 } from "./service.ts";
 import { resolveToken } from "./tokens.ts";
 import { UserRefSchema } from "../users/schemas.ts";
-import { deviceSummary } from "./device.ts";
+import { deviceSummary, saysAgent } from "./device.ts";
 
 const COOKIE = "session";
 // Held by the browser that asked for a login code, until the code is used or expires.
@@ -103,7 +103,7 @@ export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
   }
 
   const token = getCookie(c, COOKIE);
-  const found = token ? await resolveSession(token) : null;
+  const found = token ? await resolveSession(token, fromAgent(c)) : null;
   c.set("viewer", found?.viewer ?? null);
   c.set("sessionId", found?.id ?? null);
   await next();
@@ -115,8 +115,12 @@ export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
   else if (found.renewed) setSessionCookie(c, token);
 });
 
+function fromAgent(c: Context) {
+  return saysAgent(c.req.header("user-agent"), c.req.header("signature-agent"));
+}
+
 function client(c: Context) {
-  return { ip: clientIp(c), userAgent: c.req.header("user-agent") ?? "" };
+  return { ip: clientIp(c), userAgent: c.req.header("user-agent") ?? "", agent: fromAgent(c) };
 }
 
 const SessionSchema = z
@@ -128,6 +132,7 @@ const SessionSchema = z
     created_at: z.number(),
     last_seen_at: z.number(),
     current: z.boolean(),
+    agent: z.boolean().meta({ description: "由 AI 助手或脚本使用，按 Agent 限额" }),
   })
   .openapi("Session");
 
@@ -375,8 +380,9 @@ export const authRoutes = createRouter()
     async (c) => {
       const { viewer } = c.var;
       const sessions = await listSessions(viewer.id);
-      const items = sessions.map((s) => ({
+      const items = sessions.map(({ reader, ...s }) => ({
         ...s,
+        agent: reader === "agent",
         device: deviceSummary(s.user_agent),
         created_at: unix(s.created_at),
         last_seen_at: unix(s.last_seen_at),

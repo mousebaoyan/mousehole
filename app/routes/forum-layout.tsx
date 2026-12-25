@@ -1,5 +1,8 @@
-import { Outlet, type ShouldRevalidateFunctionArgs } from "react-router";
+import { useEffect } from "react";
+import { Outlet, type ShouldRevalidateFunctionArgs, useRevalidator } from "react-router";
+import { AGENT_READS_PER_DAY } from "../../server/modules/risk/rules.ts";
 import { apiContext } from "../api.server.ts";
+import { browserApi } from "~/browser-api";
 import { ComposerProvider } from "~/components/composer";
 import { ForumNav } from "~/components/forum-nav";
 import { PageTransition } from "~/components/page-transition";
@@ -41,15 +44,35 @@ export function shouldRevalidate({
   return defaultShouldRevalidate && (formMethod !== undefined || currentUrl.href === nextUrl.href);
 }
 
+// A browser that a program drives says so to its pages: what this login reads is an Agent's then.
+function useAdmitProgram(asPerson: boolean) {
+  const { revalidate } = useRevalidator();
+  useEffect(() => {
+    if (!navigator.webdriver || !asPerson) return;
+    void browserApi.me.reader.$put({ json: { reader: "agent" } }).then(revalidate);
+  }, [asPerson, revalidate]);
+}
+
 export default function ForumLayout({
   loaderData: { me, unread, banner, drafts },
 }: Route.ComponentProps) {
+  useAdmitProgram(me !== null && me.by !== "agent");
   return (
     // Someone signing in or out starts with nothing open.
     <ComposerProvider key={me?.id} drafts={drafts}>
       <SiteHeader me={me} unread={unread} />
       {banner && (
         <p className="bg-brand/10 px-4 py-2 text-center text-meta text-brand-strong">{banner}</p>
+      )}
+      {me?.by === "agent" && (
+        <p className="bg-warning/15 px-4 py-2 text-center text-meta">
+          此次登录由 AI 助手使用，每天最多读 {AGENT_READS_PER_DAY.thread} 个帖子。请改用 MCP
+          或令牌，见
+          <a href="/agent.md" className="text-link hover:underline">
+            接入说明
+          </a>
+          。如由本人浏览，请退出后重新登录
+        </p>
       )}
       <div className="mx-auto flex max-w-7xl gap-8 px-2 sm:px-5">
         <aside className="sticky top-14 hidden h-[calc(100svh-3.5rem)] w-52 shrink-0 overflow-y-auto py-6 [scrollbar-width:none] lg:block">

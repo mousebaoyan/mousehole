@@ -42,7 +42,8 @@ export function whatIsRead(
     const told = TOLD.exec(path);
     return told && { kind: "read", target: told[1] };
   }
-  if (method !== "GET") return null;
+  // Editing answers with what was edited.
+  if (method !== "GET" && method !== "PATCH") return null;
   for (const [pattern, kind] of GIVEN) {
     const found = pattern.exec(path);
     // A path without a group in its pattern has no target.

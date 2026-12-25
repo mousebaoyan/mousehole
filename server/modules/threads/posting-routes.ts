@@ -300,16 +300,22 @@ export const postingRoutes = createRouter()
       request: {
         params: IdParam,
         body: jsonBody(
-          z.object({
-            title: Title.optional(),
-            tags: Tags.optional(),
-            board: z.string().optional(),
-            pinned: z.number().int().min(0).max(2).optional(),
-            featured: z.boolean().optional(),
-            locked: z.boolean().optional(),
-            status: Status.optional(),
-            reason: Reason.optional(),
-          }),
+          z
+            .object({
+              title: Title.optional(),
+              tags: Tags.optional(),
+              board: z.string().optional(),
+              pinned: z.number().int().min(0).max(2).optional(),
+              featured: z.boolean().optional(),
+              locked: z.boolean().optional(),
+              status: Status.optional(),
+              reason: Reason.optional(),
+            })
+            // It answers with the thread, which isn't given to read for nothing.
+            .refine(
+              ({ reason: _reason, ...change }) => Object.keys(change).length > 0,
+              "未提供要修改的内容",
+            ),
         ),
       },
       responses: {

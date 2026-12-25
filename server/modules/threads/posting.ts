@@ -225,7 +225,7 @@ export async function createThread(
     await linkUploads(trx, opening.id, images);
     if (input.source) await linkSource(trx, input.source, thread.id, opening.id);
     // Posted from the composer; what a bot posts for them leaves their draft alone.
-    if (actor.via === "web") await discardDraft(trx, viewer.id, null);
+    if (actor.tokenId === null) await discardDraft(trx, viewer.id, null);
     await countActive(trx, actor, at);
     await setThreadTags(trx, thread.id, tagIds);
     await trx
@@ -290,7 +290,7 @@ export async function createPost(
   const status = statusFor(thread.review_mode, viewer);
   const id = await db.transaction().execute(async (trx) => {
     assertAllowed(threadRules.reply({ viewer, staff: false }, await lockThread(trx, threadId)));
-    if (actor.via === "web") await discardDraft(trx, viewer.id, threadId);
+    if (actor.tokenId === null) await discardDraft(trx, viewer.id, threadId);
     if (replyTo !== undefined) {
       const target = await trx
         .selectFrom("posts")

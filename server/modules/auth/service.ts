@@ -1,15 +1,15 @@
 import { html } from "hono/html";
-import type { Kysely, NotNull, Transaction } from "kysely";
+import { type Kysely, type NotNull, sql, type Transaction } from "kysely";
 import { randomInt } from "node:crypto";
 import type { DB } from "../../../db/types.ts";
-import { type Actor, restrictionOf, type Viewer } from "../../platform/access.ts";
+import { type Actor, type By, restrictionOf, type Viewer } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { LINE, mailPage, MUTED, TEAL } from "../../platform/mail-page.ts";
 import { sendMail } from "../../platform/mail.ts";
 import { rateLimit } from "../../platform/rate-limit.ts";
 import { getSettings } from "../../platform/settings.ts";
-import { SITE_NAME } from "../../platform/site.ts";
+import { type Role, SITE_NAME } from "../../platform/site.ts";
 import { hashToken, newToken } from "../../platform/tokens.ts";
 import { recordAudit } from "../audit/service.ts";
 import { bannedByRules } from "../risk/cases.ts";
@@ -29,7 +29,8 @@ const EMAIL_CODE_ATTEMPTS = 5;
 export const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 
-type Client = { ip: string | null; userAgent: string };
+// `agent`: the browser says itself that an Agent drives it (device.ts).
+type Client = { ip: string | null; userAgent: string; agent: boolean };
 
 function sixDigits() {
   return String(randomInt(1_000_000)).padStart(6, "0");
@@ -111,6 +112,7 @@ async function startSession(
       user_agent: client.userAgent,
       ip: client.ip,
       expires_at: new Date(Date.now() + SESSION_TTL_MS),
+      ...(client.agent && { reader: "agent" }),
     })
     .returning("id")
     .executeTakeFirstOrThrow();
@@ -118,22 +120,35 @@ async function startSession(
     userId,
     operatorId: null,
     tokenId: null,
-    via: "web",
+    via: client.agent ? "agent" : "web",
     ip: client.ip,
     userAgent: client.userAgent,
   };
-  await recordAudit(trx, actor, { action: "auth.login", data: { method, session: session.id } });
-  await recordLogin(trx, userId);
+  await recordAudit(trx, actor, {
+    action: "auth.login",
+    data: { method, session: session.id, ...(client.agent && { agent: true }) },
+  });
+  await recordLogin(trx, userId, !client.agent);
   return token;
 }
 
-export async function resolveSession(token: string) {
+// `agent`: the request says so itself. It counts for that request alone: an assistant may be at work
+// in the browser its owner uses, or a script have taken the cookie from there. The site's owner only
+// runs the system, with scripts too.
+function whoIsAt({ role, reader }: { role: Role; reader: string }, agent: boolean): By {
+  if (role === "owner") return "person";
+  if (agent || reader === "agent") return "agent";
+  return reader === "asked" ? "unsaid" : "person";
+}
+
+export async function resolveSession(token: string, agent: boolean) {
   const row = await db
     .selectFrom("sessions")
     .innerJoin("users", "users.id", "sessions.user_id")
     .select([
       "sessions.id",
       "sessions.last_seen_at",
+      "sessions.reader",
       "users.id as user_id",
       "users.role",
       "users.level",
@@ -153,14 +168,16 @@ export async function resolveSession(token: string) {
       .set({ last_seen_at: new Date(), expires_at: new Date(Date.now() + SESSION_TTL_MS) })
       .where("id", "=", row.id)
       .execute();
-    await recordSeen(row.user_id);
   }
+  const by = whoIsAt(row, agent);
+  if (renewed && by !== "agent") await recordSeen(row.user_id);
   const viewer: Viewer = {
     id: row.user_id,
     role: row.role,
     level: row.level,
     member_status: row.member_status,
     restriction: restrictionOf(row.restriction, row.restricted_until),
+    by,
   };
   return { id: row.id, viewer, renewed };
 }
@@ -168,7 +185,7 @@ export async function resolveSession(token: string) {
 export async function listSessions(userId: number) {
   return db
     .selectFrom("sessions")
-    .select(["id", "user_agent", "ip", "created_at", "last_seen_at"])
+    .select(["id", "user_agent", "ip", "created_at", "last_seen_at", "reader"])
     .where("user_id", "=", userId)
     .where("expires_at", ">", new Date())
     .orderBy("last_seen_at", "desc")
@@ -178,6 +195,38 @@ export async function listSessions(userId: number) {
 // Whether the phone this session is on shows notifications, for mail to wait for it (design §6.8).
 export async function setNotifies(sessionId: number, notifies: boolean) {
   await db.updateTable("sessions").set({ notifies }).where("id", "=", sessionId).execute();
+}
+
+// Has whoever is at these logins say whether an Agent is; not again for a day once a person has.
+// Whether any was asked.
+export async function askReader(trx: Transaction<DB>, sessionIds: number[]) {
+  const asked = await trx
+    .updateTable("sessions")
+    .set({ reader: "asked", reader_since: sql<Date>`now()` })
+    .where("id", "in", sessionIds)
+    .where(
+      sql<boolean>`(reader = 'unasked' OR reader = 'person' AND reader_since < now() - interval '1 day')`,
+    )
+    .returning("id")
+    .execute();
+  return asked.length > 0;
+}
+
+// What they said. An Agent's login stays one until it is made anew, and a person's word is only
+// taken when it was asked for. Null when it changes nothing.
+export async function setReader(
+  trx: Transaction<DB>,
+  sessionId: number,
+  reader: "person" | "agent",
+) {
+  const said = await trx
+    .updateTable("sessions")
+    .set({ reader, reader_since: sql<Date>`now()` })
+    .where("id", "=", sessionId)
+    .where("reader", reader === "agent" ? "<>" : "=", reader === "agent" ? "agent" : "asked")
+    .returning("user_agent")
+    .executeTakeFirst();
+  return said ? deviceSummary(said.user_agent) : null;
 }
 
 // Logging out, or signing another device out; `logout` tells the two apart in the audit log.

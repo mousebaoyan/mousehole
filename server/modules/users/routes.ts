@@ -1,7 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { readFile } from "node:fs/promises";
-import { reachOf, type Restriction, restrictionOf } from "../../platform/access.ts";
+import { BYS, reachOf, type Restriction, restrictionOf } from "../../platform/access.ts";
 import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import {
@@ -43,6 +43,10 @@ const MeSchema = z
     member_status: z.enum(MEMBER_STATUSES),
     restriction: RestrictionSchema.meta({
       description: "禁言（mute）或封禁（ban）和到期时间，没有为 null",
+    }),
+    by: z.enum(BYS).meta({
+      description:
+        "谁在用：person 本人；agent 是 Agent，用令牌或在 AI 助手的浏览器里；unsaid 还没确认，`PUT /me/reader` 之前看不了内容（总体设计 §10.2）",
     }),
     activated: z.boolean(),
     coins: z.number().meta({ description: "鼠币余额" }),
@@ -432,6 +436,7 @@ export const usersRoutes = createRouter()
         {
           ...profile,
           restriction: restrictionJson(viewer.restriction),
+          by: viewer.by,
           activated: activated_at !== null,
           coins,
           counts: { ...mine, badges },

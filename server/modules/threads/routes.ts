@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { GUEST, type Reader, type Token } from "../../platform/access.ts";
+import { GUEST, inPerson, type Reader, type Token } from "../../platform/access.ts";
 import { env } from "../../platform/env.ts";
 import {
   actorOf,
@@ -322,11 +322,11 @@ export const threadsRoutes = createRouter()
       const { viewer, token } = c.var;
       const reader = readerOf(c);
       const thread = await getThread(id, reader);
-      // People reading, not bots fetching.
+      // People reading, not bots and Agents fetching.
       // Requests from inside the server, such as the guest page cache refreshing a page, have
       // no reader to count.
       const counted = viewer ? `u${viewer.id}` : clientIp(c);
-      if (!token && counted !== null) recordView(id, counted);
+      if (inPerson(viewer, token) && counted !== null) recordView(id, counted);
       // Its author and moderators decide on changes suggested for it.
       const decides = viewer !== null && (reader.staff || viewer.id === thread.author_id);
       const summarized = await threadSummary(id, reader);

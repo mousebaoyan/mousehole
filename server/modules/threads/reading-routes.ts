@@ -12,7 +12,7 @@ export const readingRoutes = createRouter()
       path: "/threads/{id}/read",
       summary: "记录阅读",
       description:
-        "`{ floors: [[1, 20], [480, 495]], seconds: 95 }`，读过的楼层区间（含两端）并入已读，超出楼层数的部分不算；自己看不到的楼层（待审核、已隐藏），读过它后面的一楼或者读到能看到的最后一楼时一并算读过，但不计入阅读统计；`seconds` 计入阅读时间，单次最多算 120 秒，也不超过距上次上报或访问过去的秒数。说的是新读到的楼层的通知（回复、@、新楼层、新帖这几类）一并标为已读。只有网页上报，见总体设计 §8.9，bot 调用返回 `403`",
+        "`{ floors: [[1, 20], [480, 495]], seconds: 95 }`，读过的楼层区间（含两端）并入已读，超出楼层数的部分不算；自己看不到的楼层（待审核、已隐藏），读过它后面的一楼或者读到能看到的最后一楼时一并算读过，但不计入阅读统计；`seconds` 计入阅读时间，单次最多算 120 秒，也不超过距上次上报或访问过去的秒数。说的是新读到的楼层的通知（回复、@、新楼层、新帖这几类）一并标为已读。只有网页上报，见总体设计 §8.9，bot 调用返回 `403`；AI 助手在浏览器里读的不记",
       request: {
         params: IdParam,
         body: jsonBody(
@@ -37,6 +37,8 @@ export const readingRoutes = createRouter()
     }),
     async (c) => {
       const { viewer } = c.var;
+      // What an Agent reads in a browser the person hasn't, as with a token (design §6.7).
+      if (viewer.by === "agent") return c.body(null, 204);
       const { floors, seconds } = c.req.valid("json");
       const reach = reachOf(viewer, c.var.token);
       await recordReading(viewer, reach, c.req.valid("param").id, floors, seconds);

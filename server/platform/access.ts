@@ -17,6 +17,11 @@ export function restrictionOf(type: "mute" | "ban" | null, until: Date | null): 
   return { type, until };
 }
 
+// Who is at it (design §10.2): the person, or an Agent of theirs, with a token or in a browser it
+// drives. `unsaid`: they read as no person does, and have yet to say which.
+export const BYS = ["person", "agent", "unsaid"] as const;
+export type By = (typeof BYS)[number];
+
 // Who a request acts as: a session's user, or for a bot the member in X-Act-As, else the
 // bot's own account.
 export type Viewer = {
@@ -26,6 +31,7 @@ export type Viewer = {
   level: number;
   member_status: MemberStatus;
   restriction: Restriction;
+  by: By;
 };
 
 // What a request with a bearer token adds on top of the viewer: a bot's, which may act for
@@ -85,8 +91,8 @@ export function checkPermission(
   archived = false,
 ) {
   if (!viewer) throw new AppError(401, "unauthorized", "请先登录");
-  if (token?.kind === "member" && !MEMBER_SCOPES.has(need)) {
-    throw new AppError(403, "forbidden", "版主和管理员的操作只能在网页上进行");
+  if (viewer.by === "agent" && !MEMBER_SCOPES.has(need)) {
+    throw new AppError(403, "forbidden", "版主和管理员的操作只能由本人在网页上进行");
   }
   if (token && !hasScope(token.scopes, need)) {
     throw new AppError(403, "scope_missing", `该 token 无 ${need} 权限`);
@@ -154,6 +160,11 @@ export function reachOf(viewer: Viewer | null, token: Token | null) {
   return STAFF.includes(viewer.role) || viewer.role === "bot" ? EVERY_BOARD : viewer.level;
 }
 
+// Whether the person is there themselves: what is counted of people leaves the bot and Agents out.
+export function inPerson(viewer: Viewer | null, token: Token | null) {
+  return token === null && viewer?.by !== "agent";
+}
+
 // Muted members still read, bookmark and follow, but don't post, reply, edit, react or boost.
 export function assertNotMuted(viewer: Viewer) {
   const r = viewer.restriction;
@@ -162,8 +173,8 @@ export function assertNotMuted(viewer: Viewer) {
   throw new AppError(403, "muted", `你已被禁言${until}`);
 }
 
-export function assertAgentMayPost(viewer: Viewer, token: Token | null) {
-  if (token?.kind !== "member" || reaches(viewer, AGENT_POSTING_LEVEL)) return;
+export function assertAgentMayPost(viewer: Viewer) {
+  if (viewer.by !== "agent" || reaches(viewer, AGENT_POSTING_LEVEL)) return;
   throw new AppError(
     403,
     "level_required",

@@ -117,6 +117,7 @@ export default function App() {
 const TITLES: Partial<Record<number, string>> = {
   403: "无访问权限",
   404: "页面不存在",
+  429: "暂时无法查看",
 };
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {

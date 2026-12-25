@@ -8,6 +8,7 @@ const member: Viewer = {
   level: 0,
   member_status: "member",
   restriction: null,
+  by: "person",
 };
 const moderator: Viewer = {
   id: 2,
@@ -15,6 +16,7 @@ const moderator: Viewer = {
   level: 0,
   member_status: "member",
   restriction: null,
+  by: "person",
 };
 const botAccount: Viewer = {
   id: 9,
@@ -22,6 +24,7 @@ const botAccount: Viewer = {
   level: 0,
   member_status: "member",
   restriction: null,
+  by: "person",
 };
 
 function bot(change: Partial<Extract<Token, { kind: "bot" }>> = {}): Token {

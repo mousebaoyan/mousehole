@@ -5,15 +5,19 @@ import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { log } from "../../platform/log.ts";
 import { getSettings, type Settings } from "../../platform/settings.ts";
+import { recordAudit } from "../audit/service.ts";
+import { askReader, setReader } from "../auth/service.ts";
 import { saveChange, saveLift } from "../moderation/service.ts";
 import { findUserId, userBriefs } from "../users/service.ts";
 import { addNote, clearCase, openCaseOf } from "./cases.ts";
-import { flushAccess } from "./log.ts";
+import { countAsAgent, findAgent, readersSince } from "./log.ts";
 import { numbersOf } from "./numbers.ts";
-import { judge, merged, MOST_BANS, saidOf, type Tripped } from "./rules.ts";
+import { countToo } from "./pace.ts";
+import { AGENT_RULES, judge, merged, MOST_BANS, saidOf, type Tripped } from "./rules.ts";
 
-// 风控 (design §10.2): whoever reads as no person does is banned at once, whoever comes near it is
-// watched, and what it rests on is kept for when they appeal.
+// 风控 (design §10.2): whoever comes near reading as no person does is asked whether it is them or an
+// Agent, and watched; whoever goes on past it is banned at once. What it rests on is kept for when
+// they appeal.
 
 export const CASE_STATUSES = ["banned", "watched", "cleared"] as const;
 export type CaseStatus = (typeof CASE_STATUSES)[number];
@@ -38,18 +42,20 @@ async function lockPerson(trx: Transaction<DB>, userId: number) {
 
 // Every few seconds: writes out what was asked for since, and judges those who asked.
 export async function watchReaders() {
-  const readers = await flushAccess();
+  const readers = await readersSince();
   const { risk } = await getSettings();
   if (!risk.enabled) return;
-  for (const userId of readers) {
-    if (judge(await numbersOf(userId), risk.limits).length > 0) await takeNote(userId, risk);
+  for (const [userId, logins] of readers) {
+    if (judge(await numbersOf(userId), risk.limits).length === 0) continue;
+    await takeNote(userId, [...logins], risk);
   }
 }
 
 // Bans someone past the higher limits, if the rules may ban them: not staff, whom only the owner
 // deals with, nor anyone an admin has said to trust; nor one more after so many, which would rather
-// be a limit that doesn't fit, or an app that reads ahead, than crawlers. Whoever isn't is watched.
-async function takeNote(userId: number, risk: Settings["risk"]) {
+// be a limit that doesn't fit, or an app that reads ahead, than crawlers. Whoever isn't is watched,
+// and those at the `logins` they are reading by have to say who they are before they read on.
+async function takeNote(userId: number, logins: number[], risk: Settings["risk"]) {
   const banned = await db.transaction().execute(async (trx) => {
     const person = await lockPerson(trx, userId);
     if (person.role === "bot" || person.role === "owner") return null;
@@ -63,13 +69,9 @@ async function takeNote(userId: number, risk: Settings["risk"]) {
     const tripped = judge(await numbersOf(userId, trx), risk.limits);
     if (tripped.length === 0) return null;
     const over = tripped.filter((t) => t.level === "ban");
+    const held = person.role === "user" && !(await isTrusted(trx, userId));
     const ban =
-      risk.ban &&
-      over.length > 0 &&
-      person.role === "user" &&
-      !person.banned &&
-      !(await isTrusted(trx, userId)) &&
-      (await bansToday(trx)) < MOST_BANS;
+      risk.ban && over.length > 0 && held && !person.banned && (await bansToday(trx)) < MOST_BANS;
     const caseId = await saveCase(trx, userId, merged(open?.tripped ?? [], tripped), ban);
     if (ban) {
       const reason = over.map(saidOf).join("；");
@@ -78,9 +80,46 @@ async function takeNote(userId: number, risk: Settings["risk"]) {
       return reason;
     }
     if (!open) await addNote(trx, caseId, null, "watch", tripped.map(saidOf).join("；"));
+    // How much an Agent read is no reason to ask the person.
+    const asks = held && logins.length > 0 && tripped.some((t) => !AGENT_RULES.has(t.rule));
+    if (asks && (await askReader(trx, logins))) {
+      await addNote(trx, caseId, null, "note", "已请 TA 确认是本人还是 AI 助手");
+    }
     return null;
   });
   if (banned !== null) log("warn", "Banned for how they read", { user: userId, reason: banned });
+}
+
+// Whoever is at a login says it is an Agent, asked or not, or that it is the person, once asked. What
+// this login has read is an Agent's then. The case stays for an admin to close: closing one starts
+// the person's own numbers anew, which nobody may bring about by saying so.
+export async function sayReader(actor: Actor, sessionId: number, reader: "person" | "agent") {
+  if (reader === "person") {
+    await writeDown(actor, sessionId, reader);
+    return;
+  }
+  await countToo(actor.userId, await findAgent(() => writeDown(actor, sessionId, reader)));
+}
+
+// What this makes an Agent's of today's reading.
+async function writeDown(actor: Actor, sessionId: number, reader: "person" | "agent") {
+  return db.transaction().execute(async (trx) => {
+    await lockPerson(trx, actor.userId);
+    const device = await setReader(trx, sessionId, reader);
+    if (device === null) return [];
+    await recordAudit(trx, actor, {
+      action: "auth.reader",
+      target_type: "session",
+      target_id: sessionId,
+      data: { reader, device },
+    });
+    const agents = reader === "agent" ? await countAsAgent(trx, sessionId) : [];
+    const open = await openCaseOf(trx, actor.userId);
+    if (!open) return agents;
+    const said = reader === "person" ? "由本人浏览" : "由 AI 助手浏览，此次登录改按 Agent 计算";
+    await addNote(trx, open.id, null, "note", `在 ${device} 上确认${said}`);
+    return agents;
+  });
 }
 
 async function bansToday(trx: Transaction<DB>) {

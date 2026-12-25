@@ -17,7 +17,15 @@ import { getSettings } from "../../platform/settings.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { getCase, listRequests } from "./evidence.ts";
 import { limitsOf, RULE_KEYS, RULES, type Tripped } from "./rules.ts";
-import { banByHand, CASE_STATUSES, clear, countUnseen, listCases, noteOn } from "./service.ts";
+import {
+  banByHand,
+  CASE_STATUSES,
+  clear,
+  countUnseen,
+  listCases,
+  noteOn,
+  sayReader,
+} from "./service.ts";
 
 const Status = z.enum(CASE_STATUSES).meta({
   description: "banned：已封禁；watched：观察中，只超过了提醒线；cleared：已解封或确认正常",
@@ -89,6 +97,7 @@ const CaseSchema = CaseBriefSchema.omit({ seen: true }).extend({
     z.object({
       session_id: z.number().nullable().meta({ description: "哪次登录；通过 Agent 的为 null" }),
       token: z.string().nullable().meta({ description: "Agent 的令牌名" }),
+      agent: z.boolean().meta({ description: "按 Agent 计算的：用令牌，或在 AI 助手的浏览器里" }),
       ip: Address,
       device: z.string(),
       user_agent: z.string(),
@@ -131,6 +140,7 @@ const RequestSchema = z.object({
   ip: Address,
   device: z.string(),
   token: z.string().nullable(),
+  agent: z.boolean(),
   method: z.string(),
   path: z.string(),
   status: z.number(),
@@ -159,6 +169,7 @@ const CSV_COLUMNS = [
   "地址",
   "设备",
   "令牌",
+  "Agent",
   "方法",
   "路径",
   "状态",
@@ -178,6 +189,25 @@ function csvTime(at: Date) {
 }
 
 export const riskRoutes = createRouter()
+  .openapi(
+    createRoute(may.onWeb.read, {
+      method: "put",
+      path: "/me/reader",
+      summary: "说明这次登录是本人还是 Agent 在用",
+      description:
+        "`{ reader }`。翻得不像真人时，这次登录取内容会得到 `403 reader_unsaid`，说明后才能继续：`person` 本人，一天内不再问；`agent` 是 AI 助手或自动化程序，没问也可以说，这次登录读过的都改按 Agent 计算，直到重新登录（总体设计 §10.2）",
+      request: { body: jsonBody(z.object({ reader: z.enum(["person", "agent"]) })) },
+      responses: { 204: { description: "已记下" }, 401: errorResponse("未登录") },
+    }),
+    async (c) => {
+      const { viewer, sessionId } = c.var;
+      // Only a login is on the web, and each has its ID.
+      if (sessionId !== null) {
+        await sayReader(actorOf(c, viewer), sessionId, c.req.valid("json").reader);
+      }
+      return c.body(null, 204);
+    },
+  )
   .openapi(
     createRoute(may.onWeb.admin, {
       method: "get",
@@ -353,6 +383,7 @@ export const riskRoutes = createRouter()
             ip: address(r.ip),
             device: r.device,
             token: r.token,
+            agent: r.agent,
             method: r.method,
             path: r.path,
             status: r.status,
@@ -392,6 +423,7 @@ export const riskRoutes = createRouter()
               address(r.ip) ?? "",
               r.device,
               r.token ?? "",
+              r.agent ? "是" : "",
               r.method,
               r.path,
               String(r.status),

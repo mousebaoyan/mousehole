@@ -23,7 +23,7 @@ const OPENED = sql`kind = 'thread' AND NOT ahead`;
 export async function numbersOf(userId: number, executor: Kysely<DB> = db): Promise<Numbers> {
   const { rows } = await sql<Numbers>`
     WITH log AS (
-      SELECT at, kind, target, thread_id, ahead, old, ip, token_id IS NULL AS own
+      SELECT at, kind, target, thread_id, ahead, old, ip, NOT agent AS own
       FROM access_log
       WHERE user_id = ${userId} AND status < 400 AND at > greatest(
         now() - interval '30 days',

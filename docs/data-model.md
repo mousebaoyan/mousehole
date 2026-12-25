@@ -37,6 +37,7 @@
 表：`sessions`、`login_tickets`、`email_codes`、`api_tokens`、`idempotency_keys`、`oauth_clients`、`oauth_codes`。
 
 - 邮件验证码每人一条，重发就覆盖。每次校验在同一条 `UPDATE` 里累加 `attempts` 并取出验证码，第 5 次之后作废，并发校验也不会多试。
+- `sessions.reader`：这次登录是本人还是 Agent 在用（总体设计 [§6.7](design.md#67-agent-和自家应用)、[§10.2](design.md#102-风控)）。`unasked` 没问过，`asked` 问了还没回答，回答前取不到内容，`person` 说是本人，一天内不再问，`agent` 是 Agent，直到重新登录；`reader_since` 是从什么时候起。
 - `sessions.notifies`：这台手机弹通知（鼠兜，[总体设计 §6.8](design.md#68-鼠兜安卓-app)），`last_seen_at` 在 3 天内的，提醒邮件先等它。
 - 登录票据用完立即删除。过期的口令票据在申请新口令时顺手删掉，这样表不会变大，旧口令也能再被抽到；过期的链接票据由定时任务清理。口令票据创建时 `user_id` 为空，bot 确认后填入，浏览器换到会话后删除。
 - `api_tokens` 存 bot token 和成员的令牌（[总体设计 §6.7](design.md#67-agent-和自家应用)），`user_id` 是以谁的身份操作：账号是 `bot` 角色的是 bot token，其余是成员的令牌。`last_used_at` 最多一分钟写一次。
@@ -224,7 +225,7 @@
 
 规则和用法见[总体设计 §10.2](design.md#102-风控)。
 
-- `access_log` 登录的人每次请求一行，由 `risk` 模块在进程内攒着，每 15 秒写一次：`session_id`、`token_id` 是来自哪次登录、哪个令牌，不设外键，封禁后那两行就没了；`kind` 和 `target` 是读了什么（`thread`、`post`、`user`、一页列表 `list`、找人 `lookup`，或上报阅读的 `read`，见 `modules/risk/reads.ts`）和它的编号，按请求里写的存，个人主页可能是 `qq:号码`，列表和找人的为空；`thread_id` 是读的哪个帖子，单独取楼层的也有；`old` 是那个帖子当时已经 7 天没有新回复；`ahead` 是鼠兜为列表里看得见的帖子预先加载的。`path` 不带查询串和通行码，最多 200 字。规则按 `access_log_user`（`user_id, at`）数最近 30 天；每天清掉 30 天前的，没处理完的记录和处理完不到半年的记录用到的除外。
+- `access_log` 登录的人每次请求一行，由 `risk` 模块在进程内攒着，每 15 秒写一次：`session_id`、`token_id` 是来自哪次登录、哪个令牌，不设外键，封禁后那两行就没了；`kind` 和 `target` 是读了什么（`thread`、`post`、`user`、一页列表 `list`、找人 `lookup`，或上报阅读的 `read`，见 `modules/risk/reads.ts`）和它的编号，按请求里写的存，个人主页可能是 `qq:号码`，列表和找人的为空；`thread_id` 是读的哪个帖子，单独取楼层的也有；`old` 是那个帖子当时已经 7 天没有新回复；`ahead` 是鼠兜为列表里看得见的帖子预先加载的；`agent` 是 Agent 的，用令牌或在浏览器里，和本人的分开数。`path` 不带查询串和通行码，最多 200 字。规则按 `access_log_user`（`user_id, at`）数最近 30 天；每天清掉 30 天前的，没处理完的记录和处理完不到半年的记录用到的除外。
 - `risk_cases` 一条记录是一个人的一次异常，同一个人同时只有一条没处理完的（部分唯一索引）。`status`：`watched` 只过了提醒线，`banned` 封禁了，`cleared` 解封或确认正常；`tripped` 是过了的线 `[{ rule, level, value, limit }]`，每条规则留到过的最高值。它的依据是这个人从上一条的 `cleared_at` 到自己的 `cleared_at` 之间的日志，只按时间分，不在日志上记是哪一条的：每行日志只属于一条记录，什么时候写进来都一样。`cleared_at` 之前的日志不再计入规则；`trusted` 是处理时选了以后不再自动封禁；`seen_at` 是管理员第一次打开的时间。
 - `risk_notes` 每条记录的经过：进入观察、封禁、处理和记下的申诉，`author_id` 为空的是系统自动做的。
 - 登录和这次登录带来的请求靠操作日志里 `auth.login` 的 `data->>'session'` 对上。

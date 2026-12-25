@@ -103,7 +103,7 @@ describe("访问", () => {
     const { id } = await createUser();
     const member = as(await login(id));
     await open("/", "10.0.0.2", LINUX);
-    await open("/settings", "10.0.0.2", LINUX, member.headers);
+    await open("/settings", "10.0.0.2", LINUX, { cookie: member.headers.cookie });
     await flushVisits();
 
     expect(await visitsFrom("10.0.0.1")).toEqual([

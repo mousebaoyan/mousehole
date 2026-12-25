@@ -23,6 +23,7 @@ export default [
     route("login/link", "routes/login-link.tsx"),
     route("unsubscribe", "routes/unsubscribe.tsx"),
     route("oauth/authorize", "routes/oauth-authorize.tsx"),
+    route("who", "routes/who.tsx"),
   ]),
   // For fetchers on the forum's pages.
   route("similar", "routes/similar.ts"),

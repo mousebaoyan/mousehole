@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { expect, test, type Page } from "@playwright/test";
+import { chromium, expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { BASE, SERVER_ENV } from "./env.ts";
 
@@ -423,4 +423,45 @@ test("刚写的草稿，马上退出登录或者发布中关掉标签页，都�
   await tab.close();
   await page.reload();
   await expect(page.getByText("发布中关掉的")).toBeVisible();
+});
+
+// As the rules do of whoever reads as no person does.
+async function askEveryone() {
+  const db = new Client({ connectionString: SERVER_ENV.DATABASE_URL });
+  await db.connect();
+  await db.query("UPDATE sessions SET reader = 'asked'");
+  await db.end();
+}
+
+test("翻得不像真人的先确认：说是本人的回到原来的页面，说是 AI 助手的按上限接着看", async ({
+  page,
+}) => {
+  await signIn(page, ["--qq", "10001"]);
+  const { thread_id } = await threadWithTypos(20005, "who");
+  const title = page.getByRole("heading", { name: "有错字的帖子" });
+
+  await askEveryone();
+  await page.goto(`/t/${thread_id}?floor=2`);
+  await expect(page.getByRole("heading", { name: "请确认浏览者" })).toBeVisible();
+  await page.getByRole("button", { name: "我是真人，继续浏览" }).click();
+  await expect(title).toBeVisible();
+  expect(new URL(page.url()).search).toBe("?floor=2");
+
+  // Also on the way to another page.
+  await askEveryone();
+  await page.getByRole("link", { name: "网速慢" }).first().click();
+  await page.getByRole("button", { name: "我是 AI 助手，按上限继续" }).click();
+  await page.waitForURL("/b/slow");
+  await expect(page.getByText("此次登录由 AI 助手使用")).toBeVisible();
+});
+
+test("由程序控制的浏览器，登录后按 Agent 算，页面上说明怎么接入", async () => {
+  // Without what the others start with to pass for people.
+  const browser = await chromium.launch({ args: [] });
+  const page = await browser.newPage({ baseURL: BASE });
+  await page.goto("/login");
+  await expect(page.getByText("AI 助手请勿在此登录")).toBeVisible();
+  await signIn(page, ["--qq", "10002"]);
+  await expect(page.getByText("此次登录由 AI 助手使用")).toBeVisible();
+  await browser.close();
 });

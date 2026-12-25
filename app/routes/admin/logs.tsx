@@ -16,6 +16,7 @@ const ACTIONS: Record<string, string> = {
   "auth.login": "登录",
   "auth.logout": "退出",
   "auth.session_end": "让设备下线",
+  "auth.reader": "确认浏览者",
   "auth.code_confirm": "确认登录口令",
   "auth.link_issue": "签发登录链接",
   "auth.authorize": "登录应用",

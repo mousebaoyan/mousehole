@@ -63,6 +63,7 @@ async function asked(userId: number, rows: Asked[]) {
         user_agent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/156.0.0.0",
         session_id: r.agent ? null : 1,
         token_id: r.agent ? 1 : null,
+        agent: r.agent ?? false,
         method: "GET",
         path: "/t/1",
         status: 200,
@@ -101,6 +102,7 @@ function asks(userId: number, path: string) {
     level: 1,
     member_status: "member" as const,
     restriction: null,
+    by: "person" as const,
   };
   recordAccess({ viewer, sessionId: null, token: null }, { method: "GET", path }, 200, {
     ip: "10.0.0.1",
