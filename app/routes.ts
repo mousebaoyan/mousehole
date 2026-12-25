@@ -4,7 +4,7 @@ export default [
   layout("routes/forum-layout.tsx", [
     index("routes/home.tsx"),
     route("b/:slug", "routes/board.tsx"),
-    route("t/:id", "routes/thread.tsx"),
+    route("t/:id/:pass?", "routes/thread.tsx"),
     route("t/:id/merge", "routes/thread-merge.tsx"),
     route("my/:list", "routes/my-threads.tsx"),
     route("u/:id", "routes/user.tsx"),

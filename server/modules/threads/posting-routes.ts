@@ -250,7 +250,7 @@ export const postingRoutes = createRouter()
       limitBot(c);
       const reach = reachOf(viewer, c.var.token);
       const thread = await createThread(actorOf(c, viewer), viewer, reach, c.req.valid("json"));
-      return c.json(threadDetailJson(thread, whoIs(c, viewer)), 201);
+      return c.json(threadDetailJson(thread, whoIs(c, viewer), c.var.token), 201);
     },
   )
   .openapi(
@@ -331,7 +331,7 @@ export const postingRoutes = createRouter()
         Object.keys(change).length === 0
           ? await getThread(id, readerOf(c))
           : await editThread(actorOf(c, viewer), viewer, readerOf(c), id, change);
-      return c.json(threadDetailJson(thread, whoIs(c, viewer)), 200);
+      return c.json(threadDetailJson(thread, whoIs(c, viewer), c.var.token), 200);
     },
   )
   .openapi(

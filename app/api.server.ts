@@ -1,7 +1,8 @@
 import { hc } from "hono/client";
-import { createContext, data } from "react-router";
+import { createContext, data, redirect } from "react-router";
 import { app, type ApiType } from "../server/app.ts";
 import { asVisitor, type Visitor } from "../server/modules/auth/routes.ts";
+import { loginPath } from "./login.ts";
 
 const FORWARDED = ["cookie", "user-agent", "x-real-ip", "origin"];
 
@@ -33,6 +34,11 @@ type Failed = { ok: false; status: number; json(): Promise<{ error: { message: s
 // A failed call for the page's error boundary: the API's message, with its status.
 export async function apiError(res: Failed) {
   return data((await res.json()).error.message, { status: res.status });
+}
+
+// A guest where only members go: to log in, and back here.
+export function toLogin(request: Request) {
+  return redirect(loginPath(new URL(request.url)));
 }
 
 // A failed call as an action answers its form.

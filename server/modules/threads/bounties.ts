@@ -1,8 +1,8 @@
 import { sql, type ExpressionBuilder } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { db } from "../../platform/db.ts";
-import { env } from "../../platform/env.ts";
 import { BOUNTY_DAYS } from "../coins/rules.ts";
+import { passLink } from "./passes.ts";
 import { isPublic } from "./visibility.ts";
 
 // Bounties (design §8.19): questions and 保研定位 asked on the forum that nobody else answered for
@@ -97,7 +97,7 @@ export async function listBounties(since: Date, until: Date) {
   return rows.map((r) => ({
     thread: { id: r.id, title: r.title, kind: r.kind },
     board: { slug: r.slug, name: r.name },
-    url: `${env.PUBLIC_URL}/t/${r.id}`,
+    url: passLink(r.id),
     until: r.until,
   }));
 }

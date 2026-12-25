@@ -64,6 +64,15 @@ export const ThreadSchema = z
   })
   .openapi("Thread");
 
+// As the lists of threads show one. A guest finds threads on them that only members may open, with
+// nothing told of who wrote them (design §8.10).
+export const ListedThreadSchema = ThreadSchema.extend({
+  author: WriterSchema.nullable().meta({
+    description:
+      "访客只看得到标题的帖子为 null，`posters` 是空的，`line` 也为 null；登录的成员和 bot 总有",
+  }),
+}).openapi("ListedThread");
+
 type ThreadItem = NonNullable<ReturnType<Awaited<ReturnType<typeof threadsByIds>>["get"]>>;
 
 function bountyUntil(started: Date | null) {

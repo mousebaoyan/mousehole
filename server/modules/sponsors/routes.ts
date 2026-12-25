@@ -167,21 +167,21 @@ export const sponsorsRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute(may.guest, {
+    createRoute(may.member, {
       method: "get",
       path: "/sponsorships",
       summary: "感谢墙",
-      description:
-        "确认过的赞助，最近登记的在前，每页 50 条，`cursor`。设了不给访客看的人，访客拿到的没有 TA 的那条",
+      description: "确认过的赞助，最近登记的在前，每页 50 条，`cursor`",
       request: { query: Page },
       responses: {
-        200: jsonResponse("设了不给访客看的人，访客拿到的没有 TA 的那条", pageOf(ThanksSchema)),
+        200: jsonResponse("确认过的赞助", pageOf(ThanksSchema)),
+        401: errorResponse("未登录"),
+        403: errorResponse("不是成员"),
         400: errorResponse("cursor 不对"),
       },
     }),
     async (c) => {
-      const guest = !isMember(c.var.viewer, c.var.token);
-      const page = await listThanks(guest, c.req.valid("query").cursor);
+      const page = await listThanks(c.req.valid("query").cursor);
       const user = await userBriefs(page.rows.map((r) => r.user_id));
       return c.json(
         {

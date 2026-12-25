@@ -48,7 +48,7 @@ type UserPost = InferResponseType<Api["users"][":user"]["posts"]["$get"], 200>["
 };
 type Person = NonNullable<LoaderData["people"]>[number];
 
-export type ProfileUser = Extract<LoaderData["user"], { members_only: false }>;
+export type ProfileUser = LoaderData["user"];
 
 // Their threads, floors, badges and the rest, a tab at a time.
 export function ProfileLists({
@@ -65,8 +65,8 @@ export function ProfileLists({
   now,
 }: Omit<LoaderData, "user" | "showcase" | "progress"> & { user: ProfileUser }) {
   const me = useMe();
-  // Members only, and only when they show them; theirs to themselves always.
-  const relationsShown = user.relations_public === true || me?.id === user.id;
+  // Only when they show them; theirs to themselves always.
+  const relationsShown = user.relations_public || me?.id === user.id;
   const { stats } = user;
   const tabCounts: Partial<Record<Tab, number>> = {
     threads: stats.threads,

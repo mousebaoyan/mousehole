@@ -1,9 +1,19 @@
 import { hc } from "hono/client";
 import type { ApiType } from "../server/app.ts";
 
+// A thread opened by a link from the bot has a pass at the end of its address, which what the page
+// asks for next needs too (design §8.10).
+function withPass(init?: RequestInit) {
+  const address = /^\/t\/(\d+)\/([^/]+)$/.exec(location.pathname);
+  if (!address) return init;
+  const headers = new Headers(init?.headers);
+  headers.set("x-pass", `${address[1]}.${address[2]}`);
+  return { ...init, headers };
+}
+
 // Resolves once the whole answer is here, so reading it can't fail halfway.
 async function fetchWhole(input: RequestInfo | URL, init?: RequestInit) {
-  const res = await fetch(input, init);
+  const res = await fetch(input, withPass(init));
   await res.clone().arrayBuffer();
   return res;
 }

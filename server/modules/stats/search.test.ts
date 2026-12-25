@@ -23,9 +23,9 @@ beforeAll(async () => {
   );
 });
 
-// As a browser at an address, or with a session's or bot's headers.
-function from(ip: string, headers: Record<string, string> = {}) {
-  return { headers: { "x-real-ip": ip, "user-agent": BROWSER, ...headers } };
+// In a browser, with a session's or a bot's headers.
+function browser(headers: Record<string, string>) {
+  return { headers: { "x-real-ip": "10.0.0.1", "user-agent": BROWSER, ...headers } };
 }
 
 async function search(q: string, who: { headers: Record<string, string> }, more = {}) {
@@ -33,26 +33,24 @@ async function search(q: string, who: { headers: Record<string, string> }, more 
   expect(res.status).toBe(200);
 }
 
-test("记网页上搜的词：每人每天每个词一次，不记 bot、站长、爬虫和翻页；搜不到的另外数", async () => {
+test("记网页上搜的词：每人每天每个词一次，不记 bot、站长和翻页；搜不到的另外数", async () => {
   const member = (await createUser()).id;
-  const signedIn = { headers: { ...from("10.0.0.9").headers, ...as(await login(member)).headers } };
+  const one = browser(as(await login(member)).headers);
+  const other = browser(as(await login((await createUser()).id)).headers);
   const { token } = await createBotToken(
     { userId: member, operatorId: null, tokenId: null, via: "web", ip: null, userAgent: null },
     { name: "插件", botQq: nextQq(), scopes: ["read"] },
   );
-  const owner = await ownerSession();
 
-  await search("夏令营", from("10.0.0.1"));
-  await search("夏令营", from("10.0.0.1"), { sort: "created" });
-  await search(" 夏令营 ", from("10.0.0.2"));
-  await search("夏令营", signedIn);
-  await search("夏令营", from("10.0.0.9"));
-  await search("夏令营", from("10.0.0.3", { authorization: `Bearer ${token}` }));
-  await search("夏令营", { headers: { ...from("10.0.0.4").headers, ...owner.headers } });
-  await search("夏令营", from("10.0.0.5", { "user-agent": "Googlebot/2.1" }));
-  await search("夏令营", from("10.0.0.6"), { cursor: "20" });
-  await search("Summer  CAMP", from("10.0.0.1"));
-  await search("summer camp", from("10.0.0.2"));
+  await search("夏令营", one);
+  await search("夏令营", one, { sort: "created" });
+  await search(" 夏令营 ", other);
+  await search("夏令营", browser(admin.headers));
+  await search("夏令营", browser({ authorization: `Bearer ${token}` }));
+  await search("夏令营", browser((await ownerSession()).headers));
+  await search("预推免", one, { cursor: "20" });
+  await search("Summer  CAMP", one);
+  await search("summer camp", other);
   await db
     .insertInto("search_terms")
     .values({
@@ -67,7 +65,7 @@ test("记网页上搜的词：每人每天每个词一次，不记 bot、站长�
   if (!res.ok) throw new Error(`status ${res.status}`);
   expect((await res.json()).searches).toEqual({
     most: [
-      { term: "夏令营", searches: 4 },
+      { term: "夏令营", searches: 3 },
       { term: "summer camp", searches: 2 },
     ],
     unfound: [{ term: "summer camp", searches: 2 }],

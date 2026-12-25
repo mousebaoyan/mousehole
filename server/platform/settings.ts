@@ -33,8 +33,8 @@ const SmtpSchema = z.object({ accounts: z.array(SmtpAccountSchema).default([]) }
 const SiteSchema = z.object({
   // One line across the top of every forum page; empty shows none.
   banner: z.string().default(""),
-  // QQ numbers show to members and bots; this shows them to guests as well.
-  qq_public: z.boolean().default(false),
+  // Guests are shown the titles of threads in members' boards, which they can't open (design §8.10).
+  guest_titles: z.boolean().default(true),
   // AI summaries of busy threads show on their pages, and the bot plugin is given threads to
   // write them for (design §8.18).
   summaries: z.boolean().default(false),

@@ -6,10 +6,11 @@ import { acceptedEncoding } from "./compress.ts";
 // Pages as guests see them, kept briefly so a link shared in the group is rendered once rather
 // than for each reader (design §11.3): a thread for 10 seconds, a list for 30, page data for
 // navigating between them likewise. A stale page is still served while it renders afresh in the
-// background. Pages are kept compressed, as sent, with the headers that went with them: the
+// background, for as long again: past that it may show what guests can't see any more. Pages are
+// kept compressed, as sent, with the headers that went with them: the
 // CSP's nonce among them matches the scripts in the page.
 const PAGES: [RegExp, number][] = [
-  [/^\/t\/\d+(?:\.data)?$/, 10_000],
+  [/^\/t\/\d+(?:\/\w+)?(?:\.data)?$/, 10_000],
   [/^\/(?:_root\.data|b\/[a-z0-9-]+(?:\.data)?)?$/, 30_000],
 ];
 
@@ -21,6 +22,7 @@ type Page = {
   headers: Headers;
   body: Uint8Array<ArrayBuffer>;
   staleAt: number;
+  goneAt: number;
   refreshing: boolean;
 };
 
@@ -47,7 +49,7 @@ export function guestPages<E extends object>(server: Hono<E>, onHit: (c: Context
     const url = new URL(c.req.url);
     const key = `${encoding} ${url.pathname}${url.search}`;
     const page = pages.get(key);
-    if (page && !refreshes.has(c.req.raw)) {
+    if (page && page.goneAt > Date.now() && !refreshes.has(c.req.raw)) {
       onHit(c);
       pages.delete(key);
       pages.set(key, page);
@@ -68,6 +70,7 @@ export function guestPages<E extends object>(server: Hono<E>, onHit: (c: Context
     // A page gone or changed to something not to keep, such as a hidden thread, goes.
     if (
       c.res.status !== 200 ||
+      c.res.headers.get("cache-control") === "no-store" ||
       c.res.headers.has("set-cookie") ||
       c.res.headers.get("content-encoding") !== encoding
     ) {
@@ -81,6 +84,7 @@ export function guestPages<E extends object>(server: Hono<E>, onHit: (c: Context
       headers: new Headers(c.res.headers),
       body,
       staleAt: Date.now() + ttl,
+      goneAt: Date.now() + 2 * ttl,
       refreshing: false,
     });
     const oldest = pages.keys().next().value;

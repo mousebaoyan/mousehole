@@ -1,7 +1,8 @@
 import { z } from "@hono/zod-openapi";
-import { isMember, reachOf } from "../../platform/access.ts";
+import { GUEST, isMember, reachOf, type Viewer } from "../../platform/access.ts";
 import {
   authorize,
+  authorizeToSee,
   createRouter,
   errorResponse,
   IntParam,
@@ -10,7 +11,7 @@ import {
   unix,
   UnixSecondsParam,
 } from "../../platform/http.ts";
-import { createRoute, may } from "../../platform/route.ts";
+import { createRoute, may, only } from "../../platform/route.ts";
 import { summaryLeads } from "../summaries/service.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { assertRelationsShown, relationsShown } from "../users/relations.ts";
@@ -25,7 +26,7 @@ import {
   type ThreadView,
   VIEWS,
 } from "./lists.ts";
-import { threadJson, ThreadSchema } from "./schemas.ts";
+import { ListedThreadSchema, threadJson, ThreadSchema } from "./schemas.ts";
 import { likeTallies, listLikedPosts, listUserPosts, topPosts } from "./user-posts.ts";
 
 // A floor in lists of someone's posts: what it says, where and when.
@@ -86,12 +87,23 @@ const Lines = z
   .transform((v) => v === "true")
   .meta({ description: "每个帖子带上标题下的一句话" });
 
-async function linesOf(threads: { id: number }[], reach: number) {
-  const lines = await threadLines(
-    threads.map((t) => t.id),
-    reach,
+// A list as the reader may see it: of threads for members, a guest gets the title and nothing of who
+// wrote or what was said (design §8.10).
+async function listJson(
+  threads: Awaited<ReturnType<typeof listNewThreads>>["items"],
+  viewer: Viewer | null,
+  reach: number,
+  withLines: boolean,
+) {
+  const opens = new Set(
+    threads.filter((t) => reach !== GUEST || t.board_visibility === "public").map((t) => t.id),
   );
-  return (id: number) => ({ line: lines.get(id) ?? null });
+  const lines = withLines ? await threadLines([...opens], reach) : null;
+  return threads.map((t) => ({
+    ...threadJson(t, viewer !== null),
+    ...(!opens.has(t.id) && { author: null, posters: [] }),
+    ...(lines && { line: lines.get(t.id) ?? null }),
+  }));
 }
 
 export const listRoutes = createRouter()
@@ -106,7 +118,10 @@ export const listRoutes = createRouter()
         query: ThreadListQuery.extend({ lines: Lines }),
       },
       responses: {
-        200: jsonResponse("每页最多 30 个；最新列表的第一页先列置顶的帖子", pageOf(ThreadSchema)),
+        200: jsonResponse(
+          "每页最多 30 个；最新列表的第一页先列置顶的帖子",
+          pageOf(ListedThreadSchema),
+        ),
         401: errorResponse("自己的列表要先登录"),
         403: errorResponse("等级不够看这个版块（level_required），message 里有要几级"),
         404: errorResponse("版块或标签不存在"),
@@ -117,8 +132,7 @@ export const listRoutes = createRouter()
       const viewer = OWN_VIEWS.has(query.view) ? authorize(c, "read") : c.var.viewer;
       const reach = reachOf(viewer, c.var.token);
       const page = await listThreads(reach, viewer?.id ?? null, query);
-      const line = query.lines ? await linesOf(page.items, reach) : null;
-      const items = page.items.map((t) => ({ ...threadJson(t, viewer !== null), ...line?.(t.id) }));
+      const items = await listJson(page.items, viewer, reach, query.lines);
       return c.json({ items, next_cursor: page.next_cursor }, 200);
     },
   )
@@ -133,7 +147,7 @@ export const listRoutes = createRouter()
       responses: {
         200: jsonResponse(
           "最热的 30 个，和一共有几个",
-          z.object({ items: z.array(ThreadSchema), total: z.number() }),
+          z.object({ items: z.array(ListedThreadSchema), total: z.number() }),
         ),
       },
     }),
@@ -142,15 +156,11 @@ export const listRoutes = createRouter()
       const reach = reachOf(viewer, token);
       const since = new Date(c.req.valid("query").since * 1000);
       const { total, items } = await listNewThreads(reach, viewer?.id ?? null, since);
-      const line = await linesOf(items, reach);
-      return c.json(
-        { total, items: items.map((t) => ({ ...threadJson(t, viewer !== null), ...line(t.id) })) },
-        200,
-      );
+      return c.json({ total, items: await listJson(items, viewer, reach, true) }, 200);
     },
   )
   .openapi(
-    createRoute(may.guest, {
+    createRoute(only("成员、本人", may.read), {
       method: "get",
       path: "/users/{user}/threads",
       summary: "某人发过的帖子，最新的在前",
@@ -160,24 +170,25 @@ export const listRoutes = createRouter()
         query: z.object({ cursor: z.string().optional() }),
       },
       responses: {
-        200: jsonResponse("帖子", pageOf(ThreadSchema)),
+        200: jsonResponse("帖子", pageOf(ListedThreadSchema)),
+        401: errorResponse("未登录"),
+        403: errorResponse("不是成员，看的又不是自己"),
         404: errorResponse("用户不存在"),
       },
     }),
     async (c) => {
       const author = await findUserId(c.req.valid("param").user);
+      authorizeToSee(c, author);
       const { viewer, token } = c.var;
-      const page = await listThreads(reachOf(viewer, token), viewer?.id ?? null, {
-        author,
-        view: "created",
-        cursor: c.req.valid("query").cursor,
-      });
-      const items = page.items.map((t) => threadJson(t, viewer !== null));
+      const reach = reachOf(viewer, token);
+      const { cursor } = c.req.valid("query");
+      const page = await listThreads(reach, viewer.id, { author, view: "created", cursor });
+      const items = await listJson(page.items, viewer, reach, false);
       return c.json({ items, next_cursor: page.next_cursor }, 200);
     },
   )
   .openapi(
-    createRoute(may.guest, {
+    createRoute(only("成员、本人", may.read), {
       method: "get",
       path: "/users/{user}/posts",
       summary: "某人的回复，最新的在前",
@@ -195,11 +206,14 @@ export const listRoutes = createRouter()
       },
       responses: {
         200: jsonResponse("回复", pageOf(UserPostSchema)),
+        401: errorResponse("未登录"),
+        403: errorResponse("不是成员，看的又不是自己"),
         404: errorResponse("用户不存在"),
       },
     }),
     async (c) => {
       const author = await findUserId(c.req.valid("param").user);
+      authorizeToSee(c, author);
       const { solved, cursor } = c.req.valid("query");
       const reach = reachOf(c.var.viewer, c.var.token);
       const page = await listUserPosts(reach, author, { solved: solved === "true", cursor });
@@ -248,7 +262,7 @@ export const listRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute(may.guest, {
+    createRoute(only("成员、本人", may.read), {
       method: "get",
       path: "/users/{user}/summary",
       summary: "某人的概要：获赞最多的楼层，和谁互相常赞",
@@ -264,15 +278,18 @@ export const listRoutes = createRouter()
             liked: z.array(PersonCountSchema).nullable(),
           }),
         ),
+        401: errorResponse("未登录"),
+        403: errorResponse("不是成员，看的又不是自己"),
         404: errorResponse("用户不存在"),
       },
     }),
     async (c) => {
       const { viewer, token } = c.var;
       const userId = await findUserId(c.req.valid("param").user);
+      authorizeToSee(c, userId);
       const reach = reachOf(viewer, token);
       const top_posts = (await topPosts(reach, userId)).map(userPostJson);
-      if (!viewer || !isMember(viewer, token) || !(await relationsShown(viewer.id, userId))) {
+      if (!isMember(viewer, token) || !(await relationsShown(viewer.id, userId))) {
         return c.json({ top_posts, likers: null, liked: null }, 200);
       }
       const { likers, liked } = await likeTallies(reach, userId);
@@ -309,7 +326,7 @@ export const listRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute(may.guest, {
+    createRoute(may.member, {
       method: "get",
       path: "/threads/frequent",
       summary: "高频问题",
@@ -343,6 +360,8 @@ export const listRoutes = createRouter()
             next_cursor: z.string().nullable(),
           }),
         ),
+        401: errorResponse("未登录"),
+        403: errorResponse("不是成员"),
         404: errorResponse("标签不存在"),
       },
     }),
@@ -350,7 +369,7 @@ export const listRoutes = createRouter()
       const { viewer, token } = c.var;
       const reach = reachOf(viewer, token);
       const [page, topics] = await Promise.all([
-        listFrequent(reach, viewer?.id ?? null, c.req.valid("query")),
+        listFrequent(reach, viewer.id, c.req.valid("query")),
         frequentTopics(reach),
       ]);
       const leads = await summaryLeads(
@@ -358,7 +377,7 @@ export const listRoutes = createRouter()
         reach,
       );
       const items = page.items.map((t) => ({
-        thread: threadJson(t, viewer !== null),
+        thread: threadJson(t, true),
         askers: t.askers,
         lead: leads.get(t.id) ?? null,
       }));
@@ -366,12 +385,16 @@ export const listRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute(may.guest, {
+    createRoute(may.member, {
       method: "get",
       path: "/threads/frequent/count",
       summary: "高频问题有几个",
       description: "返回 `{ count }`，只数能打开的",
-      responses: { 200: jsonResponse("数量", z.object({ count: z.number() })) },
+      responses: {
+        200: jsonResponse("数量", z.object({ count: z.number() })),
+        401: errorResponse("未登录"),
+        403: errorResponse("不是成员"),
+      },
     }),
     async (c) => {
       const { viewer, token } = c.var;

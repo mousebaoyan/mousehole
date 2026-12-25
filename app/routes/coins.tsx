@@ -1,6 +1,6 @@
-import { Link, redirect } from "react-router";
+import { Link } from "react-router";
 import { cn } from "~/cn";
-import { apiContext } from "../api.server.ts";
+import { apiContext, toLogin } from "../api.server.ts";
 import type { ReactNode } from "react";
 import {
   CalendarCheck,
@@ -49,7 +49,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     api.me.coins.$get({ query: { cursor: search.get("cursor") ?? undefined } }),
     api.coins.leaderboard.$get({ query: { period } }),
   ]);
-  if (!ledger.ok) return redirect("/login");
+  if (!ledger.ok) return toLogin(request);
   return {
     period,
     ledger: await ledger.json(),

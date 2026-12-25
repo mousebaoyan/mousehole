@@ -49,12 +49,14 @@ const DEMO_BOARDS = [
     color: "#55625f",
     description: "站务公告与规则",
     post_role: "moderator",
+    visibility: "public",
   },
   {
     slug: "qa",
     name: "保研问答",
     color: "#e07b53",
     description: "定位、材料、流程等问题",
+    visibility: "members",
     default_kind: "question",
   },
   {
@@ -62,15 +64,29 @@ const DEMO_BOARDS = [
     name: "经验分享",
     color: "#5e9a6f",
     description: "夏令营、预推免与上岸复盘",
+    visibility: "members",
   },
   {
     slug: "deadlines",
     name: "通知与截止日期",
     color: "#d29b2f",
     description: "各院校通知与报名截止时间",
+    visibility: "members",
   },
-  { slug: "schools", name: "院校交流", color: "#5a7fa6", description: "院校、导师与方向的选择" },
-  { slug: "chat", name: "闲聊", color: "#ad7a9f", description: "保研之外的日常" },
+  {
+    slug: "schools",
+    name: "院校交流",
+    color: "#5a7fa6",
+    description: "院校、导师与方向的选择",
+    visibility: "members",
+  },
+  {
+    slug: "chat",
+    name: "闲聊",
+    color: "#ad7a9f",
+    description: "保研之外的日常",
+    visibility: "members",
+  },
 ];
 
 const DEMO_TAGS = {
@@ -439,13 +455,6 @@ async function demo() {
     board.status === 201 || board.status === 409,
     `HTTP ${board.status}`,
   );
-  const asGuest = await call(`/boards/${slug}`, { token: null });
-  const asBot = await call(`/boards/${slug}`);
-  check(
-    "访客看不到仅成员版块，有 read 范围的 bot 看得到",
-    asGuest.status === 404 && asBot.status === 200,
-    `访客 ${asGuest.status}，bot ${asBot.status}`,
-  );
 
   // A member's message turned into a thread; a retry with the same key must not post twice.
   const post = {
@@ -460,6 +469,12 @@ async function demo() {
     "代成员发帖，同一个幂等键重试不会重复发",
     thread.status === 201 && field(retried.data, "id") === threadId,
     `帖子 ${threadId}`,
+  );
+  const asGuest = await call(`/threads/${threadId}`, { token: null });
+  check(
+    "仅成员版块的帖子，访客打不开，只得到标题",
+    asGuest.status === 401 && field(asGuest.data, "title") === "群里转来的问题",
+    `HTTP ${asGuest.status}`,
   );
   const floors = await call(`/threads/${threadId}/posts`);
   const opening = Fields.array().parse(field(floors.data, "items")).at(0);

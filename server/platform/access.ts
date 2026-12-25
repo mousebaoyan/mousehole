@@ -135,8 +135,9 @@ export function checkOwner(viewer: Viewer | null, token: Token | null) {
 }
 
 // Who is reading, for what they may open: boards within their reach; content waiting for
-// review or hidden shows to moderators, and to its author.
-export type Reader = { reach: number; id: number | null; staff: boolean };
+// review or hidden shows to moderators, and to its author. `pass` is the thread that the link they
+// followed opens to them besides (threads/passes.ts).
+export type Reader = { reach: number; id: number | null; staff: boolean; pass?: number | null };
 
 // Who may see members-only boards and what is in them; everyone else gets the public site.
 export function isMember(viewer: Viewer | null, token: Token | null) {

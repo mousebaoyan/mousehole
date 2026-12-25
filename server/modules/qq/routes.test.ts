@@ -6,6 +6,7 @@ import { as, createUser, login, nextQq } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
 import { createBotToken } from "../auth/tokens.ts";
+import { passLink } from "../threads/passes.ts";
 
 const api = testClient(app).api.v1;
 
@@ -406,7 +407,7 @@ describe("提问在论坛上的新回答", () => {
     });
     expect(item.thread.created_at).toBeGreaterThanOrEqual(since);
     expect(item.thread.created_at).toBeLessThanOrEqual(justNow() + 2);
-    expect(item.url).toMatch(new RegExp(`/t/${threadId}\\?floor=${first}$`));
+    expect(item.url).toBe(passLink(threadId, first));
     expect(await answers(threadId, since, since + 1)).toEqual([]);
 
     const discussion = await ask(asker, "discussion");

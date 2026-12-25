@@ -7,7 +7,7 @@ import { countFrequent } from "./frequent.ts";
 
 const api = testClient(app).api.v1;
 
-// Askers a–d, and x and y who answer.
+// Askers a–d, x and y who answer, and a newcomer below the inner board's level.
 const people: Record<string, ReturnType<typeof as>> = {};
 const ids: Record<string, number> = {};
 
@@ -91,10 +91,11 @@ async function question(
 beforeAll(async () => {
   const admin = as(await login((await createUser("admin")).id));
   for (const name of ["a", "b", "c", "d", "x", "y"]) {
-    people[name] = as(await login((await createUser()).id));
+    people[name] = as(await login((await createUser("user", 2)).id));
   }
+  people.newcomer = as(await login((await createUser()).id));
   await api.boards.$post({ json: { slug: "faq", name: "问答" } }, admin);
-  await api.boards.$post({ json: { slug: "inner", name: "内部", visibility: "members" } }, admin);
+  await api.boards.$post({ json: { slug: "inner", name: "内部", read_level: 2 } }, admin);
   for (const tag of [
     { name: "夏令营", kind: "topic" as const },
     { name: "预推免", kind: "topic" as const },
@@ -291,7 +292,7 @@ beforeAll(async () => {
   await countFrequent();
 }, 60_000);
 
-async function frequent(query: { tag?: string }, who?: (typeof people)[string]) {
+async function frequent(query: { tag?: string }, who: (typeof people)[string]) {
   const res = await api.threads.frequent.$get({ query }, who);
   if (!res.ok) throw new Error(`status ${res.status}`);
   return res.json();
@@ -311,14 +312,14 @@ describe("高频问题", () => {
   });
 
   test("只列、只数看的人能打开的，话题标签按其中的帖子数排，院校和方向不列", async () => {
-    const guest = await frequent({});
-    expect(guest.items.map((i) => i.thread.id)).toEqual([
+    const seen = await frequent({}, people.newcomer);
+    expect(seen.items.map((i) => i.thread.id)).toEqual([
       ids.four,
       ids.masked,
       ids.midnight,
       ids.three,
     ]);
-    expect(guest.topics).toEqual([
+    expect(seen.topics).toEqual([
       { name: "夏令营", count: 2 },
       { name: "预推免", count: 1 },
     ]);
@@ -326,11 +327,11 @@ describe("高频问题", () => {
       { name: "夏令营", count: 3 },
       { name: "预推免", count: 1 },
     ]);
-    expect(await (await api.threads.frequent.count.$get()).json()).toEqual({ count: 4 });
-    expect(await (await api.threads.frequent.count.$get({}, people.x)).json()).toEqual({
-      count: 5,
-    });
-    const tagged = await frequent({ tag: "预推免" });
+    const count = async (who: (typeof people)[string]) =>
+      (await api.threads.frequent.count.$get({}, who)).json();
+    expect(await count(people.newcomer)).toEqual({ count: 4 });
+    expect(await count(people.x)).toEqual({ count: 5 });
+    const tagged = await frequent({ tag: "预推免" }, people.newcomer);
     expect(tagged.items.map((i) => i.thread.id)).toEqual([ids.three]);
   });
 

@@ -3,7 +3,7 @@ import { Search as SearchIcon, Snowflake, X } from "~/components/icons";
 import { pageTitle } from "~/share-meta";
 import { Fragment } from "react";
 import { Form, Link } from "react-router";
-import { apiContext, apiError } from "../api.server.ts";
+import { apiContext, apiError, toLogin } from "../api.server.ts";
 import { cn } from "~/cn";
 import { BoardBadge } from "~/components/board-badge";
 import { Dot, FILTER, FilterMenu } from "~/components/filter-menu";
@@ -89,6 +89,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   if (filters.type === "users") {
     const res =
       q === "" ? null : await api.users.search.$get({ query: { q: q.slice(0, 30), cursor } });
+    if (res?.status === 401) return toLogin(request);
     if (res && !res.ok) throw await apiError(res);
     const page = res ? await res.json() : { items: [], next_cursor: null };
     return {
@@ -117,6 +118,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
         }),
     filters.author === "" ? null : api.users[":user"].$get({ param: { user: filters.author } }),
   ]);
+  if (res?.status === 401) return toLogin(request);
   if (res && !res.ok) throw await apiError(res);
   const page = res ? await res.json() : { items: [], next_cursor: null };
   return {

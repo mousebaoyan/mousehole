@@ -1,7 +1,7 @@
 import { PenSquare, Reply, Trash2 } from "~/components/icons";
 import { pageTitle } from "~/share-meta";
-import { Form, redirect, useNavigate } from "react-router";
-import { apiContext } from "../api.server.ts";
+import { Form, useNavigate } from "react-router";
+import { apiContext, toLogin } from "../api.server.ts";
 import { useComposer } from "~/components/composer";
 import { Button } from "~/components/ui/button";
 import { confirmSubmit } from "~/components/ui/dialog";
@@ -12,9 +12,9 @@ export function meta() {
   return [{ title: pageTitle("草稿") }];
 }
 
-export async function loader({ context }: Route.LoaderArgs) {
+export async function loader({ request, context }: Route.LoaderArgs) {
   const res = await context.get(apiContext).me.drafts.$get();
-  if (!res.ok) return redirect("/login");
+  if (!res.ok) return toLogin(request);
   return { drafts: (await res.json()).items, now: unixNow() };
 }
 

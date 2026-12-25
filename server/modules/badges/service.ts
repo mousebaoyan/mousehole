@@ -1,7 +1,7 @@
 import { sql, type NotNull, type Transaction } from "kysely";
 import { DatabaseError } from "pg";
 import type { DB } from "../../../db/types.ts";
-import { GUEST, type Actor } from "../../platform/access.ts";
+import type { Actor } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
 import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
@@ -10,7 +10,7 @@ import { readable } from "../boards/service.ts";
 import { recordEvent } from "../events/service.ts";
 import { notifyBadges } from "../notifications/service.ts";
 import { dropRevokedBadge } from "../users/settings.ts";
-import { shownToGuests, userBriefs } from "../users/service.ts";
+import { userBriefs } from "../users/service.ts";
 import type { EVENT_FRAMES } from "../users/customization.ts";
 import { GROUPINGS, haveOf, RULES } from "./rules.ts";
 import { isShown } from "../threads/visibility.ts";
@@ -200,9 +200,8 @@ export async function listBadges(viewerId: number | null) {
 
 const HOLDERS_PAGE = 50;
 
-// One badge and who has it, latest first; `cursor` is how many were shown. Guests don't see
-// those who keep their content from them.
-export async function getBadge(id: number, viewerId: number | null, reach: number, cursor: number) {
+// One badge and who has it, latest first; `cursor` is how many were shown.
+export async function getBadge(id: number, viewerId: number, cursor: number) {
   const found = await selectBadges(viewerId).where("id", "=", id).executeTakeFirst();
   if (!found) throw badgeNotFound();
   const [badge] = await withProgress([found], viewerId);
@@ -210,7 +209,6 @@ export async function getBadge(id: number, viewerId: number | null, reach: numbe
     .selectFrom("user_badges")
     .select(["user_id", sql<Date>`max(granted_at)`.as("granted_at")])
     .where("badge_id", "=", id)
-    .$if(reach === GUEST, (qb) => qb.where(shownToGuests("user_badges.user_id")))
     .groupBy("user_id")
     .orderBy(sql`max(granted_at)`, "desc")
     .orderBy("user_id", "desc")
@@ -239,18 +237,8 @@ export async function countUserBadges(userId: number) {
 const FLOORS_SHOWN = 10;
 
 // Someone's badges, gold first, each once with how often and when last; for those earned per
-// floor, the latest floors the reader can open. Nothing for guests when they keep their content
-// from them.
-export async function listUserBadges(userId: number, reach: number, viewerId: number | null) {
-  if (reach === GUEST) {
-    const hidden = await db
-      .selectFrom("users")
-      .select("id")
-      .where("id", "=", userId)
-      .where("hide_from_guests", "=", true)
-      .executeTakeFirst();
-    if (hidden) return [];
-  }
+// floor, the latest floors the reader can open.
+export async function listUserBadges(userId: number, reach: number, viewerId: number) {
   const earned = await db
     .selectFrom("user_badges")
     .innerJoin("badges", "badges.id", "user_badges.badge_id")

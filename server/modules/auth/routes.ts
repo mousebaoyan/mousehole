@@ -65,7 +65,7 @@ export function bearerToken(c: Context) {
   return c.req.header("authorization")?.match(/^Bearer (\S+)$/)?.[1];
 }
 
-export type Visitor = AppEnv["Variables"];
+export type Visitor = Omit<AppEnv["Variables"], "pass">;
 
 // A page's loaders, and the MCP's tools, call the API in-process (app/api.server.ts,
 // server/agent/mcp.ts) as the visitor the request was already found to be, which spares each call

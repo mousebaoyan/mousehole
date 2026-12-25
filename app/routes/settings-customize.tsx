@@ -12,7 +12,7 @@ import { Input } from "~/components/ui/input";
 import { Select } from "~/components/ui/select";
 import { Textarea } from "~/components/ui/textarea";
 import { toast } from "~/components/ui/toast";
-import type { FullProfile } from "~/components/user-card";
+import type { Profile } from "~/components/user-card";
 import { stamp } from "~/time";
 import {
   DEFAULT_THEME_NAME,
@@ -382,7 +382,7 @@ export function Customize({
   now,
 }: {
   settings: Settings;
-  profile: FullProfile | null;
+  profile: Profile;
   me: { id: number; display_name: string; avatar_url: string | null } | null;
   now: number;
 }) {
@@ -404,14 +404,7 @@ export function Customize({
   const looks = { tryOn, onTryOn: setTryOn, coins: settings.coins, onBuy: buy };
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start lg:gap-6">
-      {profile && (
-        <LookPreview
-          profile={profile}
-          settings={settings}
-          tryOn={tryOn}
-          className="lg:order-last"
-        />
-      )}
+      <LookPreview profile={profile} settings={settings} tryOn={tryOn} className="lg:order-last" />
       <div className="flex flex-col gap-5 max-lg:mt-3">
         <StatusField status={settings.user_status} now={now} />
         <p className="flex items-center gap-1.5 rounded-lg bg-muted/60 px-3 py-2 text-meta text-muted-foreground">

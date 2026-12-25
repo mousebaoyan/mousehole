@@ -233,13 +233,14 @@ function BoardFields({ board }: { board?: Board }) {
       <Field label="简介">
         <Input name="description" defaultValue={board?.description} maxLength={100} />
       </Field>
-      <Field label="阅读权限" hint="版主和管理员不受等级限制">
+      <Field
+        label="阅读权限"
+        hint="版主和管理员不受等级限制。选择「成员」时，访客能否看到标题由「站点」中的设置决定"
+      >
         <Select
           name="read"
           options={READ}
-          defaultValue={
-            board && (board.visibility === "public" ? "public" : String(board.read_level))
-          }
+          defaultValue={board?.visibility === "public" ? "public" : String(board?.read_level ?? 0)}
         />
       </Field>
       <Field label="发帖权限" hint="能查看版块的成员都可以回复">

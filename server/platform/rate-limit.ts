@@ -15,11 +15,13 @@ export function rateLimit(key: string, limit: number, windowMs: number) {
     window = { count: 0, resetAt: now + windowMs };
     windows.set(key, window);
   }
-  if (window.count >= limit) {
-    const retryAfter = Math.ceil((window.resetAt - now) / 1000);
-    throw new AppError(429, "rate_limited", `操作过于频繁，请 ${retryAfter} 秒后重试`, {
-      retryAfter,
-    });
-  }
+  if (window.count >= limit) throw tooMany(window.resetAt);
   window.count++;
+}
+
+export function tooMany(until: number) {
+  const retryAfter = Math.ceil((until - Date.now()) / 1000);
+  return new AppError(429, "rate_limited", `操作过于频繁，请 ${retryAfter} 秒后重试`, {
+    retryAfter,
+  });
 }

@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { GUEST, type Reader } from "../../platform/access.ts";
+import { GUEST, type Reader, type Token } from "../../platform/access.ts";
 import { env } from "../../platform/env.ts";
 import {
   actorOf,
@@ -28,6 +28,7 @@ import { threadSummary } from "../summaries/service.ts";
 import { UserBriefSchema, WriterSchema } from "../users/schemas.ts";
 import { listRevisions } from "./editing.ts";
 import { publicThreads } from "./lists.ts";
+import { passLink } from "./passes.ts";
 import { recordView } from "./reading.ts";
 import {
   lotteryJson,
@@ -53,7 +54,9 @@ import {
 import { postCan, threadCan, type Who } from "./rights.ts";
 
 const ThreadDetailSchema = ThreadSchema.extend({
-  url: z.string(),
+  url: z.string().meta({
+    description: "帖子的地址；给 bot 的带 7 天内免登录的通行码，可以直接发到群里（总体设计 §8.10）",
+  }),
   accepted_floors: z
     .array(z.number())
     .meta({ description: "被采纳、公开的回答在第几楼，从小到大" }),
@@ -190,10 +193,10 @@ export async function readerExtras(reader: Reader, posts: Post[]) {
 
 type Extras = Awaited<ReturnType<typeof readerExtras>>;
 
-export function threadDetailJson(t: Thread, who: Who | null) {
+export function threadDetailJson(t: Thread, who: Who | null, token: Token | null) {
   return {
     ...threadJson(t, who !== null),
-    url: `${env.PUBLIC_URL}/t/${t.id}`,
+    url: token?.kind === "bot" ? passLink(t.id) : `${env.PUBLIC_URL}/t/${t.id}`,
     accepted_floors: t.accepted_floors,
     excerpt: excerpt(t.opening_html, SHARE_EXCERPT),
     status: t.status,
@@ -242,6 +245,20 @@ export function postJson(p: Post, form: "html" | "markdown", who: Who | null, ex
     created_at: unix(p.created_at),
   };
 }
+
+// For members only: whoever is asked to log in, or isn't one, still learns the title (design §8.10).
+const ClosedSchema = ErrorSchema.extend({
+  title: z.string().nullable().optional().meta({
+    description: "帖子的标题；站点设置不让访客看标题，或者楼主设置了内容仅成员可见时为 null",
+  }),
+});
+const closedToGuests = {
+  401: jsonResponse("仅成员可查看，访客要先登录（login_required）", ClosedSchema),
+  403: jsonResponse(
+    "等级不够看这个版块（level_required），message 里有要几级；或者账号已冻结，不是成员",
+    ClosedSchema,
+  ),
+};
 
 // Not found; a thread merged into another (design §8.20) also tells where a floor of it is now.
 function notFoundOrMerged(description: string) {
@@ -292,12 +309,11 @@ export const threadsRoutes = createRouter()
       path: "/threads/{id}",
       summary: "帖子详情",
       description:
-        "楼层（包括主楼）用 `/threads/{id}/posts` 取。合并到了别的帖子的返回 `404 thread_merged`，带 `thread_id`、`floor`：它的主楼现在在哪个帖子的第几楼，看不到那个帖子的人得到 `404 thread_not_found`。楼主设置了不给访客看时，访客得到 `401 login_required`",
+        "楼层（包括主楼）用 `/threads/{id}/posts` 取。合并到了别的帖子的返回 `404 thread_merged`，带 `thread_id`、`floor`：它的主楼现在在哪个帖子的第几楼，看不到那个帖子的人得到 `404 thread_not_found`。仅成员可看的帖子，访客得到 `401 login_required`，带上标题 `title`；请求头 `X-Pass: {帖子 ID}.{通行码}` 能打开 bot 发的链接指向的那一个（总体设计 §8.10）",
       request: { params: IdParam },
       responses: {
         200: threadResponse,
-        401: errorResponse("楼主设置了不给访客看，访客要登录后查看"),
-        403: errorResponse("等级不够看这个版块（level_required），message 里有要几级"),
+        ...closedToGuests,
         404: notFoundOrMerged("帖子不存在；合并到了另一个帖子的是 thread_merged，带上主楼现在在哪"),
       },
     }),
@@ -316,7 +332,7 @@ export const threadsRoutes = createRouter()
       const summarized = await threadSummary(id, reader);
       return c.json(
         {
-          ...threadDetailJson(thread, viewer && whoIs(c, viewer)),
+          ...threadDetailJson(thread, viewer && whoIs(c, viewer), token),
           ...(decides && { suggestions: (await threadSuggestions(id)).map(suggestionJson) }),
           ...(summarized && {
             summary: summarized.summary && summaryJson(summarized.summary),
@@ -340,6 +356,7 @@ export const threadsRoutes = createRouter()
           description: "text/event-stream；每 20 秒一条心跳注释",
           content: { "text/event-stream": { schema: z.string() } },
         },
+        ...closedToGuests,
         404: errorResponse("帖子不存在"),
       },
     }),
@@ -381,6 +398,7 @@ export const threadsRoutes = createRouter()
           "不足 `limit` 层说明这个方向到头了",
           z.object({ items: z.array(PostSchema) }),
         ),
+        ...closedToGuests,
         404: notFoundOrMerged(
           "帖子不存在；合并到了另一个帖子的是 thread_merged，带上 after 的下一楼（或 before 的上一楼）现在在哪",
         ),

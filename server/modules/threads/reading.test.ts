@@ -255,7 +255,6 @@ describe("影响力", () => {
       const card = await api.users[":user"].$get({ param: { user: String(writer.id) } }, admin);
       if (!card.ok) throw new Error(`status ${card.status}`);
       const profile = await card.json();
-      if (profile.members_only) throw new Error("members only");
       return { reads: profile.stats.reads, people_reached: profile.stats.people_reached };
     };
 

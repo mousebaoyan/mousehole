@@ -5,6 +5,7 @@ import { Dropdown, menuItem } from "~/components/disclosure";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { useMe } from "~/forum";
 import { browserApi } from "~/browser-api";
+import { loginPath } from "~/login";
 import { answered, useSavedValue } from "~/requests";
 import { NOTIFY_LEVELS, type NotifyLevel } from "../../server/modules/threads/types.ts";
 
@@ -31,7 +32,7 @@ export function BookmarkButton({ threadId, initial }: { threadId: number; initia
       aria-pressed={value}
       onClick={() => {
         if (me) save(!value);
-        else void navigate("/login");
+        else void navigate(loginPath(location));
       }}
     >
       <Bookmark className={cn(value && "fill-brand text-brand")} /> {value ? "已收藏" : "收藏"}
@@ -56,7 +57,7 @@ export function NotifyButton({ threadId, initial }: { threadId: number; initial:
   );
   if (!me) {
     return (
-      <Button size="lg" variant="outline" onClick={() => void navigate("/login")}>
+      <Button size="lg" variant="outline" onClick={() => void navigate(loginPath(location))}>
         {trigger}
       </Button>
     );

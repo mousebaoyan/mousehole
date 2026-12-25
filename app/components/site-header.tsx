@@ -19,6 +19,7 @@ import { Logo } from "~/components/logo";
 import { ThemeToggle } from "~/components/theme-toggle";
 import { UserAvatar } from "~/components/user-avatar";
 import { buttonVariants } from "~/components/ui/button";
+import { loginPath } from "~/login";
 import type { loader as threadLoader } from "~/routes/thread";
 import { MAIN_SITE, STAFF, type Role } from "../../server/platform/site.ts";
 
@@ -89,7 +90,8 @@ function BackLink() {
 export function SiteHeader({ me, unread: loaded }: { me: Me | null; unread: number }) {
   const unread = useUnread(loaded, me !== null);
   const searchBox = useSlashToSearch();
-  const { pathname } = useLocation();
+  const here = useLocation();
+  const { pathname } = here;
   // On a board's page, a new thread starts in that board.
   const { slug } = useParams();
   return (
@@ -219,7 +221,7 @@ export function SiteHeader({ me, unread: loaded }: { me: Me | null; unread: numb
               </Dropdown>
             </>
           ) : (
-            <Link to="/login" className={buttonVariants({ className: "ml-1" })}>
+            <Link to={loginPath(here)} className={buttonVariants({ className: "ml-1" })}>
               登录
             </Link>
           )}

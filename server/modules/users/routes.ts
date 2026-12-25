@@ -1,11 +1,12 @@
 import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { readFile } from "node:fs/promises";
-import { isMember, reachOf, type Restriction, restrictionOf } from "../../platform/access.ts";
+import { reachOf, type Restriction, restrictionOf } from "../../platform/access.ts";
 import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import {
   actorOf,
+  authorizeToSee,
   createRouter,
   errorResponse,
   jsonBody,
@@ -13,8 +14,7 @@ import {
   pageOf,
   unix,
 } from "../../platform/http.ts";
-import { createRoute, may } from "../../platform/route.ts";
-import { getSettings as getSiteSettings } from "../../platform/settings.ts";
+import { createRoute, may, only } from "../../platform/route.ts";
 import { SITE_NAME, STAFF, MEMBER_STATUSES, ROLES, reaches } from "../../platform/site.ts";
 import { countUserBadges } from "../badges/service.ts";
 import { coinBalance } from "../coins/service.ts";
@@ -65,33 +65,24 @@ const BackgroundSchema = z
   });
 
 const UserSchema = UserBriefSchema.extend({
-  members_only: z.literal(false),
   bio: z.string(),
   theme: z.string().nullable().meta({ description: "主题色；null 是默认的海青" }),
   background: BackgroundSchema,
   background_opacity: z.number().meta({ description: "背景浓淡，20–100 的百分数" }),
-  card: z.string().nullable().optional().meta({
-    description:
-      "群名片，取自主群，不在主群时取最早加入的群，都不在为 null；这一项和下面两项只给成员和 bot",
+  card: z.string().nullable().meta({
+    description: "群名片，取自主群，不在主群时取最早加入的群，都不在为 null",
   }),
-  joined_at: z.number().nullable().optional().meta({ description: "加入这个群的时间" }),
-  last_sent_at: z
-    .number()
-    .nullable()
-    .optional()
-    .meta({ description: "最近一次在这个群发言，精确到小时" }),
-  qq: z.number().nullable().optional().meta({
-    description:
-      "qq 只给成员和 bot，站点设置为公开时也给访客，站长账号为 null；member_status、activated 只给成员和 bot",
-  }),
+  joined_at: z.number().nullable().meta({ description: "加入这个群的时间" }),
+  last_sent_at: z.number().nullable().meta({ description: "最近一次在这个群发言，精确到小时" }),
+  qq: z.number().nullable().meta({ description: "站长账号为 null" }),
   restriction: RestrictionSchema.optional().meta({
     description: "禁言（mute）或封禁（ban）和到期时间；只给本人和版主",
   }),
-  followed: z.boolean().optional().meta({ description: "自己是否关注了 TA；只在登录时有" }),
-  endorsed: z.boolean().optional().meta({ description: "自己是否认可了 TA；只在登录时有" }),
-  member_status: z.enum(MEMBER_STATUSES).optional(),
-  activated: z.boolean().optional(),
-  relations_public: z.boolean().optional().meta({ description: "TA 是否公开赞和关系；只给成员" }),
+  followed: z.boolean().meta({ description: "自己是否关注了 TA" }),
+  endorsed: z.boolean().meta({ description: "自己是否认可了 TA" }),
+  member_status: z.enum(MEMBER_STATUSES),
+  activated: z.boolean(),
+  relations_public: z.boolean().meta({ description: "TA 是否公开赞和关系" }),
   badges: z.array(BadgeBriefSchema).meta({
     description: "TA 选的展示徽章，按选的顺序；没选过的最多 3 枚，金的在前，同档的最近得到的在前",
   }),
@@ -113,11 +104,6 @@ const UserSchema = UserBriefSchema.extend({
     reads_week: z.number().optional().meta({ description: "最近 7 天的被读次数，只给本人" }),
   }),
 }).openapi("User");
-
-// What guests get of someone who keeps their content from them (design §8.10).
-const MembersOnlyUserSchema = UserBriefSchema.extend({ members_only: z.literal(true) }).openapi(
-  "MembersOnlyUser",
-);
 
 export const UserParam = z.object({ user: UserRefSchema });
 
@@ -284,44 +270,32 @@ export const usersRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute(may.guest, {
+    createRoute(only("成员、本人", may.read), {
       method: "get",
       path: "/users/{user}",
       summary: "资料卡",
       description:
-        "`members_only` 为 `false`。显示名、头像、角色、专属头衔、个性签名，以及统计（帖子数、回复数、获赞数、认可数、被采纳的回答数 `solved`、徽章有几种 `badges`、访问天数、阅读时间、读过的帖子和回复数、帮到的人 `people_reached`、被读次数 `reads`；本人另有最近 7 天的 `reads_week`），`badges`（本人选的展示徽章，按选的顺序；没选过的最多 3 枚，金的在前，同档的最近得到的在前），以及个性化（总体设计 §8.16）：`frame`、`user_status` 同楼层里的用户，`background`（预设的 `{ preset, moving }` 或上传的 `{ card_url, profile_url }`，没有为 `null`）、`background_opacity`（背景浓淡，20–100）、`theme`（`null` 是默认）；QQ 号，群名片、入群时间和最近发言时间（和名字取自同一个群），是否冻结、是否激活、是否公开赞和关系（`relations_public`）只给成员和 bot。统计里还有关注数、粉丝数和认可数；登录时带 `followed`、`endorsed`，表示自己是否关注、认可了 TA。本人设置了不给访客看时，访客只拿到 `id`、显示名、头像、角色和等级，`members_only` 为 `true`",
+        "显示名、头像、角色、专属头衔、个性签名，以及统计（帖子数、回复数、获赞数、认可数、被采纳的回答数 `solved`、徽章有几种 `badges`、访问天数、阅读时间、读过的帖子和回复数、帮到的人 `people_reached`、被读次数 `reads`；本人另有最近 7 天的 `reads_week`），`badges`（本人选的展示徽章，按选的顺序；没选过的最多 3 枚，金的在前，同档的最近得到的在前），以及个性化（总体设计 §8.16）：`frame`、`user_status` 同楼层里的用户，`background`（预设的 `{ preset, moving }` 或上传的 `{ card_url, profile_url }`，没有为 `null`）、`background_opacity`（背景浓淡，20–100）、`theme`（`null` 是默认）；QQ 号，群名片、入群时间和最近发言时间（和名字取自同一个群），是否冻结、是否激活、是否公开赞和关系（`relations_public`）。统计里还有关注数、粉丝数和认可数；`followed`、`endorsed` 表示自己是否关注、认可了 TA。个人主页只给成员和 bot 看，冻结的账号只看得到自己的（总体设计 §8.10）",
       request: { params: UserParam },
       responses: {
-        200: jsonResponse(
-          "用户；本人设置了不给访客看时，访客只拿到名字和头像，members_only 为 true",
-          z.discriminatedUnion("members_only", [UserSchema, MembersOnlyUserSchema]),
-        ),
+        200: jsonResponse("用户", UserSchema),
+        401: errorResponse("未登录"),
+        403: errorResponse("不是成员，看的又不是自己"),
         404: errorResponse("用户不存在"),
       },
     }),
     async (c) => {
-      const { viewer, token } = c.var;
-      const u = await getUser(c.req.valid("param").user, viewer?.id ?? null);
-      const members = isMember(viewer, token);
-      const brief = {
-        id: u.id,
-        display_name: u.display_name,
-        avatar_url: u.avatar_url,
-        role: u.role,
-        level: u.level,
-        frame: u.frame,
-      };
-      if (u.hide_from_guests && !members) {
-        return c.json(
-          { ...brief, title: "", title_tier: null, user_status: null, members_only: true as const },
-          200,
-        );
-      }
-      const { site } = await getSiteSettings();
+      const { viewer } = c.var;
+      const u = await getUser(c.req.valid("param").user, viewer.id);
+      authorizeToSee(c, u.id);
       return c.json(
         {
-          ...brief,
-          members_only: false as const,
+          id: u.id,
+          display_name: u.display_name,
+          avatar_url: u.avatar_url,
+          role: u.role,
+          level: u.level,
+          frame: u.frame,
           title: u.title,
           title_tier: u.title_tier,
           user_status: u.user_status,
@@ -330,22 +304,18 @@ export const usersRoutes = createRouter()
           background: backgroundOf(u.id, u.background, u.background_version, u.background_bought),
           background_opacity: u.background_opacity,
           badges: u.badges,
-          // Like a group's member list, which people outside it can't see, unless the site
-          // shows QQ numbers to everyone.
-          ...((members || site.qq_public) && { qq: u.qq }),
-          ...(members && {
-            card: u.card,
-            joined_at: u.joined_at && unix(u.joined_at),
-            last_sent_at: u.last_sent_at && unix(u.last_sent_at),
-            member_status: u.member_status,
-            activated: u.activated_at !== null,
-            relations_public: u.relations_public,
+          qq: u.qq,
+          card: u.card,
+          joined_at: u.joined_at && unix(u.joined_at),
+          last_sent_at: u.last_sent_at && unix(u.last_sent_at),
+          member_status: u.member_status,
+          activated: u.activated_at !== null,
+          relations_public: u.relations_public,
+          followed: u.followed,
+          endorsed: u.endorsed,
+          ...((viewer.id === u.id || STAFF.includes(viewer.role)) && {
+            restriction: restrictionJson(restrictionOf(u.restriction, u.restricted_until)),
           }),
-          ...(viewer && { followed: u.followed, endorsed: u.endorsed }),
-          ...(viewer &&
-            (viewer.id === u.id || STAFF.includes(viewer.role)) && {
-              restriction: restrictionJson(restrictionOf(u.restriction, u.restricted_until)),
-            }),
           stats: {
             threads: u.thread_count,
             posts: u.post_count,
@@ -361,7 +331,7 @@ export const usersRoutes = createRouter()
             badges: u.badge_count,
             people_reached: u.people_reached,
             reads: u.reads,
-            ...(viewer?.id === u.id && { reads_week: u.reads_week }),
+            ...(viewer.id === u.id && { reads_week: u.reads_week }),
           },
         },
         200,
@@ -369,16 +339,16 @@ export const usersRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute(may.guest, {
+    createRoute(only("成员、本人", may.read), {
       method: "get",
       path: "/users/{user}/showcase",
       summary: "个人主页上的展柜和代表作",
       description:
-        "总体设计 §8.16，资料卡用不到，所以单独取。`showcase_html`（渲染好的展柜，图片显示成链接，没有为 `null`）、`pins`（按 TA 排的顺序，每项 `{ id, title, board, reply_count, like_count }`；删除、隐藏了的和看的人打不开的不在里面）。TA 设置了不给访客看时，访客拿到的都是空的",
+        "总体设计 §8.16，资料卡用不到，所以单独取。`showcase_html`（渲染好的展柜，图片显示成链接，没有为 `null`）、`pins`（按 TA 排的顺序，每项 `{ id, title, board, reply_count, like_count }`；删除、隐藏了的和看的人打不开的不在里面）",
       request: { params: UserParam },
       responses: {
         200: jsonResponse(
-          "看的人打不开的代表作不在里面；TA 不给访客看时，访客拿到的都是空的",
+          "看的人打不开的代表作不在里面",
           z.object({
             showcase_html: z.string().nullable(),
             pins: z.array(
@@ -392,15 +362,15 @@ export const usersRoutes = createRouter()
             ),
           }),
         ),
+        401: errorResponse("未登录"),
+        403: errorResponse("不是成员，看的又不是自己"),
         404: errorResponse("用户不存在"),
       },
     }),
     async (c) => {
       const { viewer, token } = c.var;
       const shown = await getShowcase(c.req.valid("param").user);
-      if (shown.hide_from_guests && !isMember(viewer, token)) {
-        return c.json({ showcase_html: null, pins: [] }, 200);
-      }
+      authorizeToSee(c, shown.id);
       const pins = shown.pins.length > 0 ? await listPins(reachOf(viewer, token), shown.pins) : [];
       return c.json(
         {

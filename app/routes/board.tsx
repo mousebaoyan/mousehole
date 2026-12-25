@@ -1,6 +1,6 @@
-import { data, Link, redirect } from "react-router";
+import { data, Link } from "react-router";
 import { Lock } from "~/components/icons";
-import { apiContext, apiError } from "../api.server.ts";
+import { apiContext, apiError, toLogin } from "../api.server.ts";
 import { feedTitle, readCounts, readFilter, ThreadFeed } from "~/components/thread-feed";
 import { buttonVariants } from "~/components/ui/button";
 import { useMe } from "~/forum";
@@ -26,11 +26,11 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
     readCounts(api, scope, cursor),
   ]);
   if (!boardRes.ok) throw data("版块不存在", { status: 404 });
-  if (res.status === 401) return redirect("/login");
   // A member short of the board's level (design §8.10).
   if (res.status === 403) {
     return { board: await boardRes.json(), locked: (await res.json()).error.message };
   }
+  if (res.status === 401) return toLogin(request);
   if (!res.ok) throw await apiError(res);
   const page = await res.json();
   return {

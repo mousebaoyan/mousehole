@@ -33,7 +33,7 @@ export const answerRoutes = createRouter()
       const { viewer } = c.var;
       const { id, post } = c.req.valid("param");
       const thread = await setAnswer(actorOf(c, viewer), viewer, readerOf(c), id, post, true);
-      return c.json(threadDetailJson(thread, whoIs(c, viewer)), 200);
+      return c.json(threadDetailJson(thread, whoIs(c, viewer), c.var.token), 200);
     },
   )
   .openapi(
@@ -54,6 +54,6 @@ export const answerRoutes = createRouter()
       const { viewer } = c.var;
       const { id, post } = c.req.valid("param");
       const thread = await setAnswer(actorOf(c, viewer), viewer, readerOf(c), id, post, false);
-      return c.json(threadDetailJson(thread, whoIs(c, viewer)), 200);
+      return c.json(threadDetailJson(thread, whoIs(c, viewer), c.var.token), 200);
     },
   );

@@ -11,6 +11,7 @@ server.use(compressResponses);
 server.get("/t/:id", (c) => {
   renders++;
   if (c.req.param("id") === "404") return c.text("没有", 404);
+  if (c.req.param("id") === "9") c.header("cache-control", "no-store");
   return c.html(`<p>第 ${renders} 次渲染</p>`.repeat(50));
 });
 
@@ -63,11 +64,19 @@ describe("访客页面缓存", () => {
     expect(renders).toBe(rendered + 1);
   });
 
-  test("不是 200 的页面不缓存", async () => {
-    await get("/t/404");
-    await get("/t/404");
-    const before = renders;
-    await get("/t/404");
-    expect(renders).toBe(before + 1);
+  test("放得太久的不再给旧页面，当场重新渲染：里面可能有访客不能再看的", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const old = new Uint8Array(await (await get("/t/5")).arrayBuffer());
+    vi.setSystemTime(Date.now() + 21_000);
+    expect(new Uint8Array(await (await get("/t/5")).arrayBuffer())).not.toEqual(old);
+  });
+
+  test("不是 200 的、说了不要存的页面不缓存", async () => {
+    for (const path of ["/t/404", "/t/9"]) {
+      await get(path);
+      const before = renders;
+      await get(path);
+      expect(renders).toBe(before + 1);
+    }
   });
 });

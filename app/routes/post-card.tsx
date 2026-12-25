@@ -43,6 +43,7 @@ import { ReportDialog, type ReportTarget } from "./report-dialog.tsx";
 import { ReviewItems, type Review } from "./review-items.tsx";
 import { LoadingNote } from "~/components/loading-note";
 import { LoadMore } from "~/components/load-more";
+import { loginPath } from "~/login";
 import { FLOOR_BATCH } from "../../server/modules/threads/types.ts";
 
 // `parent` is the floor this one replies to when it is on the page; otherwise it is fetched when
@@ -371,7 +372,7 @@ export function PostCard({
                 mine={reaction.mine}
                 onChange={(emoji) => {
                   if (!me) {
-                    void navigate("/login");
+                    void navigate(loginPath(location));
                     return;
                   }
                   reaction.choose(emoji);

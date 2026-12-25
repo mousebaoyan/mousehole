@@ -43,9 +43,9 @@
 | --- | --- | --- | --- | --- |
 | GET | `/users` | 找成员，编辑器的 @ 补全用<br>`q`：最多 8 个，匹配和排序同 `/users/search`；不含冻结的账号。每项比用户简要信息多一个 `qq` | [UserBrief](#userbrief) | 成员 / `read` |
 | GET | `/users/search` | 搜索页找人<br>每页 20 个。`q`（最多 30 个字）、`cursor`。名字、所在群（启用的群、还没退）的群名片、QQ 昵称包含 `q` 的，`q` 是 5 位以上的数字时还有 QQ 号以它开头的；QQ 号正好是它的在前，再是还在群里的、名字以它开头的，再按最近活跃；不含 bot 和站长。每项比用户简要信息多 `qq`、`frozen`（已冻结）、`thread_count`、`post_count` 和 `match`：名字以外对上的，`{ field: "card", text, group }` 是 `group` 群里的群名片，`{ field: "qq_nickname", text, group: null }` 是 QQ 昵称，名字或 QQ 号对上的为 `null`。冻结的账号返回 `403` | [UserBrief](#userbrief) | 成员 / `read` |
-| GET | `/users/{user}` | 资料卡<br>`members_only` 为 `false`。显示名、头像、角色、专属头衔、个性签名，以及统计（帖子数、回复数、获赞数、认可数、被采纳的回答数 `solved`、徽章有几种 `badges`、访问天数、阅读时间、读过的帖子和回复数、帮到的人 `people_reached`、被读次数 `reads`；本人另有最近 7 天的 `reads_week`），`badges`（本人选的展示徽章，按选的顺序；没选过的最多 3 枚，金的在前，同档的最近得到的在前），以及个性化（总体设计 §8.16）：`frame`、`user_status` 同楼层里的用户，`background`（预设的 `{ preset, moving }` 或上传的 `{ card_url, profile_url }`，没有为 `null`）、`background_opacity`（背景浓淡，20–100）、`theme`（`null` 是默认）；QQ 号，群名片、入群时间和最近发言时间（和名字取自同一个群），是否冻结、是否激活、是否公开赞和关系（`relations_public`）只给成员和 bot。统计里还有关注数、粉丝数和认可数；登录时带 `followed`、`endorsed`，表示自己是否关注、认可了 TA。本人设置了不给访客看时，访客只拿到 `id`、显示名、头像、角色和等级，`members_only` 为 `true` |  | 访客 |
+| GET | `/users/{user}` | 资料卡<br>显示名、头像、角色、专属头衔、个性签名，以及统计（帖子数、回复数、获赞数、认可数、被采纳的回答数 `solved`、徽章有几种 `badges`、访问天数、阅读时间、读过的帖子和回复数、帮到的人 `people_reached`、被读次数 `reads`；本人另有最近 7 天的 `reads_week`），`badges`（本人选的展示徽章，按选的顺序；没选过的最多 3 枚，金的在前，同档的最近得到的在前），以及个性化（总体设计 §8.16）：`frame`、`user_status` 同楼层里的用户，`background`（预设的 `{ preset, moving }` 或上传的 `{ card_url, profile_url }`，没有为 `null`）、`background_opacity`（背景浓淡，20–100）、`theme`（`null` 是默认）；QQ 号，群名片、入群时间和最近发言时间（和名字取自同一个群），是否冻结、是否激活、是否公开赞和关系（`relations_public`）。统计里还有关注数、粉丝数和认可数；`followed`、`endorsed` 表示自己是否关注、认可了 TA。个人主页只给成员和 bot 看，冻结的账号只看得到自己的（总体设计 §8.10） | [User](#user) | 成员、本人 / `read` |
 | PATCH | `/users/{user}` | 设置角色<br>`{ role }`，`user`、`moderator`、`admin` 会锁定，同步不再覆盖；`null` 解锁，按群里的角色重算。bot 账号和自己的不能改（`403`）；把人设为管理员、改管理员的角色、解锁后会变成管理员的，只有站长能做（`403`）；记操作日志 |  | 管理员 / `admin` |
-| GET | `/users/{user}/showcase` | 个人主页上的展柜和代表作<br>总体设计 §8.16，资料卡用不到，所以单独取。`showcase_html`（渲染好的展柜，图片显示成链接，没有为 `null`）、`pins`（按 TA 排的顺序，每项 `{ id, title, board, reply_count, like_count }`；删除、隐藏了的和看的人打不开的不在里面）。TA 设置了不给访客看时，访客拿到的都是空的 |  | 访客 |
+| GET | `/users/{user}/showcase` | 个人主页上的展柜和代表作<br>总体设计 §8.16，资料卡用不到，所以单独取。`showcase_html`（渲染好的展柜，图片显示成链接，没有为 `null`）、`pins`（按 TA 排的顺序，每项 `{ id, title, board, reply_count, like_count }`；删除、隐藏了的和看的人打不开的不在里面） |  | 成员、本人 / `read` |
 | GET | `/users/{user}/relations` | 某人的关注、粉丝和认可名单<br>`list` 为 `following`（TA 关注的人）、`followers`（粉丝）、`endorsing`（TA 认可的人）或 `endorsers`（认可 TA 的人），最新的在前，每页 50 个，`cursor` 是已经列出的人数；每项是 `{ user, created_at }`，关掉公开的人不在里面。可见范围同 `likes` | [UserBrief](#userbrief) | 成员 / `read` |
 | PUT | `/users/{user}/follow` | 关注某人<br>TA 发新帖时通知我；不能关注自己（`400`） |  | 成员 / `act` |
 | DELETE | `/users/{user}/follow` | 取消关注某人 |  | 成员 / `act` |
@@ -55,13 +55,13 @@
 | GET | `/users/{user}/level` | 某人的等级和升级进度 | [LevelProgress](#levelprogress) | 本人、管理员 / `read` |
 | PUT | `/users/{user}/level` | 设定某人的等级<br>`{ level, locked }`，`level` 为 0–5，L5 只能这样授予；`locked` 为 `false` 时之后照常自动升降。升级时本人收到通知；记操作日志 |  | 管理员 / `admin` |
 | GET | `/badges` | 全部徽章，按组排 | [Badge](#badge) | 访客 |
-| GET | `/badges/{id}` | 一枚徽章和得到的人，最近的在前<br>每页 50 个，`cursor` 是已经列出的人数。`{ badge, items: [{ user, granted_at }], next }`；设了不给访客看的人，访客看不到 | [Badge](#badge)、[UserBrief](#userbrief) | 访客 |
-| GET | `/users/{user}/badges` | 某人得到的全部徽章<br>按组和档排。每项是徽章，加 `count`（得到几次）、`granted_at`（最近一次）；能得多次的带 `posts`（最近 10 次的 `{ thread_id, title, post_id, floor, granted_at }`） | [UserBadge](#userbadge) | 访客 |
+| GET | `/badges/{id}` | 一枚徽章和得到的人，最近的在前<br>每页 50 个，`cursor` 是已经列出的人数。`{ badge, items: [{ user, granted_at }], next }` | [Badge](#badge)、[UserBrief](#userbrief) | 成员 / `read` |
+| GET | `/users/{user}/badges` | 某人得到的全部徽章<br>按组和档排。每项是徽章，加 `count`（得到几次）、`granted_at`（最近一次）；能得多次的带 `posts`（最近 10 次的 `{ thread_id, title, post_id, floor, granted_at }`） | [UserBadge](#userbadge) | 成员、本人 / `read` |
 | GET | `/coins/leaderboard` | 鼠币排行榜<br>总体设计 §8.17。`period` 为 `week`（默认，本周一起）、`month`（本月 1 日起）或 `all`，按北京时间；前 50 名 `{ items: [{ user, earned }] }`，`earned` 是这段时间挣到的鼠币，`user` 同楼层里的用户；不含 bot 和冻结的账号 | [UserBrief](#userbrief) | 成员 / `read` |
-| GET | `/users/{user}/threads` | 某人发过的帖子，最新的在前<br>每页 30 个，不含匿名内容 | [Thread](#thread) | 访客 |
-| GET | `/users/{user}/posts` | 某人的回复，最新的在前<br>不含主楼，每页 30 个，`cursor` 是上一页最后一条的 ID。`solved=true` 只要在别人的问答帖里被采纳的回答。每条带所在的帖子和正文前 140 个字的纯文本，不含匿名内容 |  | 访客 |
+| GET | `/users/{user}/threads` | 某人发过的帖子，最新的在前<br>每页 30 个，不含匿名内容 | [ListedThread](#listedthread) | 成员、本人 / `read` |
+| GET | `/users/{user}/posts` | 某人的回复，最新的在前<br>不含主楼，每页 30 个，`cursor` 是上一页最后一条的 ID。`solved=true` 只要在别人的问答帖里被采纳的回答。每条带所在的帖子和正文前 140 个字的纯文本，不含匿名内容 |  | 成员、本人 / `read` |
 | GET | `/users/{user}/likes` | 某人留过表情回应的楼层，最新的在前<br>每页 30 个，`cursor` 是已经列出的条数。每条同 `/users/{user}/posts`，另带 `emoji` 和 `liked_at`。TA 关掉了公开时只给本人，别人得到 `403 relations_hidden`（总体设计 §9） |  | 成员 / `read` |
-| GET | `/users/{user}/summary` | 某人的概要：获赞最多的楼层，和谁互相常赞<br>`top_posts` 获赞最多的 5 层（含主楼）；`likers` 最常赞 TA 的人、`liked` TA 最常赞的人，各 10 个，每项是 `{ user, count }`。匿名楼层不算，关掉公开的人不出现；两份名单只给成员，TA 关掉公开时只给本人，其余为 `null` | [UserBrief](#userbrief) | 访客 |
+| GET | `/users/{user}/summary` | 某人的概要：获赞最多的楼层，和谁互相常赞<br>`top_posts` 获赞最多的 5 层（含主楼）；`likers` 最常赞 TA 的人、`liked` TA 最常赞的人，各 10 个，每项是 `{ user, count }`。匿名楼层不算，关掉公开的人不出现；两份名单只给成员，TA 关掉公开时只给本人，其余为 `null` | [UserBrief](#userbrief) | 成员、本人 / `read` |
 | PUT | `/users/{user}/restriction` | 禁言或封禁<br>`{ type, until, reason }`，`type` 为 `mute` 或 `ban`，`until` 是到期的 Unix 秒、`null` 为永久，已有的就换掉，封禁只有管理员能换；只能对普通成员（版主和管理员返回 `403`）。封禁同时让他所有设备下线。理由记进操作日志 |  | 封禁要管理员 / `admin`，禁言要版主 / `moderate` |
 | DELETE | `/users/{user}/restriction` | 解除禁言或封禁<br>可附 `{ reason }`。没有被限制返回 `404 not_restricted` |  | 版主，解除封禁要管理员 / `moderate` |
 | GET | `/users/{user}/visits` | 某人的访问记录，最近的在前<br>总体设计 §10.1，每页 50 条，`cursor` 是已经列出的条数。`items` 每条 `{ day, ip, device, user_agent, views }`，`device` 是从 User-Agent 看出的浏览器和系统；`others` 是这个人用过的 IP 上来过的其他账号，共用的 IP 多的在前，最多 20 个，每项 `{ user, ips }`，`ips` 是共用的那些 | [UserBrief](#userbrief) | 站长，只能在网页上 |
@@ -86,13 +86,13 @@
 
 | 方法 | 路径 | 说明 | 对象 | 权限 |
 | --- | --- | --- | --- | --- |
-| GET | `/threads` | 帖子列表<br>每页 30 个，`limit` 可以改小。`board`、`tag`、`author`、`kind`、`view`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）、`unanswered`（没人回复的问答帖，收录来的也算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签筛选时不置顶。`lines=true` 时每个帖子带上 `line`，标题下的一句话 | [Thread](#thread) | 访客 |
+| GET | `/threads` | 帖子列表<br>每页 30 个，`limit` 可以改小。`board`、`tag`、`author`、`kind`、`view`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）、`unanswered`（没人回复的问答帖，收录来的也算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签筛选时不置顶。`lines=true` 时每个帖子带上 `line`，标题下的一句话 | [ListedThread](#listedthread) | 访客 |
 | POST | `/threads` | 发帖<br>`board`、`title`（4–80 个字）、`content`、`kind`（不带时用版块的默认类型）、`tags`（最多 5 个，只能用已有的）、`source` 和 `created_at`（api.md 2.5 节）、`anonymous`（楼主匿名）、`anonymous_replies`（楼主以外的人回复时匿名），后两个发出后不能改。`kind` 为 `poll` 时要带 `poll`（对象 PollInput），为 `lottery` 时要带 `lottery`（对象 LotteryInput）而且不能匿名，别的类型不能带；都是发出后不能改。L2 起才能发投票帖和抽奖帖（保研定位除外），否则返回 `403 level_required`。`kind` 为 `question` 时消耗 1 鼠币（总体设计 §8.17），不够返回 `403 coins_insufficient`；带 `source` 的不扣。只有版主能发的版块返回 `403 forbidden`。先审后发的版块里，版主以外的人发的帖子 `status` 为 `pending`，通过后才公开 | [ThreadDetail](#threaddetail) | 没被禁言的成员 / `act` |
-| GET | `/threads/new` | 某个时间以后的新话题，最热的在前<br>总体设计 §6.8。`since` 是 Unix 秒，最多往前 7 天。按回复数 × 2 + 赞数 + 浏览数 / 20 排，返回最热的 30 个和一共有几个，每个带 `line` | [Thread](#thread) | 访客 |
+| GET | `/threads/new` | 某个时间以后的新话题，最热的在前<br>总体设计 §6.8。`since` 是 Unix 秒，最多往前 7 天。按回复数 × 2 + 赞数 + 浏览数 / 20 排，返回最热的 30 个和一共有几个，每个带 `line` | [ListedThread](#listedthread) | 访客 |
 | GET | `/threads/counts` | 当前范围里未读、待解答和待投票的帖子各有几个<br>`board`、`tag`，返回 `{ unread, unsolved, unvoted }` |  | 已登录 / `read` |
-| GET | `/threads/frequent` | 高频问题<br>总体设计 §8.22。至少 3 个人在至少 3 个不同的日子（北京时间）问过、近 90 天里还有人问的问答帖，问过的人多的在前，每小时重算一次。`tag`、`cursor`，每页 30 个；标签不存在返回 404。每项是 `thread`（同列表）、`askers`（问过的人数：楼主，和后来在别的日子又问了一遍、有别人回答的人；同一个人实名和匿名算两个）和 `lead`（AI 总结的第一句，没有、没打开或者访客不能看时为 `null`）；另带 `topics`：其中的话题标签和各有几个，多的在前 | [Thread](#thread) | 访客 |
-| GET | `/threads/frequent/count` | 高频问题有几个<br>返回 `{ count }`，只数能打开的 |  | 访客 |
-| GET | `/threads/{id}` | 帖子详情<br>楼层（包括主楼）用 `/threads/{id}/posts` 取。合并到了别的帖子的返回 `404 thread_merged`，带 `thread_id`、`floor`：它的主楼现在在哪个帖子的第几楼，看不到那个帖子的人得到 `404 thread_not_found`。楼主设置了不给访客看时，访客得到 `401 login_required` | [ThreadDetail](#threaddetail) | 访客 |
+| GET | `/threads/frequent` | 高频问题<br>总体设计 §8.22。至少 3 个人在至少 3 个不同的日子（北京时间）问过、近 90 天里还有人问的问答帖，问过的人多的在前，每小时重算一次。`tag`、`cursor`，每页 30 个；标签不存在返回 404。每项是 `thread`（同列表）、`askers`（问过的人数：楼主，和后来在别的日子又问了一遍、有别人回答的人；同一个人实名和匿名算两个）和 `lead`（AI 总结的第一句，没有、没打开或者访客不能看时为 `null`）；另带 `topics`：其中的话题标签和各有几个，多的在前 | [Thread](#thread) | 成员 / `read` |
+| GET | `/threads/frequent/count` | 高频问题有几个<br>返回 `{ count }`，只数能打开的 |  | 成员 / `read` |
+| GET | `/threads/{id}` | 帖子详情<br>楼层（包括主楼）用 `/threads/{id}/posts` 取。合并到了别的帖子的返回 `404 thread_merged`，带 `thread_id`、`floor`：它的主楼现在在哪个帖子的第几楼，看不到那个帖子的人得到 `404 thread_not_found`。仅成员可看的帖子，访客得到 `401 login_required`，带上标题 `title`；请求头 `X-Pass: {帖子 ID}.{通行码}` 能打开 bot 发的链接指向的那一个（总体设计 §8.10） | [ThreadDetail](#threaddetail) | 访客 |
 | PATCH | `/threads/{id}` | 修改帖子，只改带了的字段<br>楼主可以改 `title`、`tags`；版主还可以改 `board`（移动版块）、`pinned`（0–2）、`featured`、`locked`、`status`（`visible` 或 `hidden`，审核见 api.md 第 3 节）和 `reason`（隐藏的理由，最多 200 个字，会告诉作者）。L4 起可以改等级比自己低的人的 `title`、`tags`、`board`（只能移到自己能发帖的版块），L5 还可以改 `locked`；版主的和匿名的帖子不行（总体设计 §6.6）。改标题记在主楼的编辑记录里；锁定后只有版主和 L5 能改 | [ThreadDetail](#threaddetail) | 楼主、版主、L4 / `act` |
 | DELETE | `/threads/{id}` | 删除帖子<br>有人回复后楼主不能删，只有版主能删 |  | 楼主、版主 / `act` |
 | GET | `/threads/{id}/stream` | 帖子的事件流（SSE）<br>这个帖子的新回复、编辑和删除，事件名是 `post.created`、`post.updated`、`post.deleted`，`data` 是楼层号；每 20 秒一条心跳注释 |  | 访客 |
@@ -144,8 +144,8 @@
 
 | 方法 | 路径 | 说明 | 对象 | 权限 |
 | --- | --- | --- | --- | --- |
-| GET | `/search` | 搜索帖子和回复<br>`q`（最多 100 个字），筛选 `board`、`tag`、`author`（楼主）、`kind`（`discussion`、`question`）、`solved`（`true` 已解决，`false` 还在等回答的问答帖）、`since`（`week`、`month`、`year` 内发的）、`title_only=true`（只搜标题）；排序 `sort`：`relevance`（默认，相关度，旧的逐渐靠后）、`created`（最新发布）、`last_post`（最新回复）、`hot`（最热：回复数 × 2 + 赞数 + 浏览数 / 20）；`cursor`。每个帖子一条，带最相关的那一层（`post`：`id`、`floor`）和命中处前后的纯文本 `snippet`，每页 20 个。只有一个汉字时只搜标题。网页上搜的第一页记进数据页的搜索词（总体设计 §10.1） | [Thread](#thread) | 访客 |
-| GET | `/search/similar` | 相似问题<br>`text` 是一段提问原文（最多 2000 个字）；返回最相似的 5 个帖子和 0 到 1 之间的得分 `score` | [Thread](#thread) | 访客 |
+| GET | `/search` | 搜索帖子和回复<br>`q`（最多 100 个字），筛选 `board`、`tag`、`author`（楼主）、`kind`（`discussion`、`question`）、`solved`（`true` 已解决，`false` 还在等回答的问答帖）、`since`（`week`、`month`、`year` 内发的）、`title_only=true`（只搜标题）；排序 `sort`：`relevance`（默认，相关度，旧的逐渐靠后）、`created`（最新发布）、`last_post`（最新回复）、`hot`（最热：回复数 × 2 + 赞数 + 浏览数 / 20）；`cursor`。每个帖子一条，带最相关的那一层（`post`：`id`、`floor`）和命中处前后的纯文本 `snippet`，每页 20 个。只有一个汉字时只搜标题。网页上搜的第一页记进数据页的搜索词（总体设计 §10.1） | [Thread](#thread) | 成员 / `read` |
+| GET | `/search/similar` | 相似问题<br>`text` 是一段提问原文（最多 2000 个字）；返回最相似的 5 个帖子和 0 到 1 之间的得分 `score` | [Thread](#thread) | 成员 / `read` |
 
 ## 上传
 
@@ -172,7 +172,7 @@
 | 方法 | 路径 | 说明 | 对象 | 权限 |
 | --- | --- | --- | --- | --- |
 | GET | `/sponsor` | 赞助页<br>`payee`（收款人，同楼层里的用户；没设时为 `null`，不能登记）、`codes`（收款码的内容 `{ wechat, alipay }`，没设的为 `null`；只给成员，访客为 `null`）、`year`（今年确认过的赞助 `{ amount, count }`，按北京时间） | [UserBrief](#userbrief) | 访客 |
-| GET | `/sponsorships` | 感谢墙<br>确认过的赞助，最近登记的在前，每页 50 条，`cursor`。设了不给访客看的人，访客拿到的没有 TA 的那条 | [Thanks](#thanks) | 访客 |
+| GET | `/sponsorships` | 感谢墙<br>确认过的赞助，最近登记的在前，每页 50 条，`cursor` | [Thanks](#thanks) | 成员 / `read` |
 | POST | `/sponsorships` | 登记赞助<br>`{ method, amount, message, anonymous, show_amount }`，`show_amount` 是感谢墙上是否显示金额，`amount` 为 100–100000，`message` 最多 50 个字，可以为 `null`。记为待确认，收款人收到通知；返回这条记录。没设收款人或这种方式的码返回 `403 sponsor_closed`，已有待确认的返回 `409 sponsorship_pending` | [Sponsorship](#sponsorship) | 成员，只能在网页上 |
 | GET | `/me/sponsorships` | 自己的赞助记录，最新的在前，最多 50 条<br>每条 `{ id, amount, method, status, message, anonymous, show_amount, paid_at, reason }`，`status` 为 `pending`、`confirmed`、`rejected` | [Sponsorship](#sponsorship) | 已登录 / `read` |
 | PATCH | `/sponsorships/{id}` | 修改自己的赞助记录<br>`{ anonymous?, show_amount?, message? }`，至少带一个；`message` 只能为 `null`，删除留言 |  | 本人，只能在网页上 |
@@ -210,7 +210,7 @@
 | GET | `/admin/archive-flags/count` | 被反馈收录有误、还公开着的楼层有几层<br>`{ count }`，后台的菜单上显示 |  | 版主 / `moderate` |
 | DELETE | `/admin/archive-flags/{id}` | 处理完一层的反馈<br>`id` 是楼层的 ID。清掉它收到的全部反馈，楼层要隐藏的另外用 `PATCH`；没有反馈返回 `404 archive_flags_not_found`；记操作日志 |  | 版主 / `moderate` |
 | GET | `/admin/overview` | 后台概览<br>`members`（`total`、`activated`、`frozen`，不算 bot 和站长）、`content`（`threads_today`、`posts_today`：今天公开的帖子和回复，按北京时间；`pending`：待审核；`reports`：待处理的举报；`suggestions`：待处理的修改建议；`archive_flags`：被反馈收录有误、还公开着的楼层）、`events`（`streams`：现在连着的事件流；`polled_at`：最近一次按游标拉取的时间，进程重启后为 `null`）、`storage`（`database`、`uploads`：数据库和上传图片占用的字节数）；群的同步状态见 `/admin/groups` |  | 管理员 / `admin` |
-| GET | `/admin/settings` | 站点设置<br>按分组返回。`site`（`banner` 公告横幅，`qq_public` 访客能否看到 QQ 号，`summaries` 是否显示和生成 AI 总结）、`login`（三种登录方式的开关和口令提示）、`smtp`（`accounts`：发信邮箱，按使用的顺序，每个是 `host`、`port`、`secure`、`user`，密码只返回 `password_set`）、`bot`（`require_operator`）、`notify`（`email`：每类通知的邮件规则，`on` 默认发送、`off` 默认不发、`never` 不发送，成员也不能打开；`unactivated`：未激活的成员也发通知邮件和每周来信，默认 `false`）、`weekly`（每周来信：`enabled`，`min_reads`、`min_likes` 被读和获赞的门槛，`top_likes` 写进信里的楼层至少几个赞）、`sponsor`（赞助：`payee` 收款人，同用户简要信息，另带 `qq`，没设为 `null`；`wechat`、`alipay` 收款码的内容，没设为空字符串） | [Settings](#settings) | 站长，只能在网页上 |
+| GET | `/admin/settings` | 站点设置<br>按分组返回。`site`（`banner` 公告横幅，`guest_titles` 访客能否看到仅成员版块的帖子标题，`summaries` 是否显示和生成 AI 总结）、`login`（三种登录方式的开关和口令提示）、`smtp`（`accounts`：发信邮箱，按使用的顺序，每个是 `host`、`port`、`secure`、`user`，密码只返回 `password_set`）、`bot`（`require_operator`）、`notify`（`email`：每类通知的邮件规则，`on` 默认发送、`off` 默认不发、`never` 不发送，成员也不能打开；`unactivated`：未激活的成员也发通知邮件和每周来信，默认 `false`）、`weekly`（每周来信：`enabled`，`min_reads`、`min_likes` 被读和获赞的门槛，`top_likes` 写进信里的楼层至少几个赞）、`sponsor`（赞助：`payee` 收款人，同用户简要信息，另带 `qq`，没设为 `null`；`wechat`、`alipay` 收款码的内容，没设为空字符串） | [Settings](#settings) | 站长，只能在网页上 |
 | PATCH | `/admin/settings` | 修改站点设置，立即生效<br>只改带了的分组和字段。`smtp.accounts` 整组替换，最多 10 个；某个邮箱不带 `password` 就沿用这个账号原来的密码；`notify.email` 只改带了的类型；`sponsor.payee` 写用户（ID 或 `qq:号码`）或 `null`，只能是管理员，`wechat` 要以 `wxp://` 开头、`alipay` 要以 `https://qr.alipay.com/` 开头，都最多 200 个字，不对返回 `400`。改了的字段连同改前改后的值记进操作日志，密码只记哪个邮箱的改了 |  | 站长，只能在网页上 |
 | POST | `/admin/settings/test-email` | 用发信邮箱发测试邮件<br>`{ qq }`。每个发信邮箱各发一封测试邮件，返回 `results`，每项是 `user` 和失败的原因 `error`（成功为 `null`）；发出去的邮箱不再歇着；还没配置发信邮箱返回 `503 email_not_configured` |  | 站长，只能在网页上 |
 | GET | `/admin/stats` | 数据页<br>总体设计 §10.1，按北京时间，不算 bot 和站长。`range` 为 `7`、`30`（默认）、`90` 或 `365`，最近几天，含今天。`days` 是逐天的数组，每天 `{ day, active: { site, qq, total }, members, activated, new_activated, joined, left, read_seconds, posts_read, guests, guest_views, member_views, bytes, content, logins, coins }`：`active` 是论坛、群里、合起来的日活；`members`、`activated` 是那天的群成员数和其中已激活的，开始记录以前为 `null`；`joined`、`left` 是进群、退群的人次，按群算；`guests` 是访客人数，`guest_views`、`member_views` 是访客和成员的浏览量，`bytes` 是发出的字节数 `{ page, api, image, asset }`，这四项开始记录以前为 `null`；`content` 是公开的新帖、回复和表情回应 `{ threads, replies, reactions }`，各分网页、bot 代发、群里收录和成员的 Agent `{ web, bot, qq, agent }`，收录的按在群里发出的时间算；`logins` 是口令、链接、QQ 邮箱验证码三种方式各登录了几次 `{ code, link, email }`，同一个人登录几次算几次；`coins` 是按记账的那天算的鼠币，`earned` 是发放的 `{ check_in, liked, accepted, bounty }`，`spent` 是消耗的 `{ question, look }`，都是正数。`totals` 有 `now`（这一段）和 `before`（之前同样长的一段），各是 `{ dau, wau, mau, new_activated, read_seconds, posts_read, guests, guest_views, member_views, bytes, content, questions, logins, coins }`：`dau` 是过完了的天的平均日活，`wau`、`mau` 是截至最后一天的 7 天、30 天里来过的人，三项都分 `site`、`qq`、`total`；访问和字节数是过完了的天里有记录的那些天的平均数，一天都没有时为 `null`；`content`、`logins`、`coins` 是整段的合计；`questions` 是这一段在论坛上发的问答帖（不算群里收录的）`{ asked, solved, answered, wait }`：`solved` 是其中已解决的，`answered` 是有别人回复的，`wait` 是提问后第一条别人回复的等待时间的中位数（秒），没人回复过时为 `null`。`retention` 是最近 12 周激活的人，最新的在前，每周 `{ week, size, back }`：`week` 是那周的周一，`back` 是其中第 1、2、4、8 周来过论坛的人数，那一周还没过完时为 `null`。这一段里访客的 `referrers`（`{ host, visits }`，来源网站的域名）、`landings`（`{ path, title, visits }`，最先打开的页面，帖子页带标题）各前 10，`devices` 是访客和成员用的浏览器和系统 `{ guests, members }`，各前 10，每项 `{ device, visits }`；`visits` 是人次，每人每天算一次。`mail` 是这一段的邮件，按类，发得多的在前，每类 `{ kind, sent, dropped, opened, clicked }`：`kind` 是通知类型、`weekly`、`login`（验证码）或 `test`，`dropped` 是发不出去丢掉的，`opened`、`clicked` 是其中打开过、点击过的，验证码和测试邮件不记，为 `null`。`searches` 是这一段网页上搜得最多的词 `most` 和没有结果的词 `unfound`，各前 20，每项 `{ term, searches }`：`term` 转成了小写，`searches` 是人次（`unfound` 里是没有结果的人次），每人每天搜同一个词算一次。`top` 是这一段公开的新回复和表情回应合起来最多的帖子 `threads`（`{ id, title, replies, reactions }`）、版块 `boards`（`{ slug, name, replies, reactions }`）和标签 `tags`（`{ name, replies, reactions }`），各前 10 |  | 管理员 / `admin` |
@@ -315,21 +315,20 @@
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `members_only` | `false` |  |
 | `bio` | `string` |  |
 | `theme` | `string \| null` | 主题色；null 是默认的海青 |
 | `background` | `{ preset, moving } \| { card_url, profile_url } \| null` | 背景：预设的 { preset, moving }，moving 是兑换了动态版；或上传的两张图。没有为 null |
 | `background_opacity` | `number` | 背景浓淡，20–100 的百分数 |
-| `card?` | `string \| null` | 群名片，取自主群，不在主群时取最早加入的群，都不在为 null；这一项和下面两项只给成员和 bot |
-| `joined_at?` | `number \| null` | 加入这个群的时间 |
-| `last_sent_at?` | `number \| null` | 最近一次在这个群发言，精确到小时 |
-| `qq?` | `number \| null` | qq 只给成员和 bot，站点设置为公开时也给访客，站长账号为 null；member_status、activated 只给成员和 bot |
+| `card` | `string \| null` | 群名片，取自主群，不在主群时取最早加入的群，都不在为 null |
+| `joined_at` | `number \| null` | 加入这个群的时间 |
+| `last_sent_at` | `number \| null` | 最近一次在这个群发言，精确到小时 |
+| `qq` | `number \| null` | 站长账号为 null |
 | `restriction?` | `{ type, until } \| null` | 禁言（mute）或封禁（ban）和到期时间；只给本人和版主 |
-| `followed?` | `boolean` | 自己是否关注了 TA；只在登录时有 |
-| `endorsed?` | `boolean` | 自己是否认可了 TA；只在登录时有 |
-| `member_status?` | `"member" \| "frozen"` |  |
-| `activated?` | `boolean` |  |
-| `relations_public?` | `boolean` | TA 是否公开赞和关系；只给成员 |
+| `followed` | `boolean` | 自己是否关注了 TA |
+| `endorsed` | `boolean` | 自己是否认可了 TA |
+| `member_status` | `"member" \| "frozen"` |  |
+| `activated` | `boolean` |  |
+| `relations_public` | `boolean` | TA 是否公开赞和关系 |
 | `badges` | `{ id, name, tier }[]` | TA 选的展示徽章，按选的顺序；没选过的最多 3 枚，金的在前，同档的最近得到的在前 |
 | `stats` | `{ threads, posts, likes, days_visited, read_seconds, threads_read, posts_read, followers, following, endorsements, solved, badges, people_reached, reads, reads_week }` |  |
 | `stats.threads` | `number` |  |
@@ -347,14 +346,6 @@
 | `stats.people_reached` | `number` | 帮到的人：读过 TA 至少一层的人数 |
 | `stats.reads` | `number` | 被读次数：别人第一次读到 TA 的一层算一次 |
 | `stats.reads_week?` | `number` | 最近 7 天的被读次数，只给本人 |
-
-### MembersOnlyUser
-
-[UserBrief](#userbrief) 的字段，加上：
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `members_only` | `true` |  |
 
 ### Me
 
@@ -555,6 +546,22 @@
 | `kind` | `"topic" \| "school" \| "major"` | topic：话题；school：院校；major：方向 |
 | `thread_count` | `number` |  |
 
+### ListedThread
+
+[Thread](#thread) 的字段，加上：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `author?` | `UserBrief \| Anonymous \| null` | 访客只看得到标题的帖子为 null，`posters` 是空的，`line` 也为 null；登录的成员和 bot 总有 |
+
+### Anonymous
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `anonymous` | `true` |  |
+| `number` | `number` | 这个人在这个帖子里的编号 |
+| `display_name` | `string` | 匿名鼠 3 |
+
 ### Thread
 
 | 字段 | 类型 | 说明 |
@@ -580,21 +587,13 @@
 | `last_read_floor?` | `number` | 自己读过的最高一楼，没打开过为 0；只在登录时有 |
 | `line?` | `{ kind, text } \| { kind, text, author, floor } \| null` | 只在 `lines=true` 时有；还没人回的为 null |
 
-### Anonymous
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `anonymous` | `true` |  |
-| `number` | `number` | 这个人在这个帖子里的编号 |
-| `display_name` | `string` | 匿名鼠 3 |
-
 ### ThreadDetail
 
 [Thread](#thread) 的字段，加上：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `url` | `string` |  |
+| `url` | `string` | 帖子的地址；给 bot 的带 7 天内免登录的通行码，可以直接发到群里（总体设计 §8.10） |
 | `accepted_floors` | `number[]` | 被采纳、公开的回答在第几楼，从小到大 |
 | `excerpt` | `string` | 主楼正文的前 100 个字，分享卡片用 |
 | `status` | `"visible" \| "pending" \| "hidden"` | visible 公开；pending 待审核、hidden 已隐藏，这两种只有作者和版主打得开 |
@@ -919,9 +918,9 @@
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `site` | `{ banner, qq_public, summaries }` |  |
+| `site` | `{ banner, guest_titles, summaries }` |  |
 | `site.banner` | `string` | 公告横幅，空字符串不显示 |
-| `site.qq_public` | `boolean` | 访客也能看到 QQ 号 |
+| `site.guest_titles` | `boolean` | 访客能在列表里看到仅成员版块的帖子标题；关掉后只看得到公开的版块 |
 | `site.summaries` | `boolean` | 显示 AI 总结，并给插件派写总结的活 |
 | `login` | `{ code, link, email, code_hint }` |  |
 | `smtp` | `{ accounts }` |  |

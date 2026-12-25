@@ -23,7 +23,8 @@ export async function loader({ context }: Route.LoaderArgs) {
     unread: unread.ok ? (await unread.json()).count : 0,
     boards: (await boards.json()).items,
     tags: (await tags.json()).items,
-    frequent: (await frequent.json()).count,
+    // Members only.
+    frequent: frequent.ok ? (await frequent.json()).count : 0,
     // Which drafts there are, for the composer and the sidebar.
     drafts: drafts.ok ? (await drafts.json()).items.map((d) => ({ thread: d.thread })) : [],
   };

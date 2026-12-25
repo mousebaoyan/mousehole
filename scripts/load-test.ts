@@ -1,7 +1,8 @@
-// The load test of design §11.4: 100 readers at once, half of them guests opening a shared link,
-// the members also liking and replying now and then. Passes when the p95 response time is under
-// 100ms and almost nothing fails. Run it against a local server whose demo group and content
-// come from `pnpm mock-bot setup` and `pnpm mock-bot seed`, never against the real site:
+// The load test of design §11.4: 100 readers at once, half of them guests opening a link the bot
+// sent, the members also liking and replying now and then. Passes when the p95 response time is
+// under 100ms and almost nothing fails. Run it against a local server, with the same .env, whose
+// demo group and content come from `pnpm mock-bot setup` and `pnpm mock-bot seed`, never against
+// the real site:
 //
 //   pnpm load-test [--base http://localhost:3000] [--users 100] [--seconds 150]
 //
@@ -11,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { z } from "zod";
+import { passLink } from "../server/modules/threads/passes.ts";
 import { env } from "../server/platform/env.ts";
 
 const { values } = parseArgs({
@@ -93,7 +95,7 @@ async function reader(index: number, members: Member[], threads: number[], until
     const roll = Math.random();
     if (roll < 0.5) {
       const guest = { headers: { "x-real-ip": ip } };
-      await timed("访客 帖子页", `/t/${thread}`, guest, 200);
+      await timed("访客 帖子页", new URL(passLink(thread)).pathname, guest, 200);
       await timed("访客 首页", "/", guest, 200);
     } else {
       const me = members[index % members.length];
@@ -127,7 +129,6 @@ function percentile(sorted: number[], p: number) {
 
 const members = await Promise.all(MEMBERS.map(signIn));
 const list = z.object({ items: z.array(Id) });
-// The ones guests can open too.
 const threads = list
   .parse(await (await fetch(`${BASE}/api/v1/threads`)).json())
   .items.map((t) => t.id);

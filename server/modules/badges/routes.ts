@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import { reachOf } from "../../platform/access.ts";
 import {
   actorOf,
+  authorizeToSee,
   changesTo,
   createRouter,
   errorResponse,
@@ -10,7 +11,7 @@ import {
   jsonResponse,
   unix,
 } from "../../platform/http.ts";
-import { createRoute, may } from "../../platform/route.ts";
+import { createRoute, may, only } from "../../platform/route.ts";
 import { EVENT_FRAMES } from "../users/customization.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { findUserId } from "../users/service.ts";
@@ -98,12 +99,12 @@ export const badgesRoutes = createRouter()
     async (c) => c.json({ items: await listBadges(c.var.viewer?.id ?? null) }, 200),
   )
   .openapi(
-    createRoute(may.guest, {
+    createRoute(may.member, {
       method: "get",
       path: "/badges/{id}",
       summary: "一枚徽章和得到的人，最近的在前",
       description:
-        "每页 50 个，`cursor` 是已经列出的人数。`{ badge, items: [{ user, granted_at }], next }`；设了不给访客看的人，访客看不到",
+        "每页 50 个，`cursor` 是已经列出的人数。`{ badge, items: [{ user, granted_at }], next }`",
       request: {
         params: IdParam,
         query: z.object({
@@ -119,14 +120,15 @@ export const badgesRoutes = createRouter()
             next: z.number().nullable(),
           }),
         ),
+        401: errorResponse("未登录"),
+        403: errorResponse("不是成员"),
         404: errorResponse("徽章不存在"),
       },
     }),
     async (c) => {
       const page = await getBadge(
         c.req.valid("param").id,
-        c.var.viewer?.id ?? null,
-        reachOf(c.var.viewer, c.var.token),
+        c.var.viewer.id,
         c.req.valid("query").cursor ?? 0,
       );
       return c.json(
@@ -139,7 +141,7 @@ export const badgesRoutes = createRouter()
     },
   )
   .openapi(
-    createRoute(may.guest, {
+    createRoute(only("成员、本人", may.read), {
       method: "get",
       path: "/users/{user}/badges",
       summary: "某人得到的全部徽章",
@@ -148,16 +150,16 @@ export const badgesRoutes = createRouter()
       request: { params: z.object({ user: UserRefSchema }) },
       responses: {
         200: jsonResponse("徽章", z.object({ items: z.array(UserBadgeSchema) })),
+        401: errorResponse("未登录"),
+        403: errorResponse("不是成员，看的又不是自己"),
         404: errorResponse("用户不存在"),
       },
     }),
     async (c) => {
+      const { viewer, token } = c.var;
       const id = await findUserId(c.req.valid("param").user);
-      const items = await listUserBadges(
-        id,
-        reachOf(c.var.viewer, c.var.token),
-        c.var.viewer?.id ?? null,
-      );
+      authorizeToSee(c, id);
+      const items = await listUserBadges(id, reachOf(viewer, token), viewer.id);
       return c.json(
         {
           items: items.map((b) => ({

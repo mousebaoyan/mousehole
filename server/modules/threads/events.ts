@@ -1,16 +1,12 @@
 import type { Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
-import { env } from "../../platform/env.ts";
 import { recordEvent } from "../events/service.ts";
 import { anonymousBrief } from "../users/service.ts";
+import { passLink } from "./passes.ts";
 
 // Events for the bot plugin about threads and floors, written in the transaction that makes the
 // change; see docs/api.md §5. People in them carry their QQ number, so the plugin can @ them;
 // someone writing anonymously is only their number in the thread (design §8.12).
-
-function link(threadId: number, floor: number) {
-  return `${env.PUBLIC_URL}/t/${threadId}${floor > 1 ? `?floor=${floor}` : ""}`;
-}
 
 async function person(trx: Transaction<DB>, id: number) {
   return trx
@@ -66,7 +62,7 @@ export async function threadCreated(trx: Transaction<DB>, openingPostId: number)
     thread: { id: f.thread_id, title: f.title, kind: f.kind },
     board: { slug: f.board_slug, name: f.board_name },
     author: f.author,
-    url: link(f.thread_id, 1),
+    url: passLink(f.thread_id),
   });
 }
 
@@ -83,7 +79,7 @@ export async function postCreated(trx: Transaction<DB>, postId: number) {
       floor: target.floor,
       author: target.author,
     },
-    url: link(f.thread_id, f.floor),
+    url: passLink(f.thread_id, f.floor),
   });
 }
 
@@ -94,7 +90,7 @@ export async function threadSolved(trx: Transaction<DB>, answerId: number) {
     thread: { id: f.thread_id, title: f.title },
     post: { id: f.id, floor: f.floor, body: f.body },
     answerer: f.author,
-    url: link(f.thread_id, f.floor),
+    url: passLink(f.thread_id, f.floor),
   });
 }
 
@@ -133,7 +129,7 @@ export async function contentPending(trx: Transaction<DB>, postId: number) {
     board: { slug: f.board_slug, name: f.board_name },
     post: { id: f.id, floor: f.floor, body: f.body },
     author: f.author,
-    url: link(f.thread_id, f.floor),
+    url: passLink(f.thread_id, f.floor),
   });
 }
 
@@ -175,7 +171,7 @@ export async function lotteryDrawn(
     author: await person(trx, lottery.authorId),
     prizes,
     entry_count: lottery.entryCount,
-    url: link(lottery.thread.id, 1),
+    url: passLink(lottery.thread.id),
   });
 }
 
@@ -193,6 +189,6 @@ export async function threadMerged(
     into: { id: f.thread_id, title: f.title, kind: f.kind },
     board: { slug: f.board_slug, name: f.board_name },
     by: await person(trx, byId),
-    url: link(f.thread_id, f.floor),
+    url: passLink(f.thread_id, f.floor),
   });
 }

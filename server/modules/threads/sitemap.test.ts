@@ -13,6 +13,7 @@ beforeAll(async () => {
   member = as(await login((await createUser()).id));
   await api.boards.$post({ json: { slug: "open", name: "公开" } }, admin);
   await api.boards.$post({ json: { slug: "inner", name: "仅成员", visibility: "members" } }, admin);
+  await api.boards.$post({ json: { slug: "levels", name: "L1 起", read_level: 1 } }, admin);
   await api.boards.$post({ json: { slug: "held", name: "先审", review_mode: "before" } }, admin);
   for (const [key, board] of [
     ["open", "open"],
@@ -29,12 +30,13 @@ beforeAll(async () => {
 });
 
 describe("sitemap", () => {
-  test("只列访客能看的版块和帖子：仅成员版块和待审核的帖子不在里面", async () => {
+  test("列访客看得到列表的版块，和打得开的帖子：仅成员版块的、待审核的帖子不在里面", async () => {
     const xml = await (await app.request("/sitemap.xml")).text();
     expect(xml).toContain(`/t/${ids.open}<`);
     expect(xml).toContain("/b/open<");
+    expect(xml).toContain("/b/inner<");
+    expect(xml).not.toContain("/b/levels<");
     expect(xml).not.toContain(`/t/${ids.members}<`);
-    expect(xml).not.toContain("/b/inner<");
     expect(xml).not.toContain(`/t/${ids.pending}<`);
   });
 });

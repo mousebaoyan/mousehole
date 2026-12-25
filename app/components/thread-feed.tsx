@@ -1,11 +1,13 @@
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { cn } from "~/cn";
 import type { Api, ThreadItem } from "~/api-types";
 import { NewThreadButton } from "~/components/composer";
 import { Dot, FilterMenu } from "~/components/filter-menu";
+import { Lock } from "~/components/icons";
 import { Pages } from "~/components/pages";
 import { ThreadList, ThreadRows } from "~/components/thread-list";
-import { useBoards, useTags, type Board } from "~/forum";
+import { useBoards, useMe, useTags, type Board } from "~/forum";
+import { loginPath } from "~/login";
 
 // Unread (design §8.9) and polls not yet voted in (design §8.11) are the reader's own: only for
 // someone signed in, with how many; so is how many are unsolved.
@@ -92,6 +94,26 @@ type Page = { threads: ThreadItem[]; next_cursor: string | null; now: number };
 
 export type Counts = { unread: number; unsolved: number; unvoted: number };
 
+// Told above the lists to those who can't open most of what is on them (design §8.10).
+function GuestNote() {
+  const me = useMe();
+  const here = useLocation();
+  if (me?.member_status === "member") return null;
+  return (
+    <p className="mb-3 flex items-center gap-2.5 rounded-xl bg-primary/8 px-3.5 py-2.5 text-sm">
+      <Lock className="size-4 shrink-0 text-primary" />
+      <span className="min-w-0 flex-1">
+        {me ? "账号已冻结，仅可查看公告" : "访客仅可查看公告，登录后查看全部内容"}
+      </span>
+      {!me && (
+        <Link to={loginPath(here)} className="shrink-0 text-meta text-primary hover:underline">
+          登录
+        </Link>
+      )}
+    </p>
+  );
+}
+
 // The board and tag filters stack, and both keep the current view. `counts` is null for guests.
 export function ThreadFeed({
   threads,
@@ -107,6 +129,7 @@ export function ThreadFeed({
   const slug = board === null ? null : board.slug;
   return (
     <section>
+      <GuestNote />
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 px-1">
         <div className="flex gap-2 max-sm:w-full">
           <FilterMenu

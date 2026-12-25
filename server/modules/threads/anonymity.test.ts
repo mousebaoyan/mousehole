@@ -103,16 +103,17 @@ describe("匿名", () => {
 
   test("匿名的帖子不在本人主页和按楼主搜索里，也不通知关注的人；回复我的通知里是编号", async () => {
     const thread = await newThread({ anonymous: true });
-    const mine = await api.users[":user"].threads.$get({
-      param: { user: String(ids.author) },
-      query: {},
-    });
+    const mine = await api.users[":user"].threads.$get(
+      { param: { user: String(ids.author) }, query: {} },
+      people.first,
+    );
     if (!mine.ok) throw new Error(`status ${mine.status}`);
     expect((await mine.json()).items.map((t) => t.id)).not.toContain(thread);
 
-    const found = await api.search.$get({
-      query: { q: "匿名测试", author: String(ids.author) },
-    });
+    const found = await api.search.$get(
+      { query: { q: "匿名测试", author: String(ids.author) } },
+      people.first,
+    );
     if (!found.ok) throw new Error(`status ${found.status}`);
     expect((await found.json()).items.map((r) => r.thread.id)).not.toContain(thread);
 

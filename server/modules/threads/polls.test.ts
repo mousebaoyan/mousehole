@@ -4,8 +4,8 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { as, createUser, login, nextQq } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
-import { env } from "../../platform/env.ts";
 import { createBotToken } from "../auth/tokens.ts";
+import { passLink } from "./passes.ts";
 
 const api = testClient(app).api.v1;
 
@@ -324,12 +324,12 @@ describe("群里的投票汇总", () => {
       {
         thread: { id: quiet.id, title: "大家报了几个夏令营" },
         voters: 0,
-        url: `${env.PUBLIC_URL}/t/${quiet.id}`,
+        url: passLink(quiet.id),
       },
       {
         thread: { id: popular.id, title: "大家报了几个夏令营" },
         voters: 1,
-        url: `${env.PUBLIC_URL}/t/${popular.id}`,
+        url: passLink(popular.id),
       },
     ]);
     expect(await listed({ since: String(since), until: String(since) })).toEqual([]);

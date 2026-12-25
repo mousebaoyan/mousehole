@@ -50,12 +50,12 @@ async function exists(path: string) {
   );
 }
 
+const reader = (await person(1)).who;
+
 async function profileOf(userId: number) {
-  const res = await api.users[":user"].$get({ param: { user: String(userId) } });
+  const res = await api.users[":user"].$get({ param: { user: String(userId) } }, reader);
   if (!res.ok) throw new Error(`status ${res.status}`);
-  const user = await res.json();
-  if (user.members_only) throw new Error("members only");
-  return user;
+  return res.json();
 }
 
 async function background(userId: number) {

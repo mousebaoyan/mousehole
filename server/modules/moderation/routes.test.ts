@@ -77,7 +77,6 @@ describe("禁言和封禁", () => {
       const res = await api.users[":user"].$get({ param: { user: String(m.id) } }, who);
       if (!res.ok) throw new Error(`status ${res.status}`);
       const user = await res.json();
-      if (user.members_only) throw new Error("members only");
       return user.restriction;
     };
     expect(await profile(m.who)).toEqual({ type: "mute", until: tomorrow });

@@ -6,7 +6,6 @@ import { AppError } from "../../platform/errors.ts";
 import { getSettings } from "../../platform/settings.ts";
 import { recordAudit } from "../audit/service.ts";
 import { notifySponsorship } from "../notifications/service.ts";
-import { shownToGuests } from "../users/service.ts";
 import type { Method, Status } from "./rules.ts";
 import { dayStart, TODAY } from "../../platform/beijing.ts";
 
@@ -65,14 +64,12 @@ export async function sponsorStatus() {
   };
 }
 
-// The thanks wall: confirmed ones, the latest registered first. Guests miss those who keep their
-// content from guests.
-export async function listThanks(guest: boolean, cursor: number | undefined) {
+// The thanks wall: confirmed ones, the latest registered first.
+export async function listThanks(cursor: number | undefined) {
   let query = sponsorships()
     .where("status", "=", "confirmed")
     .orderBy("id", "desc")
     .limit(WALL_PAGE);
-  if (guest) query = query.where(shownToGuests("sponsorships.user_id"));
   if (cursor !== undefined) query = query.where("id", "<", cursor);
   const rows = await query.execute();
   const last = rows.at(-1);
