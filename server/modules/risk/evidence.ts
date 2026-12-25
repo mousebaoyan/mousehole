@@ -58,7 +58,7 @@ async function rowsOf(found: CaseRow): Promise<Row[]> {
       "thread_id",
       "ahead",
       "old",
-      sql<boolean>`token_id IS NOT NULL`.as("agent"),
+      "agent",
       IP.as("ip"),
       sql<
         string | null
@@ -82,6 +82,7 @@ async function devicesOf(found: CaseRow) {
     .select([
       "access_log.session_id",
       "api_tokens.name as token",
+      "access_log.agent",
       IP.as("ip"),
       "access_log.user_agent",
       sql<Date>`min(access_log.at)`.as("first"),
@@ -92,7 +93,13 @@ async function devicesOf(found: CaseRow) {
       ),
     ])
     .where(logOf(found))
-    .groupBy(["access_log.session_id", "api_tokens.name", "access_log.ip", "access_log.user_agent"])
+    .groupBy([
+      "access_log.session_id",
+      "api_tokens.name",
+      "access_log.agent",
+      "access_log.ip",
+      "access_log.user_agent",
+    ])
     .orderBy("requests", "desc")
     .limit(DEVICES)
     .execute();
@@ -191,6 +198,7 @@ export async function listRequests(
       "access_log.at",
       IP.as("ip"),
       "access_log.user_agent",
+      "access_log.agent",
       "api_tokens.name as token",
       "access_log.method",
       "access_log.path",

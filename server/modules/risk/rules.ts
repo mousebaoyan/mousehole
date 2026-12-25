@@ -26,6 +26,12 @@ export const RULE_KEYS = [
 ] as const;
 export type RuleKey = (typeof RULE_KEYS)[number];
 
+// Those that count what Agents do; the rest count people alone.
+export const AGENT_RULES: ReadonlySet<RuleKey> = new Set([
+  "agent_threads_30d",
+  "agent_requests_1d",
+]);
+
 export type Limit = { watch: number | null; ban: number | null };
 
 // What the rules count is of different threads, floors and people: one opened again isn't more.

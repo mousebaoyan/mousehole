@@ -1,10 +1,11 @@
 import { createMiddleware } from "hono/factory";
-import { sql } from "kysely";
-import { dayStart, isoDay, TODAY } from "../../platform/beijing.ts";
+import { isoDay } from "../../platform/beijing.ts";
 import { db } from "../../platform/db.ts";
+import { env } from "../../platform/env.ts";
 import { AppError } from "../../platform/errors.ts";
 import type { AppEnv } from "../../platform/http.ts";
 import { rateLimit } from "../../platform/rate-limit.ts";
+import { agentsToday, type Reading } from "./log.ts";
 import { whatIsRead } from "./reads.ts";
 import { AGENT_READS_PER_DAY } from "./rules.ts";
 
@@ -22,9 +23,9 @@ const COUNTED: Record<Counted, string> = {
   lookup: "查找成员的次数",
 };
 
-// What each member's Agents have read today, and in how many requests: counted here as it is asked
-// for, so that many asking at once don't slip past. The log has what was read before the server
-// started.
+// What each member's Agents have read today, with tokens and in browsers together, and in how many
+// requests: counted here as it is asked for, so that many asking at once don't slip past. The log has
+// what was read before the server started.
 type Read = Record<Counted, Map<string, number>>;
 const days = new Map<number, { day: string; read: Promise<Read> }>();
 
@@ -32,33 +33,29 @@ function readToday(userId: number) {
   const day = isoDay(new Date());
   const held = days.get(userId);
   if (held?.day === day) return held.read;
-  const read = logged(userId);
+  const read = loaded(userId);
   days.set(userId, { day, read });
   // Not kept when it couldn't be read, or they would be shut out until tomorrow.
   read.catch(() => days.delete(userId));
   return read;
 }
 
-async function logged(userId: number): Promise<Read> {
-  const rows = await db
-    .selectFrom("access_log")
-    .select(["id", "kind", sql<string | null>`coalesce(thread_id::text, target)`.as("target")])
-    .where("user_id", "=", userId)
-    .where("token_id", "is not", null)
-    .where("status", "<", 400)
-    .where("at", ">=", dayStart(TODAY))
-    .execute();
-  const read = {
-    thread: new Map<string, number>(),
-    user: new Map<string, number>(),
-    list: new Map<string, number>(),
-    lookup: new Map<string, number>(),
-  };
+async function loaded(userId: number) {
+  const read: Read = { thread: new Map(), user: new Map(), list: new Map(), lookup: new Map() };
+  add(read, await agentsToday(userId));
+  return read;
+}
+
+function add(read: Read, rows: Reading[]) {
   for (const { id, kind, target } of rows) {
     if (kind === null || kind === "read") continue;
     read[kind === "post" ? "thread" : kind].set(target ?? `logged ${id}`, 1);
   }
-  return read;
+}
+
+// More of what was read today turns out to have been an Agent's.
+export async function countToo(userId: number, rows: Reading[]) {
+  add(await readToday(userId), rows);
 }
 
 function assertWithin(read: Map<string, number>, what: Counted) {
@@ -86,18 +83,29 @@ async function threadOf(postId: string | null) {
 // Lists and lookups are of nothing in particular: each counts.
 let asked = 0;
 
+// For people and for Agents, which read it in a browser as they would an answer to a program: how to
+// go on, and what comes of not saying so (design §10.2).
+function askWho() {
+  return new AppError(
+    403,
+    "reader_unsaid",
+    `请先确认是否由本人浏览：${env.PUBLIC_URL}/who。AI 助手请改用 MCP 或令牌接入：${env.PUBLIC_URL}/agent.md`,
+  );
+}
+
 // In front of the whole API, also for what a page asks for as it is rendered.
 export const pace = createMiddleware<AppEnv>(async (c, next) => {
   const { viewer, token } = c.var;
   const given = viewer && token?.kind !== "bot" ? whatIsRead(c.req.method, c.req.path) : null;
   if (!viewer || !given || given.kind === "read") return next();
+  if (viewer.by === "unsaid" && c.req.method === "GET") throw askWho();
   const { kind, target } = given;
   if (kind === "thread" || kind === "post") {
     // The app fetches ahead for the rows in sight, which mustn't keep anyone from opening one.
     const ahead = c.req.header("sec-purpose") === "prefetch" ? "ahead:" : "";
     rateLimit(`floors:${ahead}${viewer.id}`, PER_MINUTE, 60_000);
   }
-  if (!token) return next();
+  if (viewer.by !== "agent") return next();
   const what = kind === "post" ? "thread" : kind;
   const key = (kind === "post" ? await threadOf(target) : target) ?? `asked ${++asked}`;
   const read = (await readToday(viewer.id))[what];

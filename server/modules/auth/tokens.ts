@@ -68,6 +68,7 @@ export async function resolveToken(
     level: row.level,
     member_status: row.member_status,
     restriction: restrictionOf(row.restriction, row.restricted_until),
+    by: row.role === "bot" ? "person" : "agent",
   };
   const bot = row.role === "bot";
   if (!bot) {
@@ -105,6 +106,7 @@ export async function resolveToken(
         level: member.level,
         member_status: member.member_status,
         restriction: restrictionOf(member.restriction, member.restricted_until),
+        by: "person",
       }
     : own;
   const token: Token = {

@@ -1,5 +1,5 @@
 import { z } from "@hono/zod-openapi";
-import { reachOf } from "../../platform/access.ts";
+import { inPerson, reachOf } from "../../platform/access.ts";
 import { createRouter, errorResponse, jsonResponse, pageOf } from "../../platform/http.ts";
 import { createRoute, may } from "../../platform/route.ts";
 import { getBoard, getTagId } from "../boards/service.ts";
@@ -92,8 +92,8 @@ export const searchRoutes = createRouter()
             ]
           : [];
       });
-      // Searches people start on the site; not bots or the owner.
-      if (!token && cursor === 0 && viewer.role !== "owner") {
+      // Searches people start on the site; not bots, Agents or the owner.
+      if (inPerson(viewer, token) && cursor === 0 && viewer.role !== "owner") {
         await recordSearch(viewer.id, q, items.length === 0);
       }
       return c.json({ items, next_cursor }, 200);

@@ -370,11 +370,16 @@ function Logins({ logins, devices, now }: Pick<Found, "logins" | "devices"> & { 
 
 type Device = Found["devices"][number];
 
+function deviceName(d: { device: string; token: string | null; agent: boolean }) {
+  if (d.token !== null) return `Agent：${d.token}`;
+  return d.agent ? `${d.device}（AI 助手）` : d.device;
+}
+
 // One row for a login or a token on a device, whatever addresses it came from.
 function byDevice(devices: Device[]) {
   const groups = new Map<string, Device[]>();
   for (const d of devices) {
-    const key = JSON.stringify([d.session_id, d.token, d.user_agent]);
+    const key = JSON.stringify([d.session_id, d.token, d.agent, d.user_agent]);
     groups.set(key, [...(groups.get(key) ?? []), d]);
   }
   return [...groups].map(([key, rows]) => ({
@@ -399,11 +404,7 @@ function Devices({ found: { devices, others, earlier }, now }: { found: Found; n
           rows={byDevice(devices).map(({ key, device: d, requests, first, last, addresses }) => ({
             key,
             cells: [
-              <Named
-                key="device"
-                name={d.token === null ? d.device : `Agent：${d.token}`}
-                about={d.user_agent}
-              />,
+              <Named key="device" name={deviceName(d)} about={d.user_agent} />,
               `${stamp(first, now)} 至 ${stamp(last, now)}`,
               amount(requests),
               `${addresses.length > 1 ? `${addresses.length} 个：` : ""}${addresses.join("、")}`,
@@ -504,7 +505,7 @@ function RequestList({ id, threads }: { id: number; threads: boolean }) {
               )}
             </span>
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-              {r.token === null ? r.device : `Agent：${r.token}`} · {r.ip ?? "—"}
+              {deviceName(r)} · {r.ip ?? "—"}
             </span>
           </li>
         ))}

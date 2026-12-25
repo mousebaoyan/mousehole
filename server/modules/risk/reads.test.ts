@@ -50,5 +50,6 @@ test("按路径认出读的是什么：页面和接口一样，编号大得离�
   }
   expect(read("/api/v1/threads/99999999999")).toBeNull();
   expect(whatIsRead("DELETE", "/api/v1/posts/7")).toBeNull();
+  expect(whatIsRead("PATCH", "/api/v1/threads/42")).toEqual({ kind: "thread", target: "42" });
   expect(whatIsRead("POST", "/api/v1/threads/42/read")).toEqual({ kind: "read", target: "42" });
 });

@@ -24,6 +24,7 @@ export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
 export interface AccessLog {
+  agent: Generated<boolean>;
   ahead: Generated<boolean>;
   at: Timestamp;
   id: Generated<number>;
@@ -469,6 +470,8 @@ export interface Sessions {
   ip: string | null;
   last_seen_at: Generated<Timestamp>;
   notifies: Generated<boolean>;
+  reader: Generated<"unasked" | "asked" | "person" | "agent">;
+  reader_since: Generated<Timestamp>;
   token_hash: Buffer;
   user_agent: Generated<string>;
   user_id: number;

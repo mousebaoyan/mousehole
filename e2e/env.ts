@@ -9,6 +9,9 @@ database.pathname = "/mousehole_e2e";
 
 export const BASE = "http://localhost:3300";
 
+// The tests stand for people: a browser that says a program drives it is an Agent to the forum.
+export const AS_PEOPLE = ["--disable-blink-features=AutomationControlled"];
+
 export const SERVER_ENV = {
   DATABASE_URL: database.href,
   PUBLIC_URL: BASE,

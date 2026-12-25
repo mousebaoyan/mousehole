@@ -2,9 +2,18 @@ import { hc } from "hono/client";
 import { createContext, data, redirect } from "react-router";
 import { app, type ApiType } from "../server/app.ts";
 import { asVisitor, type Visitor } from "../server/modules/auth/routes.ts";
-import { loginPath } from "./login.ts";
+import { pagePath } from "../server/platform/page-path.ts";
+import { isUnsaid, loginPath, whoPath } from "./login.ts";
 
-const FORWARDED = ["cookie", "user-agent", "x-real-ip", "origin"];
+const FORWARDED = ["cookie", "user-agent", "signature-agent", "x-real-ip", "origin"];
+
+// The page a request is for, also when only its data is asked for.
+function pageOf(request: Request) {
+  const { pathname, searchParams } = new URL(request.url);
+  searchParams.delete("_routes");
+  const search = searchParams.size === 0 ? "" : `?${searchParams.toString()}`;
+  return { pathname: pagePath(pathname), search };
+}
 
 // Loaders and actions call /api/v1 in-process as the visitor, so pages can do nothing a bot can't.
 export function createApi(request: Request, visitor: Visitor) {
@@ -14,8 +23,12 @@ export function createApi(request: Request, visitor: Visitor) {
     if (value !== null) headers[name] = value;
   }
   return hc<ApiType>("http://localhost/api/v1", {
-    fetch: async (input: RequestInfo | URL, init?: RequestInit) =>
-      app.fetch(asVisitor(new Request(input, init), visitor)),
+    fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await app.fetch(asVisitor(new Request(input, init), visitor));
+      // Who is reading comes first, and then the page this was for.
+      if (await isUnsaid(res)) throw redirect(whoPath(pageOf(request)));
+      return res;
+    },
     headers,
   });
 }

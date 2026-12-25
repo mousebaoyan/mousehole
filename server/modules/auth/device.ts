@@ -26,6 +26,13 @@ export function isApp(userAgent: string | undefined) {
   return userAgent !== undefined && APP.test(userAgent);
 }
 
+// Whether a request says itself that no person makes it: an AI assistant's browser signs what it
+// asks for (Web Bot Auth), and a script goes by a name no browser has.
+export function saysAgent(userAgent: string | undefined, signedBy: string | undefined) {
+  if (signedBy !== undefined) return true;
+  return !isApp(userAgent) && !/^Mozilla\/5\.0 (?!.*Headless)/.test(userAgent ?? "");
+}
+
 export function deviceSummary(userAgent: string) {
   const app = APP.exec(userAgent);
   if (app) return `鼠兜 · ${app[1]}`;

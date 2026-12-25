@@ -1,9 +1,12 @@
 import { createMiddleware } from "hono/factory";
-import { sql } from "kysely";
+import { sql, type Transaction } from "kysely";
+import type { DB } from "../../../db/types.ts";
 import type { Token, Viewer } from "../../platform/access.ts";
+import { dayStart, TODAY } from "../../platform/beijing.ts";
 import { db } from "../../platform/db.ts";
 import { type AppEnv, clientIp } from "../../platform/http.ts";
 import { pagePath } from "../../platform/page-path.ts";
+import { isApp } from "../auth/device.ts";
 import { type Kind, whatIsRead } from "./reads.ts";
 
 // What signed-in people and their Agents ask of the forum, a row a request (design §10.2): what the
@@ -21,6 +24,7 @@ type Access = {
   user_agent: string;
   session_id: number | null;
   token_id: number | null;
+  agent: boolean;
   method: string;
   path: string;
   status: number;
@@ -30,6 +34,19 @@ type Access = {
 };
 
 let waiting: Access[] = [];
+// Whose requests were written since the rules last looked, each with the logins they read by
+// themselves in a browser, where the forum can ask who is there.
+let unjudged = new Map<number, Set<number>>();
+
+// Writing, and finding that a login is an Agent's, go one at a time, so that no request is written
+// as the person's once it is.
+let turn: Promise<unknown> = Promise.resolve();
+
+function inTurn<T>(work: () => Promise<T>) {
+  const done = turn.then(work);
+  turn = done.catch(() => undefined);
+  return done;
+}
 
 // Asked for by the pages and the app of their own accord, all day long.
 const UNASKED =
@@ -52,6 +69,7 @@ export function recordAccess(
     user_agent: from.userAgent?.slice(0, 500) ?? "",
     session_id: who.sessionId,
     token_id: who.token?.id ?? null,
+    agent: who.viewer.by === "agent",
     method: request.method,
     path: path.slice(0, 200),
     status,
@@ -80,6 +98,9 @@ export const logAccess = createMiddleware<AppEnv>(async (c, next) => {
 
 const AT_ONCE = 1000;
 
+// Of which thread or person, a floor counting as the thread it is in.
+const WHAT = sql<string | null>`coalesce(thread_id::text, target)`;
+
 function threadOf({ kind, target }: Access) {
   if (kind === "post") {
     return sql<number | null>`(SELECT thread_id FROM posts WHERE id = ${Number(target)})`;
@@ -95,19 +116,88 @@ function wasOld(access: Access) {
     FROM threads WHERE id = ${thread}), false)`;
 }
 
-// Writes them out; returns whose they were.
-export async function flushAccess() {
+// Also of one that was on its way as its login was found to be an Agent's.
+function byAgent({ agent, session_id }: Access) {
+  if (agent || session_id === null) return agent;
+  return sql<boolean>`EXISTS (SELECT FROM sessions WHERE id = ${session_id} AND reader = 'agent')`;
+}
+
+async function write() {
   const rows = waiting;
   waiting = [];
   for (let i = 0; i < rows.length; i += AT_ONCE) {
     await db
       .insertInto("access_log")
       .values(
-        rows.slice(i, i + AT_ONCE).map((r) => ({ ...r, thread_id: threadOf(r), old: wasOld(r) })),
+        rows.slice(i, i + AT_ONCE).map((r) => ({
+          ...r,
+          agent: byAgent(r),
+          thread_id: threadOf(r),
+          old: wasOld(r),
+        })),
       )
       .execute();
   }
-  return [...new Set(rows.map((r) => r.user_id))];
+  for (const { user_id, session_id, agent, kind, user_agent } of rows) {
+    const logins = unjudged.get(user_id) ?? new Set();
+    unjudged.set(user_id, logins);
+    if (session_id === null || agent || kind === null || kind === "read") continue;
+    if (!isApp(user_agent)) logins.add(session_id);
+  }
+}
+
+// Everything asked for so far is in the log once this is done.
+export function flushAccess() {
+  return inTurn(write);
+}
+
+// Writes them out; returns whose they were, since the last time this was asked.
+export async function readersSince() {
+  await flushAccess();
+  const readers = unjudged;
+  unjudged = new Map();
+  return readers;
+}
+
+// `find` has a login be an Agent's from here on, with all it has read.
+export function findAgent<T>(find: () => Promise<T>) {
+  return inTurn(async () => {
+    await write();
+    return find();
+  });
+}
+
+export type Reading = { id: string; kind: Kind | null; target: string | null };
+
+// Everything a login read is an Agent's; returns what of it is from today and wasn't before.
+export async function countAsAgent(trx: Transaction<DB>, sessionId: number): Promise<Reading[]> {
+  const rows = await trx
+    .updateTable("access_log")
+    .set({ agent: true })
+    .where("session_id", "=", sessionId)
+    .where("agent", "=", false)
+    .returning([
+      sql<string>`id::text`.as("id"),
+      sql<Kind | null>`kind`.as("kind"),
+      WHAT.as("target"),
+      sql<boolean>`status < 400 AND at >= ${dayStart(TODAY)}`.as("counts"),
+    ])
+    .execute();
+  return rows.filter((r) => r.counts);
+}
+
+// What members' Agents have read today, from before the server was started, say.
+export async function agentsToday(userId: number): Promise<Reading[]> {
+  // Also what was read a moment ago.
+  await flushAccess();
+  return db
+    .selectFrom("access_log")
+    .select([sql<string>`id::text`.as("id"), sql<Kind | null>`kind`.as("kind"), WHAT.as("target")])
+    .where("user_id", "=", userId)
+    .where("agent", "=", true)
+    .where("status", "<", 400)
+    .where("at", ">=", dayStart(TODAY))
+    .execute();
 }
 
 export async function clearOldAccess() {

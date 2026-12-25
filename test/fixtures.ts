@@ -44,16 +44,25 @@ export function sessionCookie(res: Response) {
     ?.split(";")[0];
 }
 
+// Without a browser's name a request counts as an Agent's (design §10.2).
+export const BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/158.0.0.0 Safari/537.36";
+
 // Browsers send Origin with every POST and DELETE; the CSRF check relies on it.
 export function as(cookie: string) {
-  return { headers: { cookie, origin: env.PUBLIC_URL } };
+  return { headers: { cookie, origin: env.PUBLIC_URL, "user-agent": BROWSER } };
 }
 
-export async function login(userId: number) {
+// `browser`: what else it says of itself.
+export async function login(userId: number, browser: Record<string, string> = {}) {
   const token = await issueLoginLink(userId);
   const res = await app.request("/api/v1/auth/link", {
     method: "POST",
-    headers: { "content-type": "application/json", origin: env.PUBLIC_URL },
+    headers: {
+      "content-type": "application/json",
+      origin: env.PUBLIC_URL,
+      "user-agent": BROWSER,
+      ...browser,
+    },
     body: JSON.stringify({ token }),
   });
   const cookie = sessionCookie(res);

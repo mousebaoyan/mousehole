@@ -8,7 +8,7 @@ type Save = () => Promise<boolean>;
 // The pages without forum-layout.tsx, which holds the composer, and signing out, after which nothing
 // can be saved.
 export function outsideForum(_from: string, to: string) {
-  return /^\/(admin|login|logout|oauth|unsubscribe)\b/.test(to);
+  return /^\/(admin|login|logout|oauth|unsubscribe|who)\b/.test(to);
 }
 
 // One for each thing unsaved on the page now.

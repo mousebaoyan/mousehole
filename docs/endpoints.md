@@ -36,6 +36,7 @@
 | GET | `/me/drafts/{key}` | 一份草稿<br>`key` 为 `new` 是发帖的，为帖子 ID 是回复这个帖子的；没有返回 `404 draft_not_found` | [Draft](#draft) | 已登录，只能在网页上 |
 | PUT | `/me/drafts/{key}` | 保存草稿，整份替换<br>`{ body, title?, board?, kind?, poll?, lottery?, positioning?, tags?, author_anonymous?, anonymous_replies?, reply_to_id? }`，回复的草稿用 `author_anonymous` 记这条回复是否匿名；回复的帖子不存在返回 `404`，不在这个帖子里的 `reply_to_id`、不存在的版块不保存。发帖、回复成功后论坛删掉对应的草稿，180 天没动过的每天清理 |  | 已登录，只能在网页上 |
 | DELETE | `/me/drafts/{key}` | 放弃草稿 |  | 已登录，只能在网页上 |
+| PUT | `/me/reader` | 说明这次登录是本人还是 Agent 在用<br>`{ reader }`。翻得不像真人时，这次登录取内容会得到 `403 reader_unsaid`，说明后才能继续：`person` 本人，一天内不再问；`agent` 是 AI 助手或自动化程序，没问也可以说，这次登录读过的都改按 Agent 计算，直到重新登录（总体设计 §10.2） |  | 已登录，只能在网页上 |
 
 ## 用户
 
@@ -99,7 +100,7 @@
 | GET | `/threads/{id}/posts` | 楼层，按楼层号升序<br>每次 20 层，`limit` 可以改，最多 500，一次取完整个帖子。`after=N` 取第 N 楼之后的（默认 0，从主楼开始），`before=N` 取第 N 楼之前的，二选一；不足 `limit` 层说明这个方向到头了。删除的楼层也在，带 `deleted: true`；待审核和已隐藏的楼层只给作者和版主，别人看到的楼层号会跳过它们。合并到了别的帖子的返回 `404 thread_merged`，带 `thread_id`、`floor`：要的那一楼（`after` 的下一楼或 `before` 的上一楼）现在在哪，看不到那个帖子的人得到 `404 thread_not_found` | [Post](#post) | 访客 |
 | POST | `/threads/{id}/posts` | 回复帖子<br>`content`、`reply_to_id`（回复同一帖子里的哪一层，可选）、`anonymous`（只开了楼主匿名的帖子里，楼主以外的人这条回复是否匿名，不带是实名；别的情况带了返回 `400 invalid_request`）、`source` 和 `created_at`（api.md 2.5 节）；锁定的帖子只有版主能回复，否则返回 `403 thread_locked`；帖子待审核或已隐藏时不能回复（`403 forbidden`）。先审后发的版块里，版主以外的人发的回复 `status` 为 `pending` | [Post](#post) | 没被禁言的成员 / `act` |
 | GET | `/threads/{id}/aliases` | 匿名的人各是谁<br>总体设计 §8.12。`{ items: [{ number, user }] }`，按编号排；每次查看记操作日志 `thread.reveal` | [UserBrief](#userbrief) | 管理员，只能在网页上 |
-| POST | `/threads/{id}/read` | 记录阅读<br>`{ floors: [[1, 20], [480, 495]], seconds: 95 }`，读过的楼层区间（含两端）并入已读，超出楼层数的部分不算；自己看不到的楼层（待审核、已隐藏），读过它后面的一楼或者读到能看到的最后一楼时一并算读过，但不计入阅读统计；`seconds` 计入阅读时间，单次最多算 120 秒，也不超过距上次上报或访问过去的秒数。说的是新读到的楼层的通知（回复、@、新楼层、新帖这几类）一并标为已读。只有网页上报，见总体设计 §8.9，bot 调用返回 `403` |  | 已登录，只能在网页上 |
+| POST | `/threads/{id}/read` | 记录阅读<br>`{ floors: [[1, 20], [480, 495]], seconds: 95 }`，读过的楼层区间（含两端）并入已读，超出楼层数的部分不算；自己看不到的楼层（待审核、已隐藏），读过它后面的一楼或者读到能看到的最后一楼时一并算读过，但不计入阅读统计；`seconds` 计入阅读时间，单次最多算 120 秒，也不超过距上次上报或访问过去的秒数。说的是新读到的楼层的通知（回复、@、新楼层、新帖这几类）一并标为已读。只有网页上报，见总体设计 §8.9，bot 调用返回 `403`；AI 助手在浏览器里读的不记 |  | 已登录，只能在网页上 |
 | PUT | `/threads/{id}/bookmark` | 收藏帖子<br>已经收藏的不变，收藏列表里的位置也不变 |  | 成员 / `act` |
 | DELETE | `/threads/{id}/bookmark` | 取消收藏帖子 |  | 成员 / `act` |
 | PUT | `/threads/{id}/subscription` | 设置帖子的关注级别<br>`{ level }`，`watching` 每个新楼层都通知，`normal` 回复我、@我时通知，`muted` 都不通知；没设置过是 `normal`，发帖的人是 `watching` |  | 成员 / `act` |
@@ -267,6 +268,7 @@
 | `created_at` | `number` |  |
 | `last_seen_at` | `number` |  |
 | `current` | `boolean` |  |
+| `agent` | `boolean` | 由 AI 助手或脚本使用，按 Agent 限额 |
 
 ### BotToken
 
@@ -368,6 +370,7 @@
 | `qq` | `number \| null` | 站长账号没有 QQ 号，为 null |
 | `member_status` | `"member" \| "frozen"` |  |
 | `restriction` | `{ type, until } \| null` | 禁言（mute）或封禁（ban）和到期时间，没有为 null |
+| `by` | `"person" \| "agent" \| "unsaid"` | 谁在用：person 本人；agent 是 Agent，用令牌或在 AI 助手的浏览器里；unsaid 还没确认，`PUT /me/reader` 之前看不了内容（总体设计 §10.2） |
 | `activated` | `boolean` |  |
 | `coins` | `number` | 鼠币余额 |
 | `counts` | `{ posted, bookmarked, read, badges }` | 侧栏用：发过或回复过、收藏、读过的帖子数，只算看得到的；得到的徽章有几种 |

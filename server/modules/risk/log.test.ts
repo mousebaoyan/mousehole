@@ -304,6 +304,7 @@ async function agentOf(owner: Awaited<ReturnType<typeof person>>) {
             at: new Date(),
             user_agent: "",
             token_id: id,
+            agent: true,
             method: "GET",
             path: "",
             status: 200,

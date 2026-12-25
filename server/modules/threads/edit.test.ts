@@ -126,6 +126,13 @@ describe("编辑", () => {
     expect((await history.json()).items[0]).toMatchObject({ title: "原来的标题" });
   });
 
+  test("什么都没改的修改会被拒绝，不当作读帖子的办法", async () => {
+    const param = { id: String(await newThread(await newBoard())) };
+    for (const json of [{}, { reason: "看看" }]) {
+      expect((await api.threads[":id"].$patch({ param, json }, admin)).status).toBe(400);
+    }
+  });
+
   test("只有版主能移动版块，两个版块的计数都跟着变", async () => {
     const [from, to] = [await newBoard(), await newBoard()];
     const thread = await newThread(from);

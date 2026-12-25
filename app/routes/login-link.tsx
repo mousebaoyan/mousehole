@@ -1,6 +1,7 @@
 import { pageTitle } from "~/share-meta";
 import { data, Form, redirect, useNavigation } from "react-router";
 import { apiContext, cookiesFrom } from "../api.server.ts";
+import { AgentHint } from "~/components/agent-hint";
 import { LogoMark } from "~/components/logo";
 import { Button } from "~/components/ui/button";
 import type { Route } from "./+types/login-link.ts";
@@ -38,6 +39,7 @@ export default function LoginLink({ actionData }: Route.ComponentProps) {
           {actionData.error}
         </p>
       )}
+      <AgentHint />
     </>
   );
 }

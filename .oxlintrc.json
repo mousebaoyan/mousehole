@@ -80,6 +80,10 @@
             "from": "package",
             "package": "react-router",
             "name": "DataWithResponseInit"
+          },
+          {
+            "from": "lib",
+            "name": "Response"
           }
         ]
       }
@@ -132,6 +136,7 @@
                   "**/server/platform/**",
                   "!**/server/platform/site.ts",
                   "!**/server/platform/env.ts",
+                  "!**/server/platform/page-path.ts",
                   "!**/server/platform/log.ts"
                 ],
                 "message": "Pages call /api/v1; of the server they import only rules and types."

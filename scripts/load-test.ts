@@ -64,6 +64,9 @@ async function timed(name: string, path: string, init: RequestInit, expected: nu
   return body;
 }
 
+// Members read in a browser: a program by its own name has an Agent's few threads a day.
+const BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/158.0.0.0 Safari/537.36";
+
 // Each member signs in once through a login link, as the bot would hand them out.
 async function signIn(qq: number): Promise<Member> {
   const link = await fetch(`${BASE}/api/v1/bot/auth/links`, {
@@ -73,12 +76,14 @@ async function signIn(qq: number): Promise<Member> {
   const { url } = z.object({ url: z.string() }).parse(await link.json());
   const res = await fetch(`${BASE}/api/v1/auth/link`, {
     method: "POST",
-    headers: { "content-type": "application/json", origin: BASE },
+    headers: { "content-type": "application/json", origin: BASE, "user-agent": BROWSER },
     body: JSON.stringify({ token: new URL(url).searchParams.get("token") }),
   });
   const session = res.headers.getSetCookie()[0].split(";")[0];
   const me = Id.parse(
-    await (await fetch(`${BASE}/api/v1/me`, { headers: { cookie: session } })).json(),
+    await (
+      await fetch(`${BASE}/api/v1/me`, { headers: { cookie: session, "user-agent": BROWSER } })
+    ).json(),
   );
   return { session, id: me.id };
 }
@@ -99,7 +104,12 @@ async function reader(index: number, members: Member[], threads: number[], until
       await timed("访客 首页", "/", guest, 200);
     } else {
       const me = members[(index - 1) / 2];
-      const headers = { cookie: me.session, "x-real-ip": ip, origin: BASE };
+      const headers = {
+        cookie: me.session,
+        "x-real-ip": ip,
+        origin: BASE,
+        "user-agent": BROWSER,
+      };
       await timed("成员 帖子页", `/t/${thread}`, { headers }, 200);
       const floors = Floors.parse(
         JSON.parse(

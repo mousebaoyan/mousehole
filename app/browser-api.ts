@@ -1,5 +1,6 @@
 import { hc } from "hono/client";
 import type { ApiType } from "../server/app.ts";
+import { isUnsaid, whoPath } from "./login.ts";
 
 // A thread opened by a link from the bot has a pass at the end of its address, which what the page
 // asks for next needs too (design §8.10).
@@ -22,8 +23,10 @@ async function fetchWhole(input: RequestInfo | URL, init?: RequestInit) {
 // the server restarts, comes back like any the API refuses.
 async function send(input: RequestInfo | URL, init?: RequestInit) {
   const res = await fetchWhole(input, init).catch(() => null);
-  if (res && (res.ok || res.headers.get("content-type")?.startsWith("application/json")))
+  if (res && (res.ok || res.headers.get("content-type")?.startsWith("application/json"))) {
+    if (await isUnsaid(res)) location.assign(whoPath(location));
     return res;
+  }
   const error = { code: "unreachable", message: "网络异常，请稍后重试" };
   return new Response(JSON.stringify({ error }), {
     status: 503,

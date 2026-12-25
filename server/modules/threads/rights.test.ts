@@ -5,7 +5,14 @@ import type { Writer } from "../users/service.ts";
 import { postCan, threadCan, type Who } from "./rights.ts";
 
 function who(id: number, level: number, role: Role = "user"): Who {
-  const viewer: Viewer = { id, level, role, member_status: "member", restriction: null };
+  const viewer: Viewer = {
+    id,
+    level,
+    role,
+    member_status: "member",
+    restriction: null,
+    by: "person",
+  };
   return { viewer, staff: role !== "user" };
 }
 

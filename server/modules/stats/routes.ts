@@ -93,6 +93,7 @@ export function countVisits(fetched: Set<string>) {
     // Requests from inside the server, such as the guest page cache refreshing a page, have no
     // address.
     if (page === null || ip === null || !userAgent || isCrawler(userAgent)) return;
+    if (c.var.viewer?.by === "agent") return;
     recordVisit({
       ip,
       user_agent: userAgent,

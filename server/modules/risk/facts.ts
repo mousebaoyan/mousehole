@@ -130,7 +130,7 @@ export function factsFrom(rows: Row[]) {
       (r) => String(Math.floor(r.at.getTime() / MINUTE)),
       (r) => r.ip,
     ),
-    wrote: rows.filter((r) => r.method !== "GET" && r.kind === null).length,
+    wrote: rows.filter((r) => r.method !== "GET" && r.kind !== "read").length,
     ahead: different((r) => r.ahead),
     posts: different((r) => r.kind === "post"),
     users: different((r) => r.kind === "user"),

@@ -96,14 +96,15 @@ function seen(days: number) {
   });
 }
 
-// The first login activates the account, which the bot plugin hears of.
-export async function recordLogin(trx: Transaction<DB>, userId: number) {
-  const days = await recordDay(trx, userId, "site");
+// The first login activates the account, which the bot plugin hears of. `asPerson`: it isn't an
+// Agent's, which is no visit of theirs.
+export async function recordLogin(trx: Transaction<DB>, userId: number, asPerson: boolean) {
+  const came = asPerson ? seen(await recordDay(trx, userId, "site")) : null;
   const user = await trx
     .updateTable("users")
     .set((eb) => ({
       activated_at: eb.fn.coalesce("activated_at", eb.val(new Date())),
-      ...seen(days)(eb),
+      ...came?.(eb),
     }))
     .where("id", "=", userId)
     .returning(["id", "display_name", "qq", sql<Date | null>`old.activated_at`.as("was")])

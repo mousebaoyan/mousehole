@@ -10,6 +10,7 @@ import { pageTitle } from "~/share-meta";
 import { useEffect, useState } from "react";
 import { data, Form, redirect, useFetcher, useNavigation, useRevalidator } from "react-router";
 import { apiContext, cookiesFrom } from "../api.server.ts";
+import { AgentHint } from "~/components/agent-hint";
 import { LogoMark } from "~/components/logo";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -117,6 +118,7 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
       >
         加入鼠群
       </a>
+      <AgentHint />
     </>
   );
 }

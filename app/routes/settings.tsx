@@ -407,6 +407,7 @@ function Device({ session: s }: { session: Session }) {
       <div className="min-w-0 flex-1">
         <p className="truncate">
           {s.device}
+          {s.agent && <span className="ml-2 text-meta text-warning">AI 助手</span>}
           {s.current && <span className="ml-2 text-meta text-success">当前设备</span>}
         </p>
         <p className="text-meta text-muted-foreground">

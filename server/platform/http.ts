@@ -135,7 +135,7 @@ export function authorizePosting(c: Asking, archived = false) {
   }
   const viewer = checkPermission(c.var.viewer, c.var.token, "act", archived);
   assertNotMuted(viewer);
-  assertAgentMayPost(viewer, c.var.token);
+  assertAgentMayPost(viewer);
   return viewer;
 }
 
@@ -182,7 +182,7 @@ export function actorOf(c: Asking, viewer: Viewer): Actor {
     userId: viewer.id,
     operatorId: token?.kind === "bot" ? (token.operator?.id ?? null) : null,
     tokenId: token?.id ?? null,
-    via: !token ? "web" : token.kind === "bot" ? "bot" : "agent",
+    via: token?.kind === "bot" ? "bot" : viewer.by === "agent" ? "agent" : "web",
     ip: clientIp(c),
     userAgent: c.req.header("user-agent") ?? null,
   };
