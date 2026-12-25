@@ -53,7 +53,7 @@ async function recordDay(
     .executeTakeFirst();
   if (first) {
     await checkIn(trx, [userId], day);
-    // Days in a row up to the latest, for the badges, kept in users: user_days keeps only some weeks.
+    // Days in a row up to the latest, for the badges, kept in users: user_days keeps only some months.
     // An archived day may come before the latest and join the days in a row; they are counted
     // anew then, as far back as user_days goes.
     const latest = sql<Date>`(SELECT max(day) FROM user_days

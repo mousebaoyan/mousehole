@@ -87,7 +87,6 @@ export function FloorProgress({ floors }: { floors: Floors }) {
 // The last floor whose top has scrolled past the reading line; the last one at the bottom.
 export function useCurrentFloor(start: number) {
   const [current, setCurrent] = useState(start);
-  // Measured before paint, so a navigation opened mid-thread doesn't flash the wrong floor.
   useLayoutEffect(() => {
     let frame = 0;
     function update() {
@@ -103,7 +102,9 @@ export function useCurrentFloor(start: number) {
     function onScroll() {
       frame ||= requestAnimationFrame(update);
     }
-    update();
+    // In a microtask, once the page has scrolled to the floor it opens at: before that, it would be
+    // another floor that the address and the count show for a moment.
+    queueMicrotask(update);
     addEventListener("scroll", onScroll, { passive: true });
     return () => {
       removeEventListener("scroll", onScroll);

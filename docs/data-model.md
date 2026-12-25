@@ -25,7 +25,7 @@
 - **站长**（[总体设计 §6.4](design.md#64-角色与权限)）：`role` 为 `owner` 的账号，最多一个（部分唯一索引 `users_owner`），由首次部署命令创建。只有它的 `qq` 为空（`CHECK ((qq IS NULL) = (role = 'owner'))`），所以不收通知和邮件、没有 QQ 头像，也不自动升降级；按 QQ 号或用户 ID 找成员时排除它。
 - **显示名**：取主群的群名片；不在主群时，取其他启用群里最早加入的那个，入群时间不知道的排在最后，再一样的取群号小的。专属头衔、资料卡上的群名片、群龄和最近发言也取自这个群。
 - **个性签名**：`custom_bio` 是自己写的，为 `NULL` 时显示 bot 推送的 `qq_bio`。
-- **等级**（[总体设计 §6.6](design.md#66-等级)）：`users.level`，`level_locked` 是管理员定下的、不再自动升降，`level_since` 是升到现在这一级的时间，L4 头两周不降级看它。规则是 `levels/rules.ts` 里的纯函数和常量；累计的数直接用 `users` 上的计数（`posts_read`、`read_seconds`、`days_visited`、`like_received`），进入的帖子数和回复过的帖子数现查（`thread_users`、`posts_author`）。最近 50 天的访问和阅读来自 `user_days`：每人每天（北京时间）一行，在会话续期、阅读上报和发帖、回复、表情回应、短评时写入（收录的内容写群里发出的那天），这一天第一次写入时 `days_visited` 加一；超过 55 天的每天清理。最近 50 天的获赞现查表情回应。`like_received` 和最近 50 天的获赞都不算匿名楼层得到的赞。禁言封禁看 `restricted_through`：最近一次禁言或封禁到期或解除的时间（没有期限的，在解除前记的是开始的时间），过期后也留着。每小时取 `user_days` 里今天和昨天有记录的人检查升级，走 `user_days_day`。
+- **等级**（[总体设计 §6.6](design.md#66-等级)）：`users.level`，`level_locked` 是管理员定下的、不再自动升降，`level_since` 是升到现在这一级的时间，L4 头两周不降级看它。规则是 `levels/rules.ts` 里的纯函数和常量；累计的数直接用 `users` 上的计数（`posts_read`、`read_seconds`、`days_visited`、`like_received`），进入的帖子数和回复过的帖子数现查（`thread_users`、`posts_author`）。最近 100 天的访问和阅读来自 `user_days`：每人每天（北京时间）一行，在会话续期、阅读上报和发帖、回复、表情回应、短评时写入（收录的内容写群里发出的那天），这一天第一次写入时 `days_visited` 加一；超过 105 天的每天清理。最近 100 天的获赞现查表情回应。`like_received` 和最近 100 天的获赞都不算匿名楼层得到的赞。禁言封禁看 `restricted_through`：最近一次禁言或封禁到期或解除的时间（没有期限的，在解除前记的是开始的时间），过期后也留着。每小时取 `user_days` 里今天和昨天有记录的人检查升级，走 `user_days_day`。
 - **不给访客看**（[总体设计 §8.10](design.md#810-可见范围)）：`users.hide_from_guests`。访客的帖子、楼层和短评查询都加上"作者没有打开它"的条件（`NOT EXISTS`），走只收打开了的人的部分索引 `users_hidden_from_guests`，不扫 `users` 全表。
 - **全量同步**：
   - 名单里的人逐个合并：没带的字段保持原值；只有字段有变化、且推送的读取时间不早于这行的 `observed_at` 时才写入。
@@ -111,7 +111,7 @@
 - 阅读记录（[总体设计 §8.9](design.md#89-阅读记录)）存在 `thread_users`：`read_floors` 是读过的楼层（`int4multirange`），上报时 `read_floors + 新区间` 并进去，相邻的区间自动合并；`last_read_at` 是最后一次上报的时间。列表里的 `last_read_floor` 取 `upper(read_floors) - 1`。
 - 发帖和回复时，自己的楼层在同一个事务里并进 `read_floors`，也更新 `last_read_at`，但不计入 `posts_read`。
 - 同一个事务里更新 `users` 的阅读统计：`posts_read` 加上这次新读的楼层数（并入前后区间集合的大小之差），`read_seconds` 加上阅读秒数。读过的帖子数直接数 `thread_users` 里 `last_read_at` 不为空的行，走 `thread_users_read`。
-- `days_visited`：每次更新 `last_seen_at` 时，如果按北京时间已经是新的一天就加一。会话续期和阅读上报都会更新 `last_seen_at`。同时更新连续访问的天数 `visit_streak`，指截至最近一天连着来了几天：新的一天紧接着最近一天就加一，否则从 1 重新算；收录的内容可能补上最近一天之前的某天，这时按 `user_days` 重数截至最近一天的连续天数，比原来多才换上（`user_days` 只留 35 天，算不了 100 天的连续访问）。
+- `days_visited`：每次更新 `last_seen_at` 时，如果按北京时间已经是新的一天就加一。会话续期和阅读上报都会更新 `last_seen_at`。同时更新连续访问的天数 `visit_streak`，指截至最近一天连着来了几天：新的一天紧接着最近一天就加一，否则从 1 重新算；收录的内容可能补上最近一天之前的某天，这时按 `user_days` 重数截至最近一天的连续天数，比原来多才换上（`user_days` 只留 105 天，算不了更长的连续访问）。
 
 ## 徽章与影响力
 
@@ -121,7 +121,7 @@
 - `user_badges` 每次得到一行：能得多次的记 `post_id`（获赞的那一层、获赞的帖子的主楼、中奖的抽奖帖的主楼），其余为 `NULL`；`UNIQUE NULLS NOT DISTINCT (user_id, badge_id, post_id)`，授予用 `ON CONFLICT DO NOTHING`，当场检查和每小时补查重复了也不会多发。`granted_by` 是手动授予的管理员，自动的为 `NULL`；撤销手动授予的就删掉这一行，记进操作日志。
 - 每 5 分钟把每条规则跑一遍：`INSERT INTO user_badges … SELECT` 规则查出的人 `… ON CONFLICT DO NOTHING RETURNING`，先用 `NOT EXISTS` 排除已经有的，每条规则一个事务，新授予的在同一个事务里写通知和 `badge.granted` 事件。`badges.caught_up_at` 是这条规则第一次检查完成的时间，为 `NULL` 的还没检查过：第一次检查补齐以前的内容，不写通知和事件，在同一个事务里写上这个时间。上线时的第一次检查、后来新加的规则都是这样。
 - 头衔：`users.title_badge_id`，只能是自己得到的金徽章或银徽章，为 `NULL` 时显示 QQ 的专属头衔。撤销了这枚徽章时一并清空。
-- 被读（[总体设计 §8.15](design.md#815-影响力每周邮件和周榜)）：阅读上报时已经算出新读的楼层（并入前后区间集合之差），在同一个事务里按作者分组，不算自己的、匿名的、不公开的楼层，把次数累加到每个作者的 `user_reads`（每人每天一行，按北京时间）。`user_reads` 用来算最近 7 天和每周邮件，超过 55 天的每天清理，次数并进 `users.older_reads`；被读的总次数是两者之和。上报时不改作者的 `users` 行：读者自己那一行也要改，两个人同时读对方的楼层会互相等对方的锁。
+- 被读（[总体设计 §8.15](design.md#815-影响力每周邮件和周榜)）：阅读上报时已经算出新读的楼层（并入前后区间集合之差），在同一个事务里按作者分组，不算自己的、匿名的、不公开的楼层，把次数累加到每个作者的 `user_reads`（每人每天一行，按北京时间）。`user_reads` 用来算最近 7 天和每周邮件，超过 105 天的每天清理，次数并进 `users.older_reads`；被读的总次数是两者之和。上报时不改作者的 `users` 行：读者自己那一行也要改，两个人同时读对方的楼层会互相等对方的锁。
 - 帮到的人：`users.people_reached` 是读过这个人至少一层的人数，每小时给今天有 `user_reads` 的人重算：按 `thread_users_thread` 取出他发过楼层的帖子的读者，`read_floors @> floor` 的去重计数。
 - 每周来信每小时看一次到没到时间（周一 9 点），`job_runs` 的 `weekly_letters` 记这周发过了；`users.weekly_email` 是成员自己的开关。
 - `job_runs` 记不能重复、要接着上次做的定时任务做到了哪里（每周来信、鼠币结算、数据汇总），由 `platform/schedule.ts` 的 `recordRun` 在任务的事务里写入。每天一次的任务也各有一行，记上次跑完的时间，满一天才再跑。

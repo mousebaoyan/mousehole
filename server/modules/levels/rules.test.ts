@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { earnedLevel, keepsL4, requirements, type Recent, type Totals } from "./rules.ts";
+import {
+  earnedLevel,
+  keepsL4,
+  RECENT_DAYS,
+  requirements,
+  type Recent,
+  type Totals,
+} from "./rules.ts";
 
 const none: Totals = {
   threads_entered: 0,
@@ -23,7 +30,7 @@ const quiet: Recent = {
   posts_read: 0,
   read_seconds: 0,
   likes: 0,
-  clean_days: 50,
+  clean_days: RECENT_DAYS,
 };
 const busy: Recent = {
   days_visited: 35,
@@ -31,7 +38,7 @@ const busy: Recent = {
   posts_read: 1000,
   read_seconds: 36_000,
   likes: 120,
-  clean_days: 50,
+  clean_days: RECENT_DAYS,
 };
 
 describe("等级", () => {
@@ -50,9 +57,9 @@ describe("等级", () => {
     expect(earnedLevel(3, none, quiet)).toBe(3);
   });
 
-  test("L4 看最近 50 天，其间被禁言或封禁过就不够", () => {
+  test("L4 看最近 100 天，其间被禁言或封禁过就不够", () => {
     expect(keepsL4(busy)).toBe(true);
-    expect(keepsL4({ ...busy, clean_days: 49 })).toBe(false);
+    expect(keepsL4({ ...busy, clean_days: RECENT_DAYS - 1 })).toBe(false);
     expect(keepsL4({ ...busy, likes: 119 })).toBe(false);
   });
 
@@ -65,7 +72,7 @@ describe("等级", () => {
       key: "clean_days",
       label: "未被禁言或封禁的天数",
       have: 3,
-      need: 50,
+      need: 100,
     });
   });
 });
