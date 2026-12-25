@@ -46,7 +46,7 @@ export default function Badges({ loaderData: { badges } }: Route.ComponentProps)
       <header className="px-1">
         <h1 className="text-xl font-semibold">徽章</h1>
         <p className="mt-1 text-meta text-muted-foreground">
-          参与讨论、帮助他人即可获得徽章，群里被收录的发言也计入。金徽章和银徽章可以在设置里设为头衔，隐藏徽章获得后才揭晓条件。
+          参与讨论、帮助他人即可获得徽章。金徽章和银徽章可以在设置里设为头衔。
         </p>
         {me && (
           <div className="mt-3 flex items-center gap-3">

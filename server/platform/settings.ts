@@ -38,6 +38,11 @@ const SiteSchema = z.object({
   // AI summaries of busy threads show on their pages, and the bot plugin is given threads to
   // write them for (design §8.18).
   summaries: z.boolean().default(false),
+  // Whether members may turn off having their talk in the groups archived (design §6.5), and the
+  // phone app telling how it is used (§6.8). While not, the switch isn't shown; whoever had it off
+  // before keeps it off.
+  proxy_optional: z.boolean().default(false),
+  usage_optional: z.boolean().default(false),
 });
 
 const BotSchema = z.object({

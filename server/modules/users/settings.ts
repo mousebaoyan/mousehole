@@ -2,8 +2,9 @@ import { type Kysely, sql, type Transaction } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import type { Actor, UserRef } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
-import { AppError } from "../../platform/errors.ts";
+import { AppError, forbidden } from "../../platform/errors.ts";
 import { renderMarkdown } from "../../platform/markdown.ts";
+import { getSettings as getSiteSettings } from "../../platform/settings.ts";
 import { recordAudit } from "../audit/service.ts";
 import { spendCoins } from "../coins/service.ts";
 import { removeBackground } from "./backgrounds.ts";
@@ -149,6 +150,9 @@ export async function updateSettings(
 ) {
   const { notify_prefs, user_status, ...rest } = change;
   if (Object.keys(change).length === 0) return;
+  if (change.allow_proxy === false && !(await getSiteSettings()).site.proxy_optional) {
+    throw forbidden("暂不支持关闭群聊收录");
+  }
   const was = await db.transaction().execute(async (trx) => {
     const background =
       change.background === undefined

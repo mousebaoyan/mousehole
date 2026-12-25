@@ -222,7 +222,7 @@
 | POST | `/admin/risk/cases/{id}/notes` | 记一笔申诉或处理经过 |  | 管理员，只能在网页上 |
 | POST | `/admin/risk/cases/{id}/clear` | 解封，或把观察中的确认为正常<br>之前的阅读从此不再计入规则。`trusted` 为 `true` 时以后只记录，不再自动封禁这个人。处理过的返回 `409 case_cleared` |  | 管理员，只能在网页上 |
 | GET | `/admin/overview` | 后台概览<br>`members`（`total`、`activated`、`frozen`，不算 bot 和站长）、`content`（`threads_today`、`posts_today`：今天公开的帖子和回复，按北京时间；`pending`：待审核；`reports`：待处理的举报；`suggestions`：待处理的修改建议；`archive_flags`：被反馈收录有误、还公开着的楼层）、`events`（`streams`：现在连着的事件流；`polled_at`：最近一次按游标拉取的时间，进程重启后为 `null`）、`storage`（`database`、`uploads`：数据库和上传图片占用的字节数）；群的同步状态见 `/admin/groups` |  | 管理员 / `admin` |
-| GET | `/admin/settings` | 站点设置<br>按分组返回。`site`（`banner` 公告横幅，`guest_titles` 访客能否看到仅成员版块的帖子标题，`summaries` 是否显示和生成 AI 总结）、`login`（三种登录方式的开关和口令提示）、`smtp`（`accounts`：发信邮箱，按使用的顺序，每个是 `host`、`port`、`secure`、`user`，密码只返回 `password_set`）、`bot`（`require_operator`）、`notify`（`email`：每类通知的邮件规则，`on` 默认发送、`off` 默认不发、`never` 不发送，成员也不能打开；`unactivated`：未激活的成员也发通知邮件和每周来信，默认 `false`）、`weekly`（每周来信：`enabled`，`min_reads`、`min_likes` 被读和获赞的门槛，`top_likes` 写进信里的楼层至少几个赞）、`sponsor`（赞助：`payee` 收款人，同用户简要信息，另带 `qq`，没设为 `null`；`wechat`、`alipay` 收款码的内容，没设为空字符串）、`risk`（风控：`enabled`、`ban` 是否自动封禁、`notice` 被封禁的人看到的话、`limits` 和默认不同的界线） | [Settings](#settings) | 站长，只能在网页上 |
+| GET | `/admin/settings` | 站点设置<br>按分组返回。`site`（`banner` 公告横幅，`guest_titles` 访客能否看到仅成员版块的帖子标题，`summaries` 是否显示和生成 AI 总结，`proxy_optional`、`usage_optional` 成员能不能自己关掉群聊收录和鼠兜的使用数据）、`login`（三种登录方式的开关和口令提示）、`smtp`（`accounts`：发信邮箱，按使用的顺序，每个是 `host`、`port`、`secure`、`user`，密码只返回 `password_set`）、`bot`（`require_operator`）、`notify`（`email`：每类通知的邮件规则，`on` 默认发送、`off` 默认不发、`never` 不发送，成员也不能打开；`unactivated`：未激活的成员也发通知邮件和每周来信，默认 `false`）、`weekly`（每周来信：`enabled`，`min_reads`、`min_likes` 被读和获赞的门槛，`top_likes` 写进信里的楼层至少几个赞）、`sponsor`（赞助：`payee` 收款人，同用户简要信息，另带 `qq`，没设为 `null`；`wechat`、`alipay` 收款码的内容，没设为空字符串）、`risk`（风控：`enabled`、`ban` 是否自动封禁、`notice` 被封禁的人看到的话、`limits` 和默认不同的界线） | [Settings](#settings) | 站长，只能在网页上 |
 | PATCH | `/admin/settings` | 修改站点设置，立即生效<br>只改带了的分组和字段。`smtp.accounts` 整组替换，最多 10 个；某个邮箱不带 `password` 就沿用这个账号原来的密码；`notify.email` 只改带了的类型；`sponsor.payee` 写用户（ID 或 `qq:号码`）或 `null`，只能是管理员，`wechat` 要以 `wxp://` 开头、`alipay` 要以 `https://qr.alipay.com/` 开头，都最多 200 个字，不对返回 `400`。改了的字段连同改前改后的值记进操作日志，密码只记哪个邮箱的改了 |  | 站长，只能在网页上 |
 | POST | `/admin/settings/test-email` | 用发信邮箱发测试邮件<br>`{ qq }`。每个发信邮箱各发一封测试邮件，返回 `results`，每项是 `user` 和失败的原因 `error`（成功为 `null`）；发出去的邮箱不再歇着；还没配置发信邮箱返回 `503 email_not_configured` |  | 站长，只能在网页上 |
 | GET | `/admin/stats` | 数据页<br>总体设计 §10.1，按北京时间，不算 bot 和站长。`range` 为 `7`、`30`（默认）、`90` 或 `365`，最近几天，含今天。`days` 是逐天的数组，每天 `{ day, active: { site, qq, total }, members, activated, new_activated, joined, left, read_seconds, posts_read, guests, guest_views, member_views, bytes, content, logins, coins }`：`active` 是论坛、群里、合起来的日活；`members`、`activated` 是那天的群成员数和其中已激活的，开始记录以前为 `null`；`joined`、`left` 是进群、退群的人次，按群算；`guests` 是访客人数，`guest_views`、`member_views` 是访客和成员的浏览量，`bytes` 是发出的字节数 `{ page, api, image, asset }`，这四项开始记录以前为 `null`；`content` 是公开的新帖、回复和表情回应 `{ threads, replies, reactions }`，各分网页、bot 代发、群里收录和成员的 Agent `{ web, bot, qq, agent }`，收录的按在群里发出的时间算；`logins` 是口令、链接、QQ 邮箱验证码三种方式各登录了几次 `{ code, link, email }`，同一个人登录几次算几次；`coins` 是按记账的那天算的鼠币，`earned` 是发放的 `{ check_in, liked, accepted, bounty }`，`spent` 是消耗的 `{ question, look }`，都是正数。`totals` 有 `now`（这一段）和 `before`（之前同样长的一段），各是 `{ dau, wau, mau, new_activated, read_seconds, posts_read, guests, guest_views, member_views, bytes, content, questions, logins, coins }`：`dau` 是过完了的天的平均日活，`wau`、`mau` 是截至最后一天的 7 天、30 天里来过的人，三项都分 `site`、`qq`、`total`；访问和字节数是过完了的天里有记录的那些天的平均数，一天都没有时为 `null`；`content`、`logins`、`coins` 是整段的合计；`questions` 是这一段在论坛上发的问答帖（不算群里收录的）`{ asked, solved, answered, wait }`：`solved` 是其中已解决的，`answered` 是有别人回复的，`wait` 是提问后第一条别人回复的等待时间的中位数（秒），没人回复过时为 `null`。`retention` 是最近 12 周激活的人，最新的在前，每周 `{ week, size, back }`：`week` 是那周的周一，`back` 是其中第 1、2、4、8 周来过论坛的人数，那一周还没过完时为 `null`。这一段里访客的 `referrers`（`{ host, visits }`，来源网站的域名）、`landings`（`{ path, title, visits }`，最先打开的页面，帖子页带标题）各前 10，`devices` 是访客和成员用的浏览器和系统 `{ guests, members }`，各前 10，每项 `{ device, visits }`；`visits` 是人次，每人每天算一次。`mail` 是这一段的邮件，按类，发得多的在前，每类 `{ kind, sent, dropped, opened, clicked }`：`kind` 是通知类型、`weekly`、`login`（验证码）或 `test`，`dropped` 是发不出去丢掉的，`opened`、`clicked` 是其中打开过、点击过的，验证码和测试邮件不记，为 `null`。`searches` 是这一段网页上搜得最多的词 `most` 和没有结果的词 `unfound`，各前 20，每项 `{ term, searches }`：`term` 转成了小写，`searches` 是人次（`unfound` 里是没有结果的人次），每人每天搜同一个词算一次。`top` 是这一段公开的新回复和表情回应合起来最多的帖子 `threads`（`{ id, title, replies, reactions }`）、版块 `boards`（`{ slug, name, replies, reactions }`）和标签 `tags`（`{ name, replies, reactions }`），各前 10 |  | 管理员 / `admin` |
@@ -387,6 +387,8 @@
 | `qq_bio` | `string` | QQ 的个性签名，由 bot 推送 |
 | `avatar_custom` | `boolean` | 头像是自己上传的；false 是跟着 QQ |
 | `allow_proxy` | `boolean` | 是否允许 bot 代自己发帖、回复等 |
+| `proxy_optional` | `boolean` | 能不能自己关掉 `allow_proxy`；`false` 时不显示这一项 |
+| `usage_optional` | `boolean` | 能不能在鼠兜里关掉使用数据；`false` 时不显示这一项 |
 | `hide_from_guests` | `boolean` | 我的内容不给访客看 |
 | `relations_public` | `boolean` | 公开我的赞和关系：赞过、概要里的名单、关注和认可的名单 |
 | `title_badge_id` | `number \| null` | 当头衔的徽章；null 是 QQ 的专属头衔 |
@@ -935,10 +937,12 @@
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `site` | `{ banner, guest_titles, summaries }` |  |
+| `site` | `{ banner, guest_titles, summaries, proxy_optional, usage_optional }` |  |
 | `site.banner` | `string` | 公告横幅，空字符串不显示 |
 | `site.guest_titles` | `boolean` | 访客能在列表里看到仅成员版块的帖子标题；关掉后只看得到公开的版块 |
 | `site.summaries` | `boolean` | 显示 AI 总结，并给插件派写总结的活 |
+| `site.proxy_optional` | `boolean` | 成员能不能自己关掉群聊收录 |
+| `site.usage_optional` | `boolean` | 成员能不能在鼠兜里关掉使用数据 |
 | `login` | `{ code, link, email, code_hint }` |  |
 | `smtp` | `{ accounts }` |  |
 | `smtp.accounts` | `{ host, port, secure, user, password_set }[]` | 发信邮箱，按顺序用，一个发不出去就换下一个 |

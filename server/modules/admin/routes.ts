@@ -27,6 +27,8 @@ const SiteSettings = z.object({
     description: "访客能在列表里看到仅成员版块的帖子标题；关掉后只看得到公开的版块",
   }),
   summaries: z.boolean().meta({ description: "显示 AI 总结，并给插件派写总结的活" }),
+  proxy_optional: z.boolean().meta({ description: "成员能不能自己关掉群聊收录" }),
+  usage_optional: z.boolean().meta({ description: "成员能不能在鼠兜里关掉使用数据" }),
 });
 
 const LoginSettings = z.object({
@@ -205,7 +207,7 @@ export const adminRoutes = createRouter()
       path: "/admin/settings",
       summary: "站点设置",
       description:
-        "按分组返回。`site`（`banner` 公告横幅，`guest_titles` 访客能否看到仅成员版块的帖子标题，`summaries` 是否显示和生成 AI 总结）、`login`（三种登录方式的开关和口令提示）、`smtp`（`accounts`：发信邮箱，按使用的顺序，每个是 `host`、`port`、`secure`、`user`，密码只返回 `password_set`）、`bot`（`require_operator`）、`notify`（`email`：每类通知的邮件规则，`on` 默认发送、`off` 默认不发、`never` 不发送，成员也不能打开；`unactivated`：未激活的成员也发通知邮件和每周来信，默认 `false`）、`weekly`（每周来信：`enabled`，`min_reads`、`min_likes` 被读和获赞的门槛，`top_likes` 写进信里的楼层至少几个赞）、`sponsor`（赞助：`payee` 收款人，同用户简要信息，另带 `qq`，没设为 `null`；`wechat`、`alipay` 收款码的内容，没设为空字符串）、`risk`（风控：`enabled`、`ban` 是否自动封禁、`notice` 被封禁的人看到的话、`limits` 和默认不同的界线）",
+        "按分组返回。`site`（`banner` 公告横幅，`guest_titles` 访客能否看到仅成员版块的帖子标题，`summaries` 是否显示和生成 AI 总结，`proxy_optional`、`usage_optional` 成员能不能自己关掉群聊收录和鼠兜的使用数据）、`login`（三种登录方式的开关和口令提示）、`smtp`（`accounts`：发信邮箱，按使用的顺序，每个是 `host`、`port`、`secure`、`user`，密码只返回 `password_set`）、`bot`（`require_operator`）、`notify`（`email`：每类通知的邮件规则，`on` 默认发送、`off` 默认不发、`never` 不发送，成员也不能打开；`unactivated`：未激活的成员也发通知邮件和每周来信，默认 `false`）、`weekly`（每周来信：`enabled`，`min_reads`、`min_likes` 被读和获赞的门槛，`top_likes` 写进信里的楼层至少几个赞）、`sponsor`（赞助：`payee` 收款人，同用户简要信息，另带 `qq`，没设为 `null`；`wechat`、`alipay` 收款码的内容，没设为空字符串）、`risk`（风控：`enabled`、`ban` 是否自动封禁、`notice` 被封禁的人看到的话、`limits` 和默认不同的界线）",
       responses: {
         200: jsonResponse("当前设置", SettingsSchema),
         403: errorResponse("不是站长，或者用 bot token 调用"),

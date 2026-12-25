@@ -15,6 +15,7 @@ import {
   unix,
 } from "../../platform/http.ts";
 import { createRoute, may, only } from "../../platform/route.ts";
+import { getSettings as getSiteSettings } from "../../platform/settings.ts";
 import { SITE_NAME, STAFF, MEMBER_STATUSES, ROLES, reaches } from "../../platform/site.ts";
 import { countUserBadges } from "../badges/service.ts";
 import { coinBalance } from "../coins/service.ts";
@@ -127,6 +128,12 @@ export const SettingsSchema = z
     qq_bio: z.string().meta({ description: "QQ 的个性签名，由 bot 推送" }),
     avatar_custom: z.boolean().meta({ description: "头像是自己上传的；false 是跟着 QQ" }),
     allow_proxy: z.boolean().meta({ description: "是否允许 bot 代自己发帖、回复等" }),
+    proxy_optional: z
+      .boolean()
+      .meta({ description: "能不能自己关掉 `allow_proxy`；`false` 时不显示这一项" }),
+    usage_optional: z
+      .boolean()
+      .meta({ description: "能不能在鼠兜里关掉使用数据；`false` 时不显示这一项" }),
     hide_from_guests: z.boolean().meta({ description: "我的内容不给访客看" }),
     relations_public: z
       .boolean()
@@ -182,10 +189,12 @@ export const SettingsSchema = z
   .openapi("MySettings");
 
 export async function settingsJson(userId: number) {
-  const { level, role, background_version, badge_unlocks, looks, ...settings } =
-    await getSettings(userId);
+  const [{ level, role, background_version, badge_unlocks, looks, ...settings }, { site }] =
+    await Promise.all([getSettings(userId), getSiteSettings()]);
   return {
     ...settings,
+    proxy_optional: site.proxy_optional,
+    usage_optional: site.usage_optional,
     background_urls:
       settings.background === "custom" ? backgroundUrls(userId, background_version) : null,
     unlocked: {

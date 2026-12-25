@@ -110,7 +110,7 @@ export default function Coins({ loaderData }: Route.ComponentProps) {
               </Rule>
             </ul>
             <p className="mt-1 text-meta text-muted-foreground">
-              获赞、采纳和悬赏次日到账，匿名楼层和已删除的楼层不计入。
+              获赞、采纳和悬赏次日到账，匿名楼层不计入。
             </p>
           </div>
           <div>

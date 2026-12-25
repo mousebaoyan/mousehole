@@ -23,9 +23,7 @@ export function VisitRecords({ first }: { first: VisitsPage & { visits: Visits }
   const { items, others } = first.visits;
   return (
     <div className="flex flex-col gap-6">
-      <p className="px-1 text-meta text-muted-foreground">
-        仅站长可见。每天按 IP 和浏览器分别记录，保留 400 天
-      </p>
+      <p className="px-1 text-meta text-muted-foreground">仅站长可见</p>
       <div>
         <h2 className="px-1 text-sm font-medium">这些 IP 上的其他账号</h2>
         {others.length === 0 ? (
