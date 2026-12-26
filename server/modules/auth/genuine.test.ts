@@ -78,6 +78,7 @@ const TOKEN = "token-of-this-login";
 // What a phone says of a key: by default that this app has it, on a phone as its maker sold it.
 function attestation({
   level = 1,
+  keeper = 1,
   token = TOKEN,
   name = package_name,
   signature = SIGNATURE,
@@ -101,7 +102,7 @@ function attestation({
     der(INTEGER, 4),
     der(ENUM, level),
     der(INTEGER, 41),
-    der(ENUM, level),
+    der(ENUM, keeper),
     der(OCTETS, Buffer.from(token)),
     der(OCTETS),
     der(SEQUENCE, der(APPLICATION, der(OCTETS, ids))),
@@ -135,6 +136,7 @@ describe("手机的硬件证明登录在鼠兜里", () => {
     expect(judged(chainOf({}))).toBeNull();
     expect(judged(chainOf({ level: 2 }))).toBeNull();
     expect(judged(chainOf({ level: 0 }))).toBe("software");
+    expect(judged(chainOf({ keeper: 0 }))).toBe("software");
     expect(judged(chainOf({ name: "cn.someone.else" }))).toBe("other");
     expect(judged(chainOf({ signature: "ab".repeat(32) }))).toBe("other");
     expect(judged(chainOf({ token: "token-of-another-login" }))).toBe("other");

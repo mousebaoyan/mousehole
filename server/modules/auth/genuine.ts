@@ -161,7 +161,7 @@ function isAsSold(hardware: Part) {
 export const REFUSALS = ["chain", "revoked", "expired", "software", "other", "unlocked"] as const;
 export type Refusal = (typeof REFUSALS)[number];
 
-// How safely a key is kept: 0 is by software alone.
+// Where the keys are kept, and what attests to them runs: 0 is in software alone.
 const HARDWARE = [1, 2];
 
 function serialOf(certificate: X509Certificate) {
@@ -183,12 +183,12 @@ export function refusalOf(
   if (!own || others.some((o) => o !== undefined)) return "chain";
   if (chain.some((c) => revoked.has(serialOf(c)))) return "revoked";
   // Keys phones are sent are good for some weeks. Those they were made with stay good past what their
-  // certificates say, unless revoked (as Google has it).
-  const outdated = chain.some((c) => c.validFromDate > now || c.validToDate < now);
+  // certificates say, unless revoked (as Google has it). The key's own says what the phone put there.
+  const outdated = chain.slice(1).some((c) => c.validFromDate > now || c.validToDate < now);
   if (outdated && chain.some((c) => extensionOf(c, SENT))) return "expired";
   const [description] = parts(own.body);
-  const [, level, , , challenge, , software, hardware] = inside(description);
-  if (!HARDWARE.includes(level.body[0])) return "software";
+  const [, attests, , keeps, challenge, , software, hardware] = inside(description);
+  if (![attests, keeps].every((level) => HARDWARE.includes(level.body[0]))) return "software";
   if (!challenge.body.equals(Buffer.from(token)) || !isOurs(software)) return "other";
   return isAsSold(hardware) ? null : "unlocked";
 }
