@@ -27,12 +27,7 @@ export function LogoMark({ className }: { className?: string }) {
         <circle cx="40" cy="30.5" r="2.8" />
       </g>
       {/* In front of the ears and what is in them. */}
-      <path
-        className={fur}
-        d="M21 42a11 11 0 0 1 22 0z"
-        strokeWidth={2.6}
-        strokeLinejoin="round"
-      />
+      <path className={fur} d="M21 42a11 11 0 0 1 22 0z" strokeWidth={2.6} strokeLinejoin="round" />
       <ellipse className={pink} cx="32" cy="40.3" rx="1.9" ry="1.4" />
       <g className="fill-[#2f403d] dark:fill-[#e9e2d3]">
         <circle cx="28.4" cy="36.6" r="1.5" />
