@@ -154,6 +154,18 @@ const ENDS: Words = {
   other: "其他",
 };
 
+// What came of having the phone's hardware vouch for the app (design §6.8).
+const PROOFS: Words = {
+  yes: "已确认",
+  no_key: "手机未能提供证明",
+  chain: "证明不是谷歌签发的",
+  revoked: "证明的密钥已被吊销",
+  expired: "证明已过期",
+  software: "手机没有安全芯片",
+  other: "不是鼠兜",
+  unlocked: "手机已解锁",
+};
+
 const SITES: Words = { forum: "鼠洞", clock: "鼠钟", home: "官网", elsewhere: "其他" };
 const FAILURES: Words = {
   timeout: "超时",
@@ -248,6 +260,7 @@ function People({ app, range }: { app: AppStats; range: number }) {
         <TopList title="应用版本" items={tally((p) => p.version)} />
         <TopList title="手机" items={tally((p) => p.phone)} />
         <TopList title="安卓版本" items={tally((p) => p.android)} />
+        <TopList title="确认是真的鼠兜" items={named(app.counts, "genuine", PROOFS)} />
       </div>
     </Section>
   );
@@ -366,7 +379,7 @@ function Reminders({ phones }: { phones: Phone[] }) {
   return (
     <Section
       title="提醒与后台"
-      description="延迟指晚于设定时间 10 分钟以上，不含关机期间。后台连接每 15 分钟检查一次，中断指检查时已被手机结束"
+      description="延迟指晚于设定时间 10 分钟以上，不含关机期间。后台连接每 15 分钟检查一次，中断指检查时已经断开，包括清理鼠兜后未自动恢复的"
     >
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Figure label="截止提醒" value={sum(all, "rang")} />
