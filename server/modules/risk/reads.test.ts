@@ -19,6 +19,7 @@ const NOTHING_TO_READ = new Set([
   "/sponsorships",
   "/stream",
   "/threads/counts",
+  "/threads/tags",
   "/threads/frequent/count",
   "/threads/{id}/stream",
   "/notifications",

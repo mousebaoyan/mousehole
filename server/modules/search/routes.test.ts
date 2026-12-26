@@ -63,6 +63,47 @@ async function similarTo(text: string) {
 }
 
 describe("搜索", () => {
+  test("可以只在几个标签都有的、自己读过发过或收藏的帖子里搜", async () => {
+    await api.tags.$post({ json: { name: "东岭大学", kind: "school" } }, admin);
+    await api.tags.$post({ json: { name: "机试", kind: "topic" } }, admin);
+    const { id } = await createUser();
+    const reader = as(await login(id));
+    const tagged = async (title: string, tags: string[], who = member) => {
+      const json = { board: "s", title, content: { markdown: "难度适中" }, tags };
+      const res = await api.threads.$post({ json }, who);
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      return (await res.json()).id;
+    };
+    const both = await tagged("往年真题一", ["东岭大学", "机试"]);
+    const one = await tagged("往年真题二", ["东岭大学"]);
+    await tagged("往年真题三", ["机试"], reader);
+    await db
+      .insertInto("thread_users")
+      .values([
+        { user_id: id, thread_id: both, last_read_at: new Date() },
+        { user_id: id, thread_id: one, bookmarked_at: new Date() },
+      ])
+      .execute();
+    const found = async (query: {
+      tag?: string | string[];
+      view?: "read" | "posted" | "bookmarked";
+    }) => {
+      const res = await api.search.$get(
+        { query: { q: "往年真题", sort: "created", ...query } },
+        reader,
+      );
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      return (await res.json()).items.map((r) => r.thread.title.at(-1)).join("");
+    };
+    expect(await found({})).toBe("三二一");
+    expect(await found({ tag: "东岭大学" })).toBe("二一");
+    expect(await found({ tag: ["东岭大学", "机试"] })).toBe("一");
+    // What one wrote oneself counts as read, as in the list.
+    expect(await found({ view: "read" })).toBe("三一");
+    expect(await found({ view: "bookmarked" })).toBe("二");
+    expect(await found({ view: "posted" })).toBe("三");
+  });
+
   test("中文按相邻的两个字匹配，多个词都要有；英文不分大小写；命中回复时带那一层和片段", async () => {
     const ecnu = await thread("华东师范大学夏令营经验", "流程和材料");
     await reply(ecnu, "我去年 Rank 30% 也进了");

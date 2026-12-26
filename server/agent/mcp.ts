@@ -75,7 +75,7 @@ const SCOPE_HINT =
 type ApiCall = {
   method: "GET" | "POST" | "PATCH" | "PUT";
   path: string;
-  query?: Record<string, string | number | boolean | undefined>;
+  query?: Record<string, string | string[] | number | boolean | undefined>;
   json?: unknown;
 };
 
@@ -87,7 +87,8 @@ async function callApi(
 ): Promise<CallToolResult> {
   const url = new URL(`/api/v1${path}`, "http://localhost");
   for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined) url.searchParams.set(key, String(value));
+    for (const one of [value].flat())
+      if (one !== undefined) url.searchParams.append(key, String(one));
   }
   const request = new Request(url, {
     method,

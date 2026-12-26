@@ -10,8 +10,9 @@ import {
 import { createRoute, may } from "../../platform/route.ts";
 import { SpanParams } from "../../platform/span.ts";
 import { getBoard, getTagId } from "../boards/service.ts";
-import { threadJson, ThreadSchema } from "../threads/schemas.ts";
+import { TagsParam, threadJson, ThreadSchema } from "../threads/schemas.ts";
 import { threadsByIds } from "../threads/lists.ts";
+import { MINE } from "../threads/scope.ts";
 import { UserRefSchema } from "../users/schemas.ts";
 import { findUserId } from "../users/service.ts";
 import { recordSearch, search, similar, SORTS } from "./service.ts";
@@ -20,7 +21,10 @@ import { recordSearch, search, similar, SORTS } from "./service.ts";
 export const SearchQuery = z.object({
   q: z.string().trim().min(1).max(100),
   board: z.string().optional(),
-  tag: z.string().optional(),
+  tag: TagsParam,
+  view: z.enum(MINE).optional().meta({
+    description: "只搜自己的一个列表：read 读过的，posted 发过或回复过的，bookmarked 收藏的",
+  }),
   author: UserRefSchema.optional().meta({ description: "楼主" }),
   kind: z.enum(["discussion", "question"]).optional(),
   solved: z
@@ -51,7 +55,7 @@ export const searchRoutes = createRouter()
       path: "/search",
       summary: "搜索帖子和回复",
       description:
-        "`q`（最多 100 个字），筛选 `board`、`tag`、`author`（楼主）、`kind`（`discussion`、`question`）、`solved`（`true` 已解决，`false` 还在等回答的问答帖）、`since`（`week`、`month`、`year` 内发的，或者 Unix 秒）、`until`（Unix 秒，这一刻以前发的）、`title_only=true`（只搜标题）；排序 `sort`：`relevance`（默认，相关度，旧的逐渐靠后）、`created`（最新发布）、`last_post`（最新回复）、`hot`（最热：回复数 × 2 + 赞数 + 浏览数 / 20）；`cursor`。每个帖子一条，带最相关的那一层（`post`：`id`、`floor`）和命中处前后的纯文本 `snippet`，每页 20 个。只有一个汉字时只搜标题。网页上搜的第一页记进数据页的搜索词（总体设计 §10.1）",
+        "`q`（最多 100 个字），筛选 `board`、`tag`（可以重复带几个，要同时有）、`view`（只搜自己读过、发过或收藏的）、`author`（楼主）、`kind`（`discussion`、`question`）、`solved`（`true` 已解决，`false` 还在等回答的问答帖）、`since`（`week`、`month`、`year` 内发的，或者 Unix 秒）、`until`（Unix 秒，这一刻以前发的）、`title_only=true`（只搜标题）；排序 `sort`：`relevance`（默认，相关度，旧的逐渐靠后）、`created`（最新发布）、`last_post`（最新回复）、`hot`（最热：回复数 × 2 + 赞数 + 浏览数 / 20）；`cursor`。每个帖子一条，带最相关的那一层（`post`：`id`、`floor`）和命中处前后的纯文本 `snippet`，每页 20 个。只有一个汉字时只搜标题。网页上搜的第一页记进数据页的搜索词（总体设计 §10.1）",
       request: {
         query: SearchQuery,
       },
@@ -79,10 +83,10 @@ export const searchRoutes = createRouter()
         ...rest,
         titleOnly: title_only,
         boardId: board === undefined ? undefined : (await getBoard(board, reach)).id,
-        tagId: tag === undefined ? undefined : await getTagId(tag),
+        tagIds: await Promise.all(tag.map(getTagId)),
         authorId: author === undefined ? undefined : await findUserId(author),
       };
-      const { hits, next_cursor } = await search(reach, q, filter, cursor);
+      const { hits, next_cursor } = await search(reach, viewer.id, q, filter, cursor);
       const threads = await threadsByIds(
         reach,
         viewer.id,

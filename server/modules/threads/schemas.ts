@@ -10,6 +10,13 @@ import { LOTTERY_ENTRIES, POLL_RESULTS, THREAD_KINDS } from "./types.ts";
 
 export const BoardBriefSchema = z.object({ slug: z.string(), name: z.string(), color: z.string() });
 
+// The tags a list or a search is narrowed to: threads with all of them.
+export const TagsParam = z
+  .union([z.string(), z.array(z.string()).max(5)])
+  .optional()
+  .transform((tag) => (tag === undefined ? [] : [tag].flat()))
+  .meta({ description: "标签名；重复带几个（最多 5 个）时，只要同时有这几个标签的" });
+
 export const ThreadLineSchema = z
   .discriminatedUnion("kind", [
     z.object({ kind: z.literal("summary"), text: z.string() }),

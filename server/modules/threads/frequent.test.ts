@@ -333,6 +333,22 @@ describe("高频问题", () => {
     expect(await count(people.x)).toEqual({ count: 5 });
     const tagged = await frequent({ tag: "预推免" }, people.newcomer);
     expect(tagged.items.map((i) => i.thread.id)).toEqual([ids.three]);
+
+    // By tags alone, as the list itself.
+    const query = { view: "frequent", tag: "夏令营", board: "inner" } as const;
+    const further = await api.threads.tags.$get({ query }, people.newcomer);
+    if (!further.ok) throw new Error(`status ${further.status}`);
+    const { total, tags } = await further.json();
+    expect([total, ...tags.map((t) => `${t.name} ${t.count}`)]).toEqual([
+      2,
+      "夏令营 2",
+      "预推免 1",
+      "南京大学 1",
+    ]);
+    const { id } = await createUser();
+    const frozen = as(await login(id));
+    await db.updateTable("users").set({ member_status: "frozen" }).where("id", "=", id).execute();
+    expect((await api.threads.tags.$get({ query }, frozen)).status).toBe(403);
   });
 
   test("带 AI 总结的第一句", async () => {

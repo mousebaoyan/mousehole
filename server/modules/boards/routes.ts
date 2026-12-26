@@ -12,6 +12,7 @@ import {
   jsonResponse,
 } from "../../platform/http.ts";
 import { createRoute, may } from "../../platform/route.ts";
+import { TagKind } from "./schemas.ts";
 import {
   createBoard,
   createTag,
@@ -30,7 +31,6 @@ const Visibility = z.enum(["public", "members"]);
 const PostRole = z.enum(["user", "moderator"]);
 const DefaultKind = z.enum(["discussion", "question"]);
 const ReviewMode = z.enum(["after", "before"]);
-const TagKind = z.enum(["topic", "school", "major"]);
 
 const BoardSchema = z
   .object({

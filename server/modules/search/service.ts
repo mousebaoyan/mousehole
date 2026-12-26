@@ -12,6 +12,7 @@ import {
 } from "../../platform/search-terms.ts";
 import { readable } from "../boards/service.ts";
 import { isoDay, TODAY } from "../../platform/beijing.ts";
+import { inScope, isMine, type MINE } from "../threads/scope.ts";
 import { isShown } from "../threads/visibility.ts";
 import { inSpan } from "../../platform/span.ts";
 
@@ -89,7 +90,9 @@ const SINCE = { week: "7 days", month: "1 month", year: "1 year" } as const;
 
 export type SearchFilter = {
   boardId?: number;
-  tagId?: number;
+  tagIds: number[];
+  // One of the reader's own lists.
+  view?: (typeof MINE)[number];
   // The thread's author, 楼主.
   authorId?: number;
   kind?: "discussion" | "question";
@@ -105,7 +108,13 @@ export type SearchFilter = {
 // Threads with the best-matching post of each; the cursor is how many were shown. By relevance,
 // older ones gradually behind, or by one of the threads' own orders. A single Han character is
 // too short to index, so it is looked for in titles instead.
-export async function search(reach: number, q: string, filter: SearchFilter, offset: number) {
+export async function search(
+  reach: number,
+  userId: number,
+  q: string,
+  filter: SearchFilter,
+  offset: number,
+) {
   if (terms(q).length === 0) return { hits: [], next_cursor: null };
   const single = isLoneHan(q);
   const query = sql`to_tsquery('simple', ${phraseQuery(q, filter.titleOnly)})`;
@@ -127,9 +136,8 @@ export async function search(reach: number, q: string, filter: SearchFilter, off
     ? matches.where("posts.floor", "=", 1).where("threads.title", "ilike", `%${q.trim()}%`)
     : matches.where(sql<boolean>`post_search.document @@ ${query}`);
   if (filter.titleOnly) matches = matches.where("posts.floor", "=", 1);
-  if (filter.boardId !== undefined) {
-    matches = matches.where("threads.board_id", "=", filter.boardId);
-  }
+  matches = matches.where(inScope(filter));
+  if (filter.view !== undefined) matches = matches.where(isMine(filter.view, userId));
   if (filter.authorId !== undefined) {
     matches = matches
       .where("threads.author_id", "=", filter.authorId)
@@ -152,17 +160,6 @@ export async function search(reach: number, q: string, filter: SearchFilter, off
   }
   const span = { since: typeof since === "number" ? since : undefined, until };
   matches = matches.where(inSpan(sql.ref("threads.created_at"), span));
-  if (filter.tagId !== undefined) {
-    const tagId = filter.tagId;
-    matches = matches.where((eb) =>
-      eb.exists(
-        eb
-          .selectFrom("thread_tags")
-          .whereRef("thread_tags.thread_id", "=", "threads.id")
-          .where("thread_tags.tag_id", "=", tagId),
-      ),
-    );
-  }
   const rows = await db
     .selectFrom(
       matches
