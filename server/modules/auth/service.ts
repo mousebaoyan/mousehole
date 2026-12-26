@@ -135,9 +135,13 @@ async function startSession(
 // `agent`: the request says so itself. It counts for that request alone: an assistant may be at work
 // in the browser its owner uses, or a script have taken the cookie from there. The site's owner only
 // runs the system, with scripts too.
-function whoIsAt({ role, reader }: { role: Role; reader: string }, agent: boolean): By {
+function whoIsAt(
+  { role, reader, genuine }: { role: Role; reader: string; genuine: boolean },
+  agent: boolean,
+): By {
   if (role === "owner") return "person";
   if (agent || reader === "agent") return "agent";
+  if (genuine) return "app";
   return reader === "asked" ? "unsaid" : "person";
 }
 
@@ -150,6 +154,7 @@ export async function resolveSession(token: string, agent: boolean, lookedAt: bo
       "sessions.id",
       "sessions.last_seen_at",
       "sessions.reader",
+      "sessions.genuine",
       "users.id as user_id",
       "users.role",
       "users.level",
@@ -197,6 +202,11 @@ export async function listSessions(userId: number) {
 // Whether the phone this session is on shows notifications, for mail to wait for it (design §6.8).
 export async function setNotifies(sessionId: number, notifies: boolean) {
   await db.updateTable("sessions").set({ notifies }).where("id", "=", sessionId).execute();
+}
+
+// The phone's hardware has said that this login is in the app itself (genuine.ts).
+export async function setGenuine(sessionId: number) {
+  await db.updateTable("sessions").set({ genuine: true }).where("id", "=", sessionId).execute();
 }
 
 // Has whoever is at these logins say whether an Agent is; not again for a day once a person has.

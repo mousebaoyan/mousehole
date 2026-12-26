@@ -38,6 +38,7 @@
 
 - 邮件验证码每人一条，重发就覆盖。每次校验在同一条 `UPDATE` 里累加 `attempts` 并取出验证码，第 5 次之后作废，并发校验也不会多试。
 - `sessions.reader`：这次登录是本人还是 Agent 在用（总体设计 [§6.7](design.md#67-agent-和自家应用)、[§10.2](design.md#102-风控)）。`unasked` 没问过，`asked` 问了还没回答，回答前取不到内容，`person` 说是本人，一天内不再问，`agent` 是 Agent，直到重新登录；`reader_since` 是从什么时候起。
+- `sessions.genuine`：手机的硬件证明过这次登录在鼠兜里（[总体设计 §6.8](design.md#68-鼠兜安卓-app)）；`access_log.genuine` 是当时来自这样的登录。
 - `sessions.notifies`：这台手机弹通知（鼠兜，[总体设计 §6.8](design.md#68-鼠兜安卓-app)），`last_seen_at` 在 3 天内的，提醒邮件先等它。
 - 登录票据用完立即删除。过期的口令票据在申请新口令时顺手删掉，这样表不会变大，旧口令也能再被抽到；过期的链接票据由定时任务清理。口令票据创建时 `user_id` 为空，bot 确认后填入，浏览器换到会话后删除。
 - `api_tokens` 存 bot token 和成员的令牌（[总体设计 §6.7](design.md#67-agent-和自家应用)），`user_id` 是以谁的身份操作：账号是 `bot` 角色的是 bot token，其余是成员的令牌。`last_used_at` 最多一分钟写一次。

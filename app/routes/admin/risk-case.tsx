@@ -103,7 +103,7 @@ export default function RiskCase({ loaderData: { found, now }, actionData }: Rou
             heads={["规则", "TA", "界线", "正常最高"]}
             strong={1}
             rows={found.tripped.map((t) => ({
-              key: t.rule,
+              key: t.label,
               cells: [
                 t.label,
                 `${amount(t.value)} ${t.unit}`,
@@ -370,16 +370,18 @@ function Logins({ logins, devices, now }: Pick<Found, "logins" | "devices"> & { 
 
 type Device = Found["devices"][number];
 
-function deviceName(d: { device: string; token: string | null; agent: boolean }) {
+function deviceName(d: { device: string; token: string | null; agent: boolean; genuine: boolean }) {
   if (d.token !== null) return `Agent：${d.token}`;
-  return d.agent ? `${d.device}（AI 助手）` : d.device;
+  if (d.agent) return `${d.device}（AI 助手）`;
+  // The app's own word for it is worth nothing without the phone's (design §6.8).
+  return d.genuine ? `${d.device}（已确认）` : d.device;
 }
 
 // One row for a login or a token on a device, whatever addresses it came from.
 function byDevice(devices: Device[]) {
   const groups = new Map<string, Device[]>();
   for (const d of devices) {
-    const key = JSON.stringify([d.session_id, d.token, d.agent, d.user_agent]);
+    const key = JSON.stringify([d.session_id, d.token, d.agent, d.genuine, d.user_agent]);
     groups.set(key, [...(groups.get(key) ?? []), d]);
   }
   return [...groups].map(([key, rows]) => ({

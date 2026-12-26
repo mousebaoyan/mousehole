@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { factsFrom, type Row } from "./facts.ts";
-import { judge, merged, type Numbers } from "./rules.ts";
+import { judge, merged, type Numbers, type Read, saidOf } from "./rules.ts";
 
-function numbers(some: Partial<Numbers>): Numbers {
+function read(some: Partial<Numbers>, genuine = false): Read[] {
   const none = {
     threads_10m: 0,
     threads_1h: 0,
@@ -24,12 +24,12 @@ function numbers(some: Partial<Numbers>): Numbers {
     agent_threads_30d: 0,
     agent_requests_1d: 0,
   };
-  return { ...none, ...some };
+  return [{ genuine, numbers: { ...none, ...some } }];
 }
 
 describe("判断", () => {
   test("过了提醒线是提醒，过了封禁线是封禁；正常成员一个月里到过的最高值都不算", () => {
-    const usual = numbers({
+    const usual = read({
       threads_10m: 33,
       threads_1h: 86,
       threads_1d: 123,
@@ -49,7 +49,7 @@ describe("判断", () => {
       agent_requests_1d: 54,
     });
     expect(judge(usual, {})).toEqual([]);
-    expect(judge(numbers({ threads_10m: 50, threads_1h: 260 }), {})).toEqual([
+    expect(judge(read({ threads_10m: 50, threads_1h: 260 }), {})).toEqual([
       { rule: "threads_10m", level: "watch", value: 50, limit: 50 },
       { rule: "threads_1h", level: "ban", value: 260, limit: 260 },
     ]);
@@ -57,10 +57,29 @@ describe("判断", () => {
 
   test("站长改过的界线代替默认的，关掉的不判断；Agent 的请求再多也只提醒", () => {
     const set = { threads_10m: { watch: null, ban: 40 }, threads_1h: { watch: null, ban: null } };
-    expect(judge(numbers({ threads_10m: 45, threads_1h: 9999 }), set)).toEqual([
+    expect(judge(read({ threads_10m: 45, threads_1h: 9999 }), set)).toEqual([
       { rule: "threads_10m", level: "ban", value: 45, limit: 40 },
     ]);
-    expect(judge(numbers({ agent_requests_1d: 80_000 }), {})).toMatchObject([{ level: "watch" }]);
+    expect(judge(read({ agent_requests_1d: 80_000 }), {})).toMatchObject([{ level: "watch" }]);
+  });
+
+  test("在鼠兜里看的另外数，界线是网页的 3 倍，站长改过的也跟着", () => {
+    const both = [...read({ threads_1h: 200 }), ...read({ threads_1h: 200 }, true)];
+    expect(judge(both, {})).toEqual([
+      { rule: "threads_1h", level: "watch", value: 200, limit: 130 },
+    ]);
+    const [over] = judge(read({ threads_1h: 800 }, true), {});
+    expect(over).toEqual({
+      rule: "threads_1h",
+      level: "ban",
+      value: 800,
+      limit: 780,
+      genuine: true,
+    });
+    expect(saidOf(over)).toBe("鼠兜，1 小时内打开的不同帖子 800 个（上限 780 个）");
+    const set = { threads_1h: { watch: 10, ban: null } };
+    expect(judge(read({ threads_1h: 29 }, true), set)).toEqual([]);
+    expect(judge(read({ threads_1h: 30 }, true), set)).toHaveLength(1);
   });
 
   test("同一条规则只留到过的最高值", () => {
@@ -69,6 +88,9 @@ describe("判断", () => {
     const other = { rule: "users_1h", level: "watch", value: 41, limit: 40 } as const;
     expect(merged([watch, other], [ban])).toEqual([ban, other]);
     expect(merged([ban], [watch])).toEqual([ban]);
+    // In the app and outside it are two.
+    const inApp = { ...watch, value: 400, limit: 390, genuine: true } as const;
+    expect(merged([ban], [inApp])).toEqual([ban, inApp]);
   });
 });
 

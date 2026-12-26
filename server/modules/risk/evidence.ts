@@ -83,6 +83,7 @@ async function devicesOf(found: CaseRow) {
       "access_log.session_id",
       "api_tokens.name as token",
       "access_log.agent",
+      "access_log.genuine",
       IP.as("ip"),
       "access_log.user_agent",
       sql<Date>`min(access_log.at)`.as("first"),
@@ -97,6 +98,7 @@ async function devicesOf(found: CaseRow) {
       "access_log.session_id",
       "api_tokens.name",
       "access_log.agent",
+      "access_log.genuine",
       "access_log.ip",
       "access_log.user_agent",
     ])
@@ -199,6 +201,7 @@ export async function listRequests(
       IP.as("ip"),
       "access_log.user_agent",
       "access_log.agent",
+      "access_log.genuine",
       "api_tokens.name as token",
       "access_log.method",
       "access_log.path",

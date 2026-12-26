@@ -17,6 +17,7 @@
 | POST | `/auth/logout` | 退出当前会话<br>未登录时也返回成功 |  | 访客 |
 | GET | `/me/sessions` | 已登录的设备<br>`user_agent`、`device`（例如"Chrome · macOS"）、`ip`、时间、是否当前设备 | [Session](#session) | 已登录，只能在网页上 |
 | PUT | `/me/phone` | 这台手机弹不弹通知<br>总体设计 §6.8，鼠兜用。`{ notifies }` 记在当前会话上；为 `true` 时，提醒邮件先等 10 分钟，手机说弹过了（`POST /notifications/shown`）就不发 |  | 成员，只能在网页上 |
+| PUT | `/me/phone/proof` | 由手机的硬件证明这次登录在鼠兜里<br>总体设计 §6.8，鼠兜登录后调一次。`{ certificates }` 是安卓密钥认证（key attestation）的证书链，密钥自己的在前，每张是 DER 的 base64；生成密钥时的 challenge 要填这次登录的令牌（Cookie `session` 的值）。通过的这次登录按鼠兜算，看帖的界线更宽（总体设计 §10.2）；没通过的和网页一样，`refused` 说明原因。一时取不到谷歌的吊销名单时返回 `503 revocations_unavailable`，过后再试 |  | 成员，只能在网页上 |
 | DELETE | `/me/sessions/{id}` | 让某个设备下线 |  | 已登录，只能在网页上 |
 | GET | `/me/tokens` | 自己有效的令牌，最近用过的在前<br>见 api.md 第 8 节 | [MemberToken](#membertoken) | 已登录，只能在网页上 |
 | POST | `/me/tokens` | 生成个人令牌<br>`{ name, scopes }`，`name` 最多 24 个字，`scopes` 为 `["read"]` 或 `["read", "act"]`；返回 `{ id, token }`，令牌只出现这一次。冻结的账号和站长返回 `403 forbidden` |  | 成员，只能在网页上 |
@@ -374,7 +375,7 @@
 | `qq` | `number \| null` | 站长账号没有 QQ 号，为 null |
 | `member_status` | `"member" \| "frozen"` |  |
 | `restriction` | `{ type, until } \| null` | 禁言（mute）或封禁（ban）和到期时间，没有为 null |
-| `by` | `"person" \| "agent" \| "unsaid"` | 谁在用：person 本人；agent 是 Agent，用令牌或在 AI 助手的浏览器里；unsaid 还没确认，`PUT /me/reader` 之前看不了内容（总体设计 §10.2） |
+| `by` | `"person" \| "app" \| "agent" \| "unsaid"` | 谁在用：person 本人；agent 是 Agent，用令牌或在 AI 助手的浏览器里；unsaid 还没确认，`PUT /me/reader` 之前看不了内容（总体设计 §10.2） |
 | `activated` | `boolean` |  |
 | `coins` | `number` | 鼠币余额 |
 | `counts` | `{ posted, bookmarked, read, badges }` | 侧栏用：发过或回复过、收藏、读过的帖子数，只算看得到的；得到的徽章有几种 |

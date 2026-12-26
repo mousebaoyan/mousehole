@@ -143,7 +143,9 @@ export const appStatsRoutes = createRouter()
                     late: z.number().meta({ description: "其中晚了 10 分钟以上的" }),
                     latest: z.number().nullable().meta({ description: "最晚的一次晚了几秒" }),
                     watched: z.number().meta({ description: "检查过几次后台连接还在不在" }),
-                    cut_off: z.number().meta({ description: "其中被手机结束了的" }),
+                    cut_off: z.number().meta({
+                      description: "其中已经断开的：手机结束了它，或者本人清理以后没有恢复",
+                    }),
                     crashes: z.number().meta({ description: "闪退和没有响应" }),
                     switches: z.array(z.string()).meta({ description: "打开着的开关和设置" }),
                   })

@@ -143,9 +143,24 @@ export const BUSY_THREADS = 100;
 // owner banned.
 export const AGENT_READS_PER_DAY = { thread: 100, user: 50, list: 200, lookup: 30 };
 
+// How many times as far someone may go in the phone app itself, as its login has proven to be
+// (auth/genuine.ts). It opens what it has fetched ahead at once, so that people go through threads
+// faster there than in a browser; and all it can be made to do is what a finger does on its screen.
+export const APP_ROOM = 3;
+
 export type Numbers = Record<RuleKey, number>;
 
-export type Tripped = { rule: RuleKey; level: "watch" | "ban"; value: number; limit: number };
+// How someone has been reading in the app itself, or in every other way: the two are counted apart.
+export type Read = { genuine: boolean; numbers: Numbers };
+
+export type Tripped = {
+  rule: RuleKey;
+  level: "watch" | "ban";
+  value: number;
+  limit: number;
+  // In the app itself.
+  genuine?: true;
+};
 
 // The limits in force: what the owner set, else the rule's own.
 export function limitsOf(set: Partial<Record<string, Limit>>, key: RuleKey): Limit {
@@ -154,26 +169,39 @@ export function limitsOf(set: Partial<Record<string, Limit>>, key: RuleKey): Lim
 }
 
 // The rules over a limit, each with the higher of the two it passed.
-export function judge(numbers: Numbers, set: Partial<Record<string, Limit>>): Tripped[] {
-  return RULE_KEYS.flatMap((rule): Tripped[] => {
-    const value = numbers[rule];
-    const { watch, ban } = limitsOf(set, rule);
-    if (ban !== null && value >= ban) return [{ rule, level: "ban", value, limit: ban }];
-    if (watch !== null && value >= watch) return [{ rule, level: "watch", value, limit: watch }];
-    return [];
-  });
+export function judge(read: Read[], set: Partial<Record<string, Limit>>): Tripped[] {
+  return read.flatMap(({ genuine, numbers }) =>
+    RULE_KEYS.flatMap((rule): Tripped[] => {
+      const value = numbers[rule];
+      const { watch, ban } = limitsOf(set, rule);
+      const room = genuine ? APP_ROOM : 1;
+      const passed = (level: Tripped["level"], line: number | null): Tripped[] =>
+        line === null || value < line * room
+          ? []
+          : [{ rule, level, value, limit: line * room, ...(genuine && { genuine }) }];
+      return [...passed("ban", ban), ...passed("watch", watch)].slice(0, 1);
+    }),
+  );
 }
 
 // What a case holds once more is found: each rule once, at the highest it reached.
 export function merged(before: Tripped[], now: Tripped[]): Tripped[] {
-  return RULE_KEYS.flatMap((rule) => {
-    const both = [...before, ...now].filter((t) => t.rule === rule);
-    return both.length === 0 ? [] : [both.reduce((a, b) => (b.value > a.value ? b : a))];
-  });
+  const all = [...before, ...now];
+  return [undefined, true].flatMap((genuine) =>
+    RULE_KEYS.flatMap((rule) => {
+      const both = all.filter((t) => t.rule === rule && t.genuine === genuine);
+      return both.length === 0 ? [] : [both.reduce((a, b) => (b.value > a.value ? b : a))];
+    }),
+  );
+}
+
+export function labelOf({ rule, genuine }: Tripped) {
+  return `${genuine ? "鼠兜，" : ""}${RULES[rule].label}`;
 }
 
 // One of them for people: "10 分钟内打开的不同帖子 180 个（上限 100 个）".
-export function saidOf({ rule, value, limit }: Tripped) {
-  const { label, unit } = RULES[rule];
-  return `${label} ${Math.round(value * 10) / 10} ${unit}（上限 ${limit} ${unit}）`;
+export function saidOf(tripped: Tripped) {
+  const { unit } = RULES[tripped.rule];
+  const value = Math.round(tripped.value * 10) / 10;
+  return `${labelOf(tripped)} ${value} ${unit}（上限 ${tripped.limit} ${unit}）`;
 }
