@@ -1,7 +1,7 @@
 import { type Kysely, type RawBuilder, sql } from "kysely";
 import type { DB } from "../../../db/types.ts";
 import { db } from "../../platform/db.ts";
-import { BUSY_THREADS, type Numbers } from "./rules.ts";
+import { BUSY_THREADS, type Numbers, type Read } from "./rules.ts";
 
 type Column = "target" | "thread_id";
 
@@ -20,16 +20,17 @@ const OPENED = sql`kind = 'thread' AND NOT ahead`;
 
 // How someone has been reading up to now, a number for each rule, from the log. What came before
 // their last case was cleared no longer counts.
-export async function numbersOf(userId: number, executor: Kysely<DB> = db): Promise<Numbers> {
-  const { rows } = await sql<Numbers>`
+export async function numbersOf(userId: number, executor: Kysely<DB> = db): Promise<Read[]> {
+  const { rows } = await sql<Numbers & { genuine: boolean }>`
     WITH log AS (
-      SELECT at, kind, target, thread_id, ahead, old, ip, NOT agent AS own
+      SELECT at, kind, target, thread_id, ahead, old, ip, genuine, NOT agent AS own
       FROM access_log
       WHERE user_id = ${userId} AND status < 400 AND at > greatest(
         now() - interval '30 days',
         (SELECT max(cleared_at) FROM risk_cases WHERE risk_cases.user_id = ${userId}))
     )
     SELECT
+      genuine,
       ${different("target", OPENED, "10 minutes")} AS threads_10m,
       ${different("target", OPENED, "1 hour")} AS threads_1h,
       ${different("target", OPENED, "1 day")} AS threads_1d,
@@ -52,8 +53,11 @@ export async function numbersOf(userId: number, executor: Kysely<DB> = db): Prom
       ${requests(sql`own`, "1 day")} AS requests_1d,
       (count(DISTINCT thread_id) FILTER (WHERE NOT own))::integer AS agent_threads_30d,
       ${requests(sql`NOT own`, "1 day")} AS agent_requests_1d
-    FROM log`.execute(executor);
-  const [counts] = rows;
-  // Over a day with little reading in it these two say nothing.
-  return counts.threads_1d < BUSY_THREADS ? { ...counts, hours_1d: 0, networks_1d: 0 } : counts;
+    FROM log
+    GROUP BY genuine`.execute(executor);
+  return rows.map(({ genuine, ...counts }) => ({
+    genuine,
+    // Over a day with little reading in it these two say nothing.
+    numbers: counts.threads_1d < BUSY_THREADS ? { ...counts, hours_1d: 0, networks_1d: 0 } : counts,
+  }));
 }

@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { env } from "../../platform/env.ts";
-import { AppError } from "../../platform/errors.ts";
+import { AppError, forbidden } from "../../platform/errors.ts";
 import {
   actorOf,
   type AppEnv,
@@ -17,6 +17,7 @@ import {
   jsonResponse,
   unix,
 } from "../../platform/http.ts";
+import { rateLimit } from "../../platform/rate-limit.ts";
 import { createRoute, may, only, signedIn } from "../../platform/route.ts";
 import {
   confirmLoginCode,
@@ -27,15 +28,18 @@ import {
   loginMethods,
   loginWithEmailCode,
   loginWithLink,
+  MINUTE,
   pollLoginCode,
   requestEmailCode,
   resolveSession,
   SESSION_TTL_MS,
+  setGenuine,
   setNotifies,
 } from "./service.ts";
 import { resolveToken } from "./tokens.ts";
 import { UserRefSchema } from "../users/schemas.ts";
 import { deviceSummary, saysAgent } from "./device.ts";
+import { REFUSALS, refusalNow } from "./genuine.ts";
 
 const COOKIE = "session";
 // Held by the browser that asked for a login code, until the code is used or expires.
@@ -416,6 +420,46 @@ export const authRoutes = createRouter()
       const { sessionId } = c.var;
       if (sessionId !== null) await setNotifies(sessionId, c.req.valid("json").notifies);
       return c.body(null, 204);
+    },
+  )
+  .openapi(
+    createRoute(may.onWeb.act, {
+      method: "put",
+      path: "/me/phone/proof",
+      summary: "由手机的硬件证明这次登录在鼠兜里",
+      description:
+        "总体设计 §6.8，鼠兜登录后调一次。`{ certificates }` 是安卓密钥认证（key attestation）的证书链，密钥自己的在前，每张是 DER 的 base64；生成密钥时的 challenge 要填这次登录的令牌（Cookie `session` 的值）。通过的这次登录按鼠兜算，看帖的界线更宽（总体设计 §10.2）；没通过的和网页一样，`refused` 说明原因",
+      request: {
+        body: jsonBody(
+          z.object({ certificates: z.array(z.base64().min(1).max(16_000)).min(1).max(8) }),
+        ),
+      },
+      responses: {
+        200: jsonResponse(
+          "是否通过",
+          z.object({
+            genuine: z.boolean(),
+            refused: z.enum(REFUSALS).nullable().meta({
+              description:
+                "chain：不是出自谷歌的硬件根证书，或者证书链不完整；revoked、expired：密钥已被吊销或过期；software：密钥不在硬件里；other：不是鼠兜的，或者不是这次登录的；unlocked：手机解锁过，或者系统不是厂商签名的",
+            }),
+          }),
+        ),
+        400: errorResponse("证书格式不正确"),
+        401: errorResponse("未登录"),
+        403: errorResponse("不是成员"),
+        429: errorResponse("过于频繁"),
+        503: errorResponse("暂时取不到吊销名单"),
+      },
+    }),
+    async (c) => {
+      const { viewer, sessionId } = c.var;
+      const token = getCookie(c, COOKIE);
+      if (sessionId === null || token === undefined) throw forbidden("仅用于鼠兜的登录");
+      rateLimit(`proof:${viewer.id}`, 20, 60 * MINUTE);
+      const refused = await refusalNow(c.req.valid("json").certificates, token);
+      if (refused === null) await setGenuine(sessionId);
+      return c.json({ genuine: refused === null, refused }, 200);
     },
   )
   .openapi(

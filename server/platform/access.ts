@@ -18,8 +18,9 @@ export function restrictionOf(type: "mute" | "ban" | null, until: Date | null): 
 }
 
 // Who is at it (design §10.2): the person, or an Agent of theirs, with a token or in a browser it
-// drives. `unsaid`: they read as no person does, and have yet to say which.
-export const BYS = ["person", "agent", "unsaid"] as const;
+// drives. `app`: the person, in the phone app itself, which no program can be (design §6.8).
+// `unsaid`: they read as no person does, and have yet to say which.
+export const BYS = ["person", "app", "agent", "unsaid"] as const;
 export type By = (typeof BYS)[number];
 
 // Who a request acts as: a session's user, or for a bot the member in X-Act-As, else the

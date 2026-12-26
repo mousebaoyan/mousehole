@@ -165,7 +165,7 @@ function Cases({ cases, empty }: { cases: NonNullable<Loaded["cases"]>; empty: s
                 {c.tripped.length === 0
                   ? "管理员手动封禁"
                   : c.tripped.map((t) => (
-                      <span key={t.rule}>
+                      <span key={t.label}>
                         {t.label}{" "}
                         <span
                           className={cn(
@@ -275,7 +275,7 @@ function Rules({
       )}
       <Section
         title="界线"
-        description={`超过提醒线的进入「观察中」，超过封禁线的封禁；重复打开同一个帖子只算一个。「正常最高」是上线前一个月里 184 位成员中的最高值。${owner ? "留空则不使用这一条" : "只有站长可以修改"}`}
+        description={`超过提醒线的进入「观察中」，超过封禁线的封禁；重复打开同一个帖子只算一个。手机确认是鼠兜的登录另外计算，界线是下面的 ${rules.app_room} 倍。「正常最高」是上线前一个月里 184 位成员中的最高值。${owner ? "留空则不使用这一条" : "只有站长可以修改"}`}
       >
         <ul className="-mx-5 divide-y text-sm">
           <li

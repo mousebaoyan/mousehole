@@ -48,6 +48,7 @@ type Asked = {
   ahead?: boolean;
   old?: boolean;
   agent?: boolean;
+  genuine?: boolean;
 };
 
 let lastTarget = 0;
@@ -64,6 +65,7 @@ async function asked(userId: number, rows: Asked[]) {
         session_id: r.agent ? null : 1,
         token_id: r.agent ? 1 : null,
         agent: r.agent ?? false,
+        genuine: r.genuine ?? false,
         method: "GET",
         path: "/t/1",
         status: 200,
@@ -255,6 +257,24 @@ describe("自动封禁", () => {
 });
 
 describe("不误伤", () => {
+  test("在鼠兜里刷得快的不管，界线是网页的 3 倍，两边各算各的；过了还是封禁", async () => {
+    const inApp = (count: number, minutes: number) =>
+      threads(count, minutes).map((a) => ({ ...a, genuine: true }));
+    const keen = await person();
+    await asked(keen.id, [...inApp(140, 10), ...threads(45, 10)]);
+    await watch(keen.id);
+    expect(await caseOf(keen.id)).toBeUndefined();
+
+    const tapping = await person();
+    await asked(tapping.id, inApp(310, 10));
+    await watch(tapping.id);
+    const found = await caseOf(tapping.id);
+    expect(found?.status).toBe("banned");
+    expect(found?.tripped).toEqual([
+      { rule: "threads_10m", level: "ban", value: 310, limit: 300, genuine: true },
+    ]);
+  });
+
   test("Agent 每天读满、挨个取楼层，也不连累本人；天天读满半个月以上的，先观察再封禁", async () => {
     const member = await person();
     const daily = (days: number) =>

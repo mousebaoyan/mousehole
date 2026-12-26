@@ -27,6 +27,7 @@ export interface AccessLog {
   agent: Generated<boolean>;
   ahead: Generated<boolean>;
   at: Timestamp;
+  genuine: Generated<boolean>;
   id: Generated<number>;
   ip: string | null;
   kind: "thread" | "post" | "user" | "list" | "lookup" | "read" | null;
@@ -479,6 +480,7 @@ export interface SearchTerms {
 export interface Sessions {
   created_at: Generated<Timestamp>;
   expires_at: Timestamp;
+  genuine: Generated<boolean>;
   id: Generated<number>;
   ip: string | null;
   last_seen_at: Generated<Timestamp>;

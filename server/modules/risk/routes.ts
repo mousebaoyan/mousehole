@@ -16,7 +16,7 @@ import { createRoute, may } from "../../platform/route.ts";
 import { getSettings } from "../../platform/settings.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { getCase, listRequests } from "./evidence.ts";
-import { limitsOf, RULE_KEYS, RULES, type Tripped } from "./rules.ts";
+import { APP_ROOM, labelOf, limitsOf, RULE_KEYS, RULES, type Tripped } from "./rules.ts";
 import {
   banByHand,
   CASE_STATUSES,
@@ -33,7 +33,9 @@ const Status = z.enum(CASE_STATUSES).meta({
 
 const TrippedSchema = z.object({
   rule: z.enum(RULE_KEYS),
-  label: z.string().meta({ description: "数的是什么，例如「1 小时内打开的不同帖子」" }),
+  label: z.string().meta({
+    description: "数的是什么，例如「1 小时内打开的不同帖子」；在鼠兜里的另外数，前面写着「鼠兜，」",
+  }),
   unit: z.string(),
   level: z.enum(["watch", "ban"]).meta({ description: "超过的是提醒线还是封禁线" }),
   value: z.number().meta({ description: "到过的最高值" }),
@@ -42,8 +44,9 @@ const TrippedSchema = z.object({
 });
 
 function trippedJson(t: Tripped) {
-  const { label, unit, usual } = RULES[t.rule];
-  return { ...t, label, unit, usual };
+  const { rule, level, value, limit } = t;
+  const { unit, usual } = RULES[rule];
+  return { rule, level, value, limit, label: labelOf(t), unit, usual };
 }
 
 const CaseBriefSchema = z.object({
@@ -98,6 +101,7 @@ const CaseSchema = CaseBriefSchema.omit({ seen: true }).extend({
       session_id: z.number().nullable().meta({ description: "哪次登录；通过 Agent 的为 null" }),
       token: z.string().nullable().meta({ description: "Agent 的令牌名" }),
       agent: z.boolean().meta({ description: "按 Agent 计算的：用令牌，或在 AI 助手的浏览器里" }),
+      genuine: z.boolean().meta({ description: "手机的硬件证明了是在鼠兜里" }),
       ip: Address,
       device: z.string(),
       user_agent: z.string(),
@@ -141,6 +145,7 @@ const RequestSchema = z.object({
   device: z.string(),
   token: z.string().nullable(),
   agent: z.boolean(),
+  genuine: z.boolean(),
   method: z.string(),
   path: z.string(),
   status: z.number(),
@@ -170,6 +175,7 @@ const CSV_COLUMNS = [
   "设备",
   "令牌",
   "Agent",
+  "确认是鼠兜",
   "方法",
   "路径",
   "状态",
@@ -233,6 +239,7 @@ export const riskRoutes = createRouter()
             enabled: z.boolean(),
             ban: z.boolean().meta({ description: "超过封禁线时自动封禁；关掉时只记录" }),
             notice: z.string().meta({ description: "被封禁的人登录时看到的话" }),
+            app_room: z.number().meta({ description: "确认是鼠兜的登录，界线是下面的几倍" }),
             items: z.array(
               z.object({
                 rule: z.enum(RULE_KEYS),
@@ -254,7 +261,7 @@ export const riskRoutes = createRouter()
         const { label, unit, usual } = RULES[rule];
         return { rule, label, unit, usual, ...limitsOf(limits, rule) };
       });
-      return c.json({ enabled, ban, notice, items }, 200);
+      return c.json({ enabled, ban, notice, app_room: APP_ROOM, items }, 200);
     },
   )
   .openapi(
@@ -384,6 +391,7 @@ export const riskRoutes = createRouter()
             device: r.device,
             token: r.token,
             agent: r.agent,
+            genuine: r.genuine,
             method: r.method,
             path: r.path,
             status: r.status,
@@ -424,6 +432,7 @@ export const riskRoutes = createRouter()
               r.device,
               r.token ?? "",
               r.agent ? "是" : "",
+              r.genuine ? "是" : "",
               r.method,
               r.path,
               String(r.status),

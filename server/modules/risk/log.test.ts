@@ -8,6 +8,7 @@ import { agentApp } from "../../agent/routes.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
 import type { AppEnv } from "../../platform/http.ts";
+import { setGenuine } from "../auth/service.ts";
 import { createBotToken } from "../auth/tokens.ts";
 import { clearOldAccess, flushAccess, logAccess } from "./log.ts";
 import type { Kind } from "./reads.ts";
@@ -226,7 +227,7 @@ describe("访问日志", () => {
 
 describe("读楼层的快慢", () => {
   test("一分钟最多 120 次，过了要等；App 预先加载的另外数", async () => {
-    const { headers } = await person();
+    const { id, headers } = await person();
     const floors = (extra: Record<string, string> = {}) =>
       app.request(`/api/v1/threads/${thread}/posts`, { headers: { ...headers, ...extra } });
     for (let i = 0; i < 120; i++) expect((await floors()).status).toBe(200);
@@ -234,6 +235,16 @@ describe("读楼层的快慢", () => {
     expect(refused.status).toBe(429);
     expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
     expect((await floors({ "sec-purpose": "prefetch" })).status).toBe(200);
+
+    // So is what comes from the app itself, which has more room.
+    const phone = as(await login(id));
+    const { max } = await db
+      .selectFrom("sessions")
+      .select((eb) => eb.fn.max("id").as("max"))
+      .where("user_id", "=", id)
+      .executeTakeFirstOrThrow();
+    await setGenuine(max);
+    for (let i = 0; i < 121; i++) expect((await floors(phone.headers)).status).toBe(200);
   });
 
   test("Agent 一天读满不同的帖子后，换哪个接口取新的都要等到明天，读过的还能读；本人在网页上看不受影响", async () => {

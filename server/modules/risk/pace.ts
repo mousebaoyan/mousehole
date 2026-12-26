@@ -7,7 +7,7 @@ import { type AppEnv, askedAhead } from "../../platform/http.ts";
 import { rateLimit } from "../../platform/rate-limit.ts";
 import { agentsToday, type Reading } from "./log.ts";
 import { whatIsRead } from "./reads.ts";
-import { AGENT_READS_PER_DAY } from "./rules.ts";
+import { AGENT_READS_PER_DAY, APP_ROOM } from "./rules.ts";
 
 // Limits that hold before the rules (rules.ts) have seen anything, for whatever reads.ts lists.
 
@@ -103,7 +103,8 @@ export const pace = createMiddleware<AppEnv>(async (c, next) => {
   if (kind === "thread" || kind === "post") {
     // The app fetches ahead for the rows in sight, which mustn't keep anyone from opening one.
     const ahead = askedAhead(c) ? "ahead:" : "";
-    rateLimit(`floors:${ahead}${viewer.id}`, PER_MINUTE, 60_000);
+    const [app, room] = viewer.by === "app" ? ["app:", APP_ROOM] : ["", 1];
+    rateLimit(`floors:${app}${ahead}${viewer.id}`, PER_MINUTE * room, 60_000);
   }
   if (viewer.by !== "agent") return next();
   const what = kind === "post" ? "thread" : kind;

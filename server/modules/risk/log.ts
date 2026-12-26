@@ -25,6 +25,7 @@ type Access = {
   session_id: number | null;
   token_id: number | null;
   agent: boolean;
+  genuine: boolean;
   method: string;
   path: string;
   status: number;
@@ -70,6 +71,7 @@ export function recordAccess(
     session_id: who.sessionId,
     token_id: who.token?.id ?? null,
     agent: who.viewer.by === "agent",
+    genuine: who.viewer.by === "app",
     method: request.method,
     path: path.slice(0, 200),
     status,
