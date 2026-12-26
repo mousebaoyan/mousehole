@@ -428,7 +428,7 @@ export const authRoutes = createRouter()
       path: "/me/phone/proof",
       summary: "由手机的硬件证明这次登录在鼠兜里",
       description:
-        "总体设计 §6.8，鼠兜登录后调一次。`{ certificates }` 是安卓密钥认证（key attestation）的证书链，密钥自己的在前，每张是 DER 的 base64；生成密钥时的 challenge 要填这次登录的令牌（Cookie `session` 的值）。通过的这次登录按鼠兜算，看帖的界线更宽（总体设计 §10.2）；没通过的和网页一样，`refused` 说明原因",
+        "总体设计 §6.8，鼠兜登录后调一次。`{ certificates }` 是安卓密钥认证（key attestation）的证书链，密钥自己的在前，每张是 DER 的 base64；生成密钥时的 challenge 要填这次登录的令牌（Cookie `session` 的值）。通过的这次登录按鼠兜算，看帖的界线更宽（总体设计 §10.2）；没通过的和网页一样，`refused` 说明原因。一时取不到谷歌的吊销名单时返回 `503 revocations_unavailable`，过后再试",
       request: {
         body: jsonBody(
           z.object({ certificates: z.array(z.base64().min(1).max(16_000)).min(1).max(8) }),

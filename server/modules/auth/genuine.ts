@@ -214,7 +214,7 @@ async function revokedNow() {
 
 export async function refusalNow(certificates: string[], token: string) {
   const revoked = await revokedNow().catch((cause: unknown) => {
-    throw new AppError(503, "unavailable", "暂时无法确认，请稍后重试", { cause });
+    throw new AppError(503, "revocations_unavailable", "暂时无法确认，请稍后重试", { cause });
   });
   try {
     const chain = certificates.map((c) => new X509Certificate(Buffer.from(c, "base64")));

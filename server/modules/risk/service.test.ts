@@ -275,6 +275,17 @@ describe("不误伤", () => {
     ]);
   });
 
+  test("在鼠兜里的登录后来说是 Agent 的，和用令牌读的合在一起算，界线不放宽", async () => {
+    const { id } = await person();
+    const read = threads(1000, 20 * DAY).map((a) => ({ ...a, agent: true }));
+    const more = threads(1000, 20 * DAY).map((a) => ({ ...a, agent: true, genuine: true }));
+    await asked(id, [...read, ...more]);
+    await watch(id);
+    expect((await caseOf(id))?.tripped).toEqual([
+      { rule: "agent_threads_30d", level: "ban", value: 2000, limit: 1500 },
+    ]);
+  });
+
   test("Agent 每天读满、挨个取楼层，也不连累本人；天天读满半个月以上的，先观察再封禁", async () => {
     const member = await person();
     const daily = (days: number) =>

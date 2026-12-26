@@ -23,7 +23,9 @@ const OPENED = sql`kind = 'thread' AND NOT ahead`;
 export async function numbersOf(userId: number, executor: Kysely<DB> = db): Promise<Read[]> {
   const { rows } = await sql<Numbers & { genuine: boolean }>`
     WITH log AS (
-      SELECT at, kind, target, thread_id, ahead, old, ip, genuine, NOT agent AS own
+      SELECT at, kind, target, thread_id, ahead, old, ip, NOT agent AS own,
+        -- A login found to be an Agent's is one, wherever it is.
+        genuine AND NOT agent AS genuine
       FROM access_log
       WHERE user_id = ${userId} AND status < 400 AND at > greatest(
         now() - interval '30 days',

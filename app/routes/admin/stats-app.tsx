@@ -161,7 +161,7 @@ const PROOFS: Words = {
   chain: "证明不是谷歌签发的",
   revoked: "证明的密钥已被吊销",
   expired: "证明已过期",
-  software: "手机没有安全芯片",
+  software: "手机无安全芯片",
   other: "不是鼠兜",
   unlocked: "手机已解锁",
 };

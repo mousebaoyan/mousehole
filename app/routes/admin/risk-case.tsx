@@ -371,10 +371,10 @@ function Logins({ logins, devices, now }: Pick<Found, "logins" | "devices"> & { 
 type Device = Found["devices"][number];
 
 function deviceName(d: { device: string; token: string | null; agent: boolean; genuine: boolean }) {
-  // The app's own word for it is worth nothing without the phone's (design §6.8).
-  if (d.genuine) return `${d.device}（已确认）`;
   if (d.token !== null) return `Agent：${d.token}`;
-  return d.agent ? `${d.device}（AI 助手）` : d.device;
+  if (d.agent) return `${d.device}（AI 助手）`;
+  // The app's own word for it is worth nothing without the phone's (design §6.8).
+  return d.genuine ? `${d.device}（已确认）` : d.device;
 }
 
 // One row for a login or a token on a device, whatever addresses it came from.
