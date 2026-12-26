@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import { GUEST, isMember, reachOf, type Viewer } from "../../platform/access.ts";
 import {
   authorize,
+  authorizeMember,
   authorizeToSee,
   createRouter,
   errorResponse,
@@ -13,21 +14,23 @@ import {
 } from "../../platform/http.ts";
 import { createRoute, may, only } from "../../platform/route.ts";
 import { SpanParams } from "../../platform/span.ts";
+import { TagKind } from "../boards/schemas.ts";
 import { summaryLeads } from "../summaries/service.ts";
 import { UserBriefSchema, UserRefSchema } from "../users/schemas.ts";
 import { assertRelationsShown, relationsShown } from "../users/relations.ts";
 import { findUserId, userBriefs } from "../users/service.ts";
-import { frequentCount, frequentTopics, listFrequent } from "./frequent.ts";
+import { frequentCount, frequentNarrowings, frequentTopics, listFrequent } from "./frequent.ts";
 import { threadLines } from "./lines.ts";
 import {
   countTabs,
   listNewThreads,
   listThreads,
+  narrowings,
   PAGE_SIZE,
   type ThreadView,
   VIEWS,
 } from "./lists.ts";
-import { ListedThreadSchema, threadJson, ThreadSchema } from "./schemas.ts";
+import { ListedThreadSchema, TagsParam, threadJson, ThreadSchema } from "./schemas.ts";
 import { likeTallies, listLikedPosts, listUserPosts, topPosts } from "./user-posts.ts";
 
 // A floor in lists of someone's posts: what it says, where and when.
@@ -67,7 +70,7 @@ const OWN_VIEWS = new Set<ThreadView>(["unvoted", "unread", "read", "posted", "b
 // Also the MCP's tools' (server/agent/mcp.ts).
 export const ThreadListQuery = z.object({
   board: z.string().optional(),
-  tag: z.string().optional(),
+  tag: TagsParam,
   view: z.enum(VIEWS).default("latest").meta({
     description:
       "latest 按最后回复，created 按发布时间，hot 热门，unsolved 待解答，unanswered 没人回复的提问；要登录的：unvoted 待投票，他人发的、还在投票、自己没投过的投票帖，unread 读过、之后有新楼层，read 读过的、按最后阅读时间，posted 自己发过或回复过的，bookmarked 自己收藏的、按收藏时间",
@@ -115,7 +118,7 @@ export const listRoutes = createRouter()
       path: "/threads",
       summary: "帖子列表",
       description:
-        "每页 30 个，`limit` 可以改小。`board`、`tag`、`view`、`since`、`until`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）、`unanswered`（没人回复的问答帖，收录来的也算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`since`、`until`（Unix 秒，算 `[since, until)`）按这个列表排序的时间筛，热门按发布时间，`posted` 按自己在里面发言的时间。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签或时间筛选时不置顶。`lines=true` 时每个帖子带上 `line`，标题下的一句话",
+        "每页 30 个，`limit` 可以改小。`board`、`tag`（可以重复带几个，要同时有）、`view`、`since`、`until`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）、`unanswered`（没人回复的问答帖，收录来的也算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`since`、`until`（Unix 秒，算 `[since, until)`）按这个列表排序的时间筛，热门按发布时间，`posted` 按自己在里面发言的时间。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签或时间筛选时不置顶。`lines=true` 时每个帖子带上 `line`，标题下的一句话",
       request: {
         query: ThreadListQuery.extend({ lines: Lines }),
       },
@@ -192,7 +195,12 @@ export const listRoutes = createRouter()
       const { viewer, token } = c.var;
       const reach = reachOf(viewer, token);
       const query = c.req.valid("query");
-      const page = await listThreads(reach, viewer.id, { ...query, author, view: "created" });
+      const page = await listThreads(reach, viewer.id, {
+        ...query,
+        tag: [],
+        author,
+        view: "created",
+      });
       const items = await listJson(page.items, viewer, reach, false);
       return c.json({ items, next_cursor: page.next_cursor }, 200);
     },
@@ -313,12 +321,49 @@ export const listRoutes = createRouter()
     },
   )
   .openapi(
+    createRoute(may.guest, {
+      method: "get",
+      path: "/threads/tags",
+      summary: "一个列表里的帖子在哪些版块、带着哪些标签",
+      description:
+        "总体设计 §6.8。参数同帖子列表，没有 `cursor` 和 `limit`；`view=frequent` 是高频问题（`GET /threads/frequent`），只认 `tag`，要登录。返回 `{ total, boards, tags }`：这个列表一共有几个帖子，和各版块、各标签在其中有几个，多的在前；接着按其中的版块或标签筛，不会是空的。要登录的列表同帖子列表",
+      request: {
+        query: ThreadListQuery.omit({ cursor: true, limit: true }).extend({
+          view: z.enum([...VIEWS, "frequent"]).default("latest"),
+        }),
+      },
+      responses: {
+        200: jsonResponse(
+          "多的在前",
+          z.object({
+            total: z.number(),
+            boards: z.array(z.object({ slug: z.string(), name: z.string(), count: z.number() })),
+            tags: z.array(z.object({ name: z.string(), kind: TagKind, count: z.number() })),
+          }),
+        ),
+        401: errorResponse("自己的列表要先登录"),
+        403: errorResponse("等级不够看这个版块（level_required）"),
+        404: errorResponse("版块或标签不存在"),
+      },
+    }),
+    async (c) => {
+      const { view, ...query } = c.req.valid("query");
+      if (view === "frequent") {
+        const reach = reachOf(authorizeMember(c), c.var.token);
+        return c.json(await frequentNarrowings(reach, { tag: query.tag }), 200);
+      }
+      const viewer = OWN_VIEWS.has(view) ? authorize(c, "read") : c.var.viewer;
+      const reach = reachOf(viewer, c.var.token);
+      return c.json(await narrowings(reach, viewer?.id ?? null, { ...query, view }), 200);
+    },
+  )
+  .openapi(
     createRoute(may.read, {
       method: "get",
       path: "/threads/counts",
       summary: "当前范围里未读、待解答和待投票的帖子各有几个",
       description: "`board`、`tag`，返回 `{ unread, unsolved, unvoted }`",
-      request: { query: z.object({ board: z.string().optional(), tag: z.string().optional() }) },
+      request: { query: ThreadListQuery.pick({ board: true, tag: true }) },
       responses: {
         200: jsonResponse(
           "数量",
@@ -346,10 +391,7 @@ export const listRoutes = createRouter()
       description:
         "总体设计 §8.22。至少 3 个人在至少 3 个不同的日子（北京时间）问过、近 90 天里还有人问的问答帖，问过的人多的在前，每小时重算一次。`tag`、`cursor`，每页 30 个；标签不存在返回 404。每项是 `thread`（同列表）、`askers`（问过的人数：楼主，和后来在别的日子又问了一遍、有别人回答的人；同一个人实名和匿名算两个）和 `lead`（AI 总结的第一句，没有、没打开或者访客不能看时为 `null`）；另带 `topics`：其中的话题标签和各有几个，多的在前",
       request: {
-        query: z.object({
-          tag: z.string().optional(),
-          cursor: z.string().optional(),
-        }),
+        query: ThreadListQuery.pick({ tag: true, cursor: true }),
       },
       responses: {
         200: jsonResponse(

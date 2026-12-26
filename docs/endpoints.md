@@ -89,9 +89,10 @@
 
 | 方法 | 路径 | 说明 | 对象 | 权限 |
 | --- | --- | --- | --- | --- |
-| GET | `/threads` | 帖子列表<br>每页 30 个，`limit` 可以改小。`board`、`tag`、`view`、`since`、`until`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）、`unanswered`（没人回复的问答帖，收录来的也算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`since`、`until`（Unix 秒，算 `[since, until)`）按这个列表排序的时间筛，热门按发布时间，`posted` 按自己在里面发言的时间。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签或时间筛选时不置顶。`lines=true` 时每个帖子带上 `line`，标题下的一句话 | [ListedThread](#listedthread) | 访客 |
+| GET | `/threads` | 帖子列表<br>每页 30 个，`limit` 可以改小。`board`、`tag`（可以重复带几个，要同时有）、`view`、`since`、`until`、`cursor`；版块或标签不存在返回 404。`view` 默认 `latest`（按最后回复），还可以是 `created`（按发布时间）、`hot`（热门）、`unsolved`（待解答：在论坛上发的、没有采纳的问答帖，收录来的不算）、`unanswered`（没人回复的问答帖，收录来的也算）；以下几种要登录：`unvoted`（待投票：他人发的、还在投票、自己没投过的投票帖）、`unread`（读过、之后有新楼层）、`read`（读过的，按最后阅读时间）、`posted`（自己发过或回复过的，删掉的回复不算，按最后回复）、`bookmarked`（收藏的，按收藏时间）。`since`、`until`（Unix 秒，算 `[since, until)`）按这个列表排序的时间筛，热门按发布时间，`posted` 按自己在里面发言的时间。`latest` 的第一页先列置顶的帖子：首页是全站置顶，版块页还有版块内置顶；按标签或时间筛选时不置顶。`lines=true` 时每个帖子带上 `line`，标题下的一句话 | [ListedThread](#listedthread) | 访客 |
 | POST | `/threads` | 发帖<br>`board`、`title`（4–80 个字）、`content`、`kind`（不带时用版块的默认类型）、`tags`（最多 5 个，只能用已有的）、`source` 和 `created_at`（api.md 2.5 节）、`anonymous`（楼主匿名）、`anonymous_replies`（楼主以外的人回复时匿名），后两个发出后不能改。`kind` 为 `poll` 时要带 `poll`（对象 PollInput），为 `lottery` 时要带 `lottery`（对象 LotteryInput）而且不能匿名，别的类型不能带；都是发出后不能改。L2 起才能发投票帖和抽奖帖（保研定位除外），否则返回 `403 level_required`。`kind` 为 `question` 时消耗 1 鼠币（总体设计 §8.17），不够返回 `403 coins_insufficient`；带 `source` 的不扣。只有版主能发的版块返回 `403 forbidden`。先审后发的版块里，版主以外的人发的帖子 `status` 为 `pending`，通过后才公开 | [ThreadDetail](#threaddetail) | 没被禁言的成员 / `act` |
 | GET | `/threads/new` | 某个时间以后的新话题，最热的在前<br>总体设计 §6.8。`since` 是 Unix 秒，最多往前 7 天。按回复数 × 2 + 赞数 + 浏览数 / 20 排，返回最热的 30 个和一共有几个，每个带 `line` | [ListedThread](#listedthread) | 访客 |
+| GET | `/threads/tags` | 一个列表里的帖子在哪些版块、带着哪些标签<br>总体设计 §6.8。参数同帖子列表，没有 `cursor` 和 `limit`；`view=frequent` 是高频问题（`GET /threads/frequent`），只认 `tag`，要登录。返回 `{ total, boards, tags }`：这个列表一共有几个帖子，和各版块、各标签在其中有几个，多的在前；接着按其中的版块或标签筛，不会是空的。要登录的列表同帖子列表 |  | 访客 |
 | GET | `/threads/counts` | 当前范围里未读、待解答和待投票的帖子各有几个<br>`board`、`tag`，返回 `{ unread, unsolved, unvoted }` |  | 已登录 / `read` |
 | GET | `/threads/frequent` | 高频问题<br>总体设计 §8.22。至少 3 个人在至少 3 个不同的日子（北京时间）问过、近 90 天里还有人问的问答帖，问过的人多的在前，每小时重算一次。`tag`、`cursor`，每页 30 个；标签不存在返回 404。每项是 `thread`（同列表）、`askers`（问过的人数：楼主，和后来在别的日子又问了一遍、有别人回答的人；同一个人实名和匿名算两个）和 `lead`（AI 总结的第一句，没有、没打开或者访客不能看时为 `null`）；另带 `topics`：其中的话题标签和各有几个，多的在前 | [Thread](#thread) | 成员 / `read` |
 | GET | `/threads/frequent/count` | 高频问题有几个<br>返回 `{ count }`，只数能打开的 |  | 成员 / `read` |
@@ -147,7 +148,7 @@
 
 | 方法 | 路径 | 说明 | 对象 | 权限 |
 | --- | --- | --- | --- | --- |
-| GET | `/search` | 搜索帖子和回复<br>`q`（最多 100 个字），筛选 `board`、`tag`、`author`（楼主）、`kind`（`discussion`、`question`）、`solved`（`true` 已解决，`false` 还在等回答的问答帖）、`since`（`week`、`month`、`year` 内发的，或者 Unix 秒）、`until`（Unix 秒，这一刻以前发的）、`title_only=true`（只搜标题）；排序 `sort`：`relevance`（默认，相关度，旧的逐渐靠后）、`created`（最新发布）、`last_post`（最新回复）、`hot`（最热：回复数 × 2 + 赞数 + 浏览数 / 20）；`cursor`。每个帖子一条，带最相关的那一层（`post`：`id`、`floor`）和命中处前后的纯文本 `snippet`，每页 20 个。只有一个汉字时只搜标题。网页上搜的第一页记进数据页的搜索词（总体设计 §10.1） | [Thread](#thread) | 成员 / `read` |
+| GET | `/search` | 搜索帖子和回复<br>`q`（最多 100 个字），筛选 `board`、`tag`（可以重复带几个，要同时有）、`view`（只搜自己读过、发过或收藏的）、`author`（楼主）、`kind`（`discussion`、`question`）、`solved`（`true` 已解决，`false` 还在等回答的问答帖）、`since`（`week`、`month`、`year` 内发的，或者 Unix 秒）、`until`（Unix 秒，这一刻以前发的）、`title_only=true`（只搜标题）；排序 `sort`：`relevance`（默认，相关度，旧的逐渐靠后）、`created`（最新发布）、`last_post`（最新回复）、`hot`（最热：回复数 × 2 + 赞数 + 浏览数 / 20）；`cursor`。每个帖子一条，带最相关的那一层（`post`：`id`、`floor`）和命中处前后的纯文本 `snippet`，每页 20 个。只有一个汉字时只搜标题。网页上搜的第一页记进数据页的搜索词（总体设计 §10.1） | [Thread](#thread) | 成员 / `read` |
 | GET | `/search/similar` | 相似问题<br>`text` 是一段提问原文（最多 2000 个字）；返回最相似的 5 个帖子和 0 到 1 之间的得分 `score` | [Thread](#thread) | 成员 / `read` |
 
 ## 上传

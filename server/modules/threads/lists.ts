@@ -1,5 +1,4 @@
-import { type ExpressionBuilder, sql } from "kysely";
-import type { DB } from "../../../db/types.ts";
+import { sql } from "kysely";
 import { GUEST } from "../../platform/access.ts";
 import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
@@ -12,6 +11,7 @@ import {
   visibleThreads,
   withUsers,
 } from "./service.ts";
+import { inScope, postedIn } from "./scope.ts";
 import { isPublic } from "./visibility.ts";
 
 export const PAGE_SIZE = 30;
@@ -80,16 +80,6 @@ function unvoted(userId: number | null) {
       WHERE poll_votes.thread_id = threads.id AND poll_votes.user_id = ${userId})`;
 }
 
-// The threads someone started or replied in, deleted replies aside.
-function postedIn(userId: number | null, span: Span = {}) {
-  return db
-    .selectFrom("posts")
-    .select("posts.thread_id")
-    .where(sql<boolean>`posts.author_id = ${userId}`)
-    .where("posts.deleted_at", "is", null)
-    .where(inSpan(sql.ref("posts.created_at"), span));
-}
-
 // What each list goes by. The hot one is of threads started lately, and has an order of its own.
 function timeOf(view: ThreadView) {
   if (view === "bookmarked") return "mine.bookmarked_at";
@@ -97,31 +87,16 @@ function timeOf(view: ThreadView) {
   return view === "created" || view === "hot" ? "threads.created_at" : "threads.last_post_at";
 }
 
-// A board and a tag to narrow a list to; either may be left out. Members are told the level a
-// board needs when theirs is short of it.
-export async function scopeOf(reach: number, filter: { board?: string; tag?: string }) {
-  const board = filter.board === undefined ? null : await getBoard(filter.board, reach);
+// A board and tags to narrow a list to, all of them on each thread; either may be left out. Members
+// are told the level a board needs when theirs is short of it.
+export type Scope = { board?: string; tag: string[] };
+
+export async function scopeOf(reach: number, { board: slug, tag }: Scope) {
+  const board = slug === undefined ? null : await getBoard(slug, reach);
   if (board && reach !== GUEST && board.read_level > reach) {
     throw needsLevelToRead(board.read_level);
   }
-  return { board, tagId: filter.tag === undefined ? null : await getTagId(filter.tag) };
-}
-
-export function inScope({ board, tagId }: Awaited<ReturnType<typeof scopeOf>>) {
-  return (eb: ExpressionBuilder<DB, "threads">) =>
-    eb.and([
-      ...(board ? [eb("threads.board_id", "=", board.id)] : []),
-      ...(tagId === null
-        ? []
-        : [
-            eb.exists(
-              eb
-                .selectFrom("thread_tags")
-                .whereRef("thread_tags.thread_id", "=", "threads.id")
-                .where("thread_tags.tag_id", "=", tagId),
-            ),
-          ]),
-    ]);
+  return { boardId: board?.id, tagIds: await Promise.all(tag.map(getTagId)) };
 }
 
 // The threads someone pinned to their page, in their order (design §8.16); those the reader can't
@@ -143,9 +118,74 @@ export async function listPins(reach: number, ids: number[]) {
     .execute();
 }
 
-// Narrowed to a span, a list has what falls in it by the time it goes by; of `posted`, by when the
-// reader wrote there.
-//
+export type ListFilter = Scope & Span & { author?: number; view: ThreadView };
+
+// The threads a list has, before its order and its pages. Narrowed to a span, it has what falls in
+// it by the time it goes by; of `posted`, by when the reader wrote there.
+async function threadsOf(reach: number, userId: number | null, filter: ListFilter) {
+  const { view } = filter;
+  let query = selectThreads(await listedThreads(reach), userId).where(
+    inScope(await scopeOf(reach, filter)),
+  );
+  if (filter.author !== undefined) {
+    query = query
+      .where("threads.author_id", "=", filter.author)
+      .where("threads.author_anonymous", "=", false);
+  }
+  if (view === "posted") {
+    return query.where((eb) =>
+      eb(
+        "threads.id",
+        "in",
+        postedIn(eb, userId).where(inSpan(sql.ref("posts.created_at"), filter)),
+      ),
+    );
+  }
+  query = query.where(inSpan(sql.ref(timeOf(view)), filter));
+  if (view === "hot") {
+    return query.where("threads.id", "=", sql<number>`any(${await hotIds()}::integer[])`);
+  }
+  if (view === "unsolved") return query.where(UNSOLVED);
+  if (view === "unanswered") return query.where(UNANSWERED);
+  if (view === "unvoted") return query.where(unvoted(userId));
+  if (view === "unread") return query.where(UNREAD);
+  if (view === "read") return query.where("mine.last_read_at", "is not", null);
+  if (view === "bookmarked") return query.where("mine.bookmarked_at", "is not", null);
+  return query;
+}
+
+// How many threads a list has, in which boards and with which tags, the most common first: what it
+// can be narrowed to further without coming to nothing (design §6.8).
+export async function narrowings(reach: number, userId: number | null, filter: ListFilter) {
+  return narrowingsOf(await threadsOf(reach, userId, filter));
+}
+
+export async function narrowingsOf(list: Pick<ReturnType<typeof visibleThreads>, "clearSelect">) {
+  const ids = list.clearSelect().select("threads.id");
+  const count = sql<number>`count(*)::integer`;
+  const [boards, tags] = await Promise.all([
+    db
+      .selectFrom("threads")
+      .innerJoin("boards", "boards.id", "threads.board_id")
+      .select(["boards.slug", "boards.name", count.as("count")])
+      .where("threads.id", "in", ids)
+      .groupBy("boards.id")
+      .orderBy("count", "desc")
+      .orderBy("boards.id")
+      .execute(),
+    db
+      .selectFrom("thread_tags")
+      .innerJoin("tags", "tags.id", "thread_tags.tag_id")
+      .select(["tags.name", "tags.kind", count.as("count")])
+      .where("thread_tags.thread_id", "in", ids)
+      .groupBy("tags.id")
+      .orderBy("count", "desc")
+      .orderBy("tags.id")
+      .execute(),
+  ]);
+  return { total: boards.reduce((total, b) => total + b.count, 0), boards, tags };
+}
+
 // Cursors: the last thread's ID for `created`, an offset for `hot`, otherwise the time the list
 // is ordered by (last activity, or when the reader bookmarked or last read it) in microseconds and
 // the ID. An ID or offset has at most 9 digits, as the integer it is compared with holds. The
@@ -154,36 +194,21 @@ export async function listPins(reach: number, ids: number[]) {
 export async function listThreads(
   reach: number,
   userId: number | null,
-  filter: {
-    board?: string;
-    tag?: string;
-    author?: number;
-    view: ThreadView;
-    cursor?: string;
-    limit?: number;
-  } & Span,
+  filter: ListFilter & { cursor?: string; limit?: number },
 ) {
   const { view, cursor, limit = PAGE_SIZE } = filter;
-  const scope = await scopeOf(reach, filter);
-  const { board, tagId } = scope;
   const time = timeOf(view);
   const spanned = filter.since !== undefined || filter.until !== undefined;
 
-  let query = selectThreads(await listedThreads(reach), userId)
+  let query = (await threadsOf(reach, userId, filter))
     // Microseconds, exact for PostgreSQL timestamps, unlike a JavaScript Date.
     .select(sql<number>`(extract(epoch FROM ${sql.ref(time)}) * 1000000)::bigint`.as("micros"))
-    .where(inScope(scope))
     .limit(limit);
-  if (filter.author !== undefined) {
-    query = query
-      .where("threads.author_id", "=", filter.author)
-      .where("threads.author_anonymous", "=", false);
-  }
-  if (view !== "posted") query = query.where(inSpan(sql.ref(time), filter));
   // Pinned threads lead the first page of the latest list instead of taking their turn: site-wide
   // ones on the home page, the board's own ones as well on a board page. Lists of a tag or a span
   // of time don't pin.
-  const pinFrom = view === "latest" && tagId === null && !spanned ? (board ? 1 : 2) : null;
+  const pins = view === "latest" && filter.tag.length === 0 && !spanned;
+  const pinFrom = pins ? (filter.board === undefined ? 2 : 1) : null;
   const pinned =
     pinFrom !== null && cursor === undefined
       ? await query
@@ -205,19 +230,9 @@ export async function listThreads(
     const ids = await hotIds();
     if (cursor !== undefined && !/^\d{1,9}$/.test(cursor)) badCursor();
     const offset = Number(cursor ?? 0);
-    query = query
-      .where("threads.id", "=", sql<number>`any(${ids}::integer[])`)
-      .orderBy(sql`array_position(${ids}::integer[], threads.id)`)
-      .offset(offset);
+    query = query.orderBy(sql`array_position(${ids}::integer[], threads.id)`).offset(offset);
     next = () => String(offset + limit);
   } else {
-    if (view === "unsolved") query = query.where(UNSOLVED);
-    if (view === "unanswered") query = query.where(UNANSWERED);
-    if (view === "unvoted") query = query.where(unvoted(userId));
-    if (view === "unread") query = query.where(UNREAD);
-    if (view === "read") query = query.where("mine.last_read_at", "is not", null);
-    if (view === "bookmarked") query = query.where("mine.bookmarked_at", "is not", null);
-    if (view === "posted") query = query.where("threads.id", "in", postedIn(userId, filter));
     if (pinFrom !== null) query = query.where("threads.pinned", "<", pinFrom);
     query = query.orderBy(time, "desc").orderBy("threads.id", "desc");
     if (cursor !== undefined) {
@@ -266,11 +281,7 @@ export async function listNewThreads(reach: number, userId: number | null, since
 
 // For the list's tabs: how many threads in this board or tag are unread to the reader and not yet
 // voted in by them, and how many are unsolved.
-export async function countTabs(
-  reach: number,
-  userId: number,
-  filter: { board?: string; tag?: string },
-) {
+export async function countTabs(reach: number, userId: number, filter: Scope) {
   const listed = await listedThreads(reach);
   return listed
     .leftJoin("thread_users as mine", (join) =>
@@ -291,7 +302,7 @@ export async function countMine(reach: number, userId: number) {
   const [{ posted }, mine] = await Promise.all([
     listed
       .select(sql<number>`count(*)::integer`.as("posted"))
-      .where("threads.id", "in", postedIn(userId))
+      .where((eb) => eb("threads.id", "in", postedIn(eb, userId)))
       .executeTakeFirstOrThrow(),
     listed
       .innerJoin("thread_users as mine", (join) =>

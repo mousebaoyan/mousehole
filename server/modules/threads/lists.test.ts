@@ -28,6 +28,13 @@ async function newThread() {
   return (await res.json()).id;
 }
 
+async function tagged(board: string, tags: string[]) {
+  const json = { board, title: "帖子标题", content: { markdown: "正文" }, tags };
+  const res = await api.threads.$post({ json }, writer);
+  if (!res.ok) throw new Error(`status ${res.status}`);
+  return (await res.json()).id;
+}
+
 async function list(
   view: "latest" | "created" | "read" | "posted" | "bookmarked",
   span: { since?: number; until?: number },
@@ -100,5 +107,90 @@ describe("列表按时间筛选", () => {
     expect((await latest({}))[0]).toBe(pinned);
     expect(await latest({ since: now - 30 * DAY })).not.toContain(pinned);
     expect((await latest({ since: now - 70 * DAY })).at(-1)).toBe(pinned);
+  });
+});
+
+describe("按标签和版块筛选", () => {
+  const TAGS = ["厦门大学", "夏令营", "导师"];
+  let ids: number[] = [];
+  let reader = as("");
+
+  async function narrowings(query: {
+    tag?: string | string[];
+    view?: "bookmarked";
+    board?: string;
+  }) {
+    const res = await api.threads.tags.$get({ query }, reader);
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    const { total, boards, tags } = await res.json();
+    return {
+      total,
+      boards: boards.map((b) => [b.slug, b.count]),
+      tags: tags.map((t) => [t.name, t.count]),
+    };
+  }
+
+  beforeAll(async () => {
+    const kinds = ["school", "topic", "topic"] as const;
+    for (const [i, name] of TAGS.entries()) {
+      await api.tags.$post({ json: { name, kind: kinds[i] } }, writer);
+    }
+    for (const slug of ["asks", "tales"]) {
+      await api.boards.$post({ json: { slug, name: slug } }, writer);
+    }
+    ids = [
+      await tagged("asks", ["厦门大学", "夏令营"]),
+      await tagged("asks", ["厦门大学", "夏令营", "导师"]),
+      await tagged("tales", ["厦门大学", "导师"]),
+      await tagged("asks", ["夏令营"]),
+    ];
+    const { id } = await createUser();
+    reader = as(await login(id));
+    await db
+      .insertInto("thread_users")
+      .values({ user_id: id, thread_id: ids[2], bookmarked_at: new Date() })
+      .execute();
+  });
+
+  test("带几个标签时要同时有", async () => {
+    const listed = async (tag: string | string[]) => {
+      const res = await api.threads.$get({ query: { tag, view: "created" } }, reader);
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      return (await res.json()).items.map((t) => t.id);
+    };
+    expect(await listed("厦门大学")).toEqual([ids[2], ids[1], ids[0]]);
+    expect(await listed(["厦门大学", "夏令营"])).toEqual([ids[1], ids[0]]);
+    expect(await listed(["厦门大学", "夏令营", "导师"])).toEqual([ids[1]]);
+    const unknown = await api.threads.$get({ query: { tag: ["厦门大学", "没有这个"] } }, reader);
+    expect(unknown.status).toBe(404);
+  });
+
+  test("说出一个列表里有哪些版块和标签、各有几个，多的在前", async () => {
+    expect(await narrowings({ tag: "厦门大学" })).toEqual({
+      total: 3,
+      boards: [
+        ["asks", 2],
+        ["tales", 1],
+      ],
+      tags: [
+        ["厦门大学", 3],
+        ["夏令营", 2],
+        ["导师", 2],
+      ],
+    });
+    expect(await narrowings({ tag: ["厦门大学", "导师"], board: "tales" })).toEqual({
+      total: 1,
+      boards: [["tales", 1]],
+      tags: [
+        ["厦门大学", 1],
+        ["导师", 1],
+      ],
+    });
+    expect((await narrowings({ view: "bookmarked" })).total).toBe(1);
+  });
+
+  test("自己的列表里有什么，没登录的看不了", async () => {
+    const res = await api.threads.tags.$get({ query: { view: "bookmarked" } });
+    expect(res.status).toBe(401);
   });
 });

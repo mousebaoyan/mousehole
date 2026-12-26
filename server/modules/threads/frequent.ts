@@ -1,6 +1,7 @@
 import { sql } from "kysely";
 import { db } from "../../platform/db.ts";
-import { badCursor, inScope, PAGE_SIZE, scopeOf } from "./lists.ts";
+import { badCursor, narrowingsOf, PAGE_SIZE, scopeOf } from "./lists.ts";
+import { inScope } from "./scope.ts";
 import { selectThreads, visibleThreads, withUsers } from "./service.ts";
 import { isPublic } from "./visibility.ts";
 import { dayOf } from "../../platform/beijing.ts";
@@ -94,7 +95,7 @@ export async function countFrequent() {
 export async function listFrequent(
   reach: number,
   userId: number | null,
-  filter: { tag?: string; cursor?: string },
+  filter: { tag: string[]; cursor?: string },
 ) {
   if (filter.cursor !== undefined && !/^\d{1,9}$/.test(filter.cursor)) badCursor();
   const offset = Number(filter.cursor ?? 0);
@@ -112,6 +113,15 @@ export async function listFrequent(
     items: await withUsers(rows),
     next_cursor: rows.length === PAGE_SIZE ? String(offset + PAGE_SIZE) : null,
   };
+}
+
+// What they can be narrowed to, as for the other lists.
+export async function frequentNarrowings(reach: number, filter: { tag: string[] }) {
+  return narrowingsOf(
+    visibleThreads(reach)
+      .where("threads.id", "=", sql<number>`any(${frequent.ids}::integer[])`)
+      .where(inScope(await scopeOf(reach, filter))),
+  );
 }
 
 // How many of them the reader can open.
