@@ -6,15 +6,15 @@ import {
   anyQuery,
   documentTokens,
   isLoneHan,
-  phraseQuery,
   snippet,
   terms,
 } from "../../platform/search-terms.ts";
-import { readable } from "../boards/service.ts";
+import { listSchools, readable } from "../boards/service.ts";
 import { isoDay, TODAY } from "../../platform/beijing.ts";
 import { inScope, isMine, type MINE } from "../threads/scope.ts";
 import { isShown } from "../threads/visibility.ts";
 import { inSpan } from "../../platform/span.ts";
+import { readQuery, schoolsIn } from "./schools.ts";
 
 // ---- The index: one row per post, its text and, for an opening post, its thread's title weighted
 // above it. Kept in step in the writer's transaction; see docs/data-model.md.
@@ -105,9 +105,15 @@ export type SearchFilter = {
   sort: (typeof SORTS)[number];
 };
 
+function hasTag(thread: "posts.thread_id" | "best.thread_id", tagIds: number[]) {
+  return sql<boolean>`${sql.ref(thread)} IN (
+    SELECT thread_id FROM thread_tags WHERE tag_id = ANY(${tagIds}::integer[]))`;
+}
+
 // Threads with the best-matching post of each; the cursor is how many were shown. By relevance,
 // older ones gradually behind, or by one of the threads' own orders. A single Han character is
-// too short to index, so it is looked for in titles instead.
+// too short to index, so it is looked for in titles instead. A post is about a school when it
+// names it or its thread has the tag, which counts as much as a title that does.
 export async function search(
   reach: number,
   userId: number,
@@ -115,9 +121,13 @@ export async function search(
   filter: SearchFilter,
   offset: number,
 ) {
-  if (terms(q).length === 0) return { hits: [], next_cursor: null };
+  if (terms(q).length === 0) return { hits: [], words: [], next_cursor: null };
   const single = isLoneHan(q);
-  const query = sql`to_tsquery('simple', ${phraseQuery(q, filter.titleOnly)})`;
+  const { rest, named, all, words } = readQuery(q, await listSchools(), filter.titleOnly);
+  const query = sql`to_tsquery('simple', ${all})`;
+  const tagged = (filter.titleOnly ? [] : named).map(
+    (n) => sql` + (${hasTag("posts.thread_id", n.tagIds)})::integer`,
+  );
   let matches = visiblePosts(reach).select([
     "posts.thread_id",
     "posts.id as post_id",
@@ -130,12 +140,29 @@ export async function search(
     "threads.view_count",
     single
       ? sql<number>`1`.as("rank")
-      : sql<number>`ts_rank_cd(post_search.document, ${query})`.as("rank"),
+      : sql<number>`ts_rank_cd(post_search.document, ${query})${sql.join(tagged, sql``)}`.as(
+          "rank",
+        ),
   ]);
-  matches = single
-    ? matches.where("posts.floor", "=", 1).where("threads.title", "ilike", `%${q.trim()}%`)
-    : matches.where(sql<boolean>`post_search.document @@ ${query}`);
-  if (filter.titleOnly) matches = matches.where("posts.floor", "=", 1);
+  if (single) {
+    matches = matches.where("posts.floor", "=", 1).where("threads.title", "ilike", `%${q.trim()}%`);
+  } else if (filter.titleOnly) {
+    matches = matches
+      .where("posts.floor", "=", 1)
+      .where(sql<boolean>`post_search.document @@ ${query}`);
+  } else {
+    if (rest !== "") {
+      matches = matches.where(sql<boolean>`post_search.document @@ to_tsquery('simple', ${rest})`);
+    }
+    // A union rather than an "or", which no index serves.
+    for (const n of named) {
+      matches = matches.where(sql<boolean>`posts.id IN (
+        SELECT post_id FROM post_search WHERE document @@ to_tsquery('simple', ${n.query})
+        UNION
+        SELECT posts.id FROM thread_tags JOIN posts USING (thread_id)
+        WHERE tag_id = ANY(${n.tagIds}::integer[]))`);
+    }
+  }
   matches = matches.where(inScope(filter));
   if (filter.view !== undefined) matches = matches.where(isMine(filter.view, userId));
   if (filter.authorId !== undefined) {
@@ -166,6 +193,7 @@ export async function search(
         .distinctOn("posts.thread_id")
         .orderBy("posts.thread_id")
         .orderBy("rank", "desc")
+        .orderBy("posts.floor")
         .as("best"),
     )
     .selectAll()
@@ -174,14 +202,14 @@ export async function search(
     .offset(offset)
     .limit(PAGE)
     .execute();
-  const shown = q.split(/\s+/).filter((w) => w !== "");
   return {
     hits: rows.map((r) => ({
       thread_id: r.thread_id,
       post_id: r.post_id,
       floor: r.floor,
-      snippet: snippet(plainText(r.html), shown),
+      snippet: snippet(plainText(r.html), words),
     })),
+    words,
     next_cursor: rows.length === PAGE ? String(offset + PAGE) : null,
   };
 }
@@ -189,23 +217,34 @@ export async function search(
 // The threads most like a question, for the bot to point to before anyone answers it again.
 // Any shared token counts, against the post's length, as long posts have nearly every token;
 // the score is between 0 and 1. Not ts_rank_cd: over the hundreds of tokens of a long question
-// it takes minutes.
+// it takes minutes. Threads tagged with a school the question names count about twice.
 export async function similar(reach: number, text: string) {
-  const query = anyQuery(text);
+  const schools = schoolsIn(text, await listSchools());
+  // Not the whole names, whose 大学 and 北京 would drown what is asked.
+  const query = anyQuery([text, ...schools.flatMap((s) => s.short_names)].join(" "));
   if (query === "") return [];
   const tsquery = sql`to_tsquery('simple', ${query})`;
+  const posts = visiblePosts(reach)
+    .select([
+      "posts.thread_id",
+      sql<number>`ts_rank(post_search.document, ${tsquery}, 1 | 32)`.as("score"),
+    ])
+    .where(sql<boolean>`post_search.document @@ ${tsquery}`);
   return db
     .selectFrom(
-      visiblePosts(reach)
-        .select([
-          "posts.thread_id",
-          sql<number>`ts_rank(post_search.document, ${tsquery}, 1 | 32)`.as("score"),
-        ])
-        .where(sql<boolean>`post_search.document @@ ${tsquery}`)
-        .as("matches"),
+      db
+        .selectFrom(posts.as("matches"))
+        .select(["thread_id", (eb) => eb.fn.max("score").as("score")])
+        .groupBy("thread_id")
+        .as("best"),
     )
-    .select(["thread_id", (eb) => eb.fn.max("score").as("score")])
-    .groupBy("thread_id")
+    .select([
+      "thread_id",
+      sql<number>`CASE WHEN ${hasTag(
+        "best.thread_id",
+        schools.map((s) => s.id),
+      )} THEN score * (2 - score) ELSE score END`.as("score"),
+    ])
     .orderBy("score", "desc")
     .limit(SIMILAR)
     .execute();

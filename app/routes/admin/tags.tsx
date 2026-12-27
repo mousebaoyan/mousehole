@@ -1,6 +1,6 @@
 import { X } from "~/components/icons";
 import { pageTitle } from "~/share-meta";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Form, Link, useNavigation } from "react-router";
 import { apiContext } from "../../api.server.ts";
 import { cn } from "~/cn";
@@ -35,7 +35,13 @@ export async function action({ request, context }: Route.ActionArgs) {
   const api = context.get(apiContext).tags;
   const intent = field("intent");
   const param = { id: field("id") };
-  const tag = () => ({ name: field("name"), kind: choice(KINDS, field("kind")) });
+  const tag = () => ({
+    name: field("name"),
+    kind: choice(KINDS, field("kind")),
+    short_names: field("short_names")
+      .split(/[\s、，,]+/)
+      .filter(Boolean),
+  });
   const res =
     intent === "create"
       ? await api.$post({ json: tag() })
@@ -65,6 +71,7 @@ export default function Tags({ loaderData, actionData }: Route.ComponentProps) {
   const edit = actionData?.edited === loaderData.edit ? null : loaderData.edit;
   const busy = useNavigation().state !== "idle";
   const createForm = useRef<HTMLFormElement>(null);
+  const [creating, setCreating] = useState<string>(KINDS[0].value);
   useEffect(() => {
     if (actionData?.created) createForm.current?.reset();
   }, [actionData]);
@@ -107,15 +114,16 @@ export default function Tags({ loaderData, actionData }: Route.ComponentProps) {
         );
       })}
 
-      <Form method="post" ref={createForm}>
+      <Form method="post" ref={createForm} onReset={() => setCreating(KINDS[0].value)}>
         <Section title="添加标签">
           <div className="flex flex-wrap items-end gap-2">
             <Field label="名称">
               <Input name="name" required maxLength={20} className="w-48" />
             </Field>
             <Field label="类别">
-              <Kinds />
+              <Kinds onValueChange={setCreating} />
             </Field>
+            {creating === "school" && <ShortNames />}
             <Button type="submit" name="intent" value="create" disabled={busy}>
               添加
             </Button>
@@ -146,6 +154,7 @@ function EditTag({ tag, tags, busy }: { tag: Tag; tags: Tag[]; busy: boolean }) 
         <Field label="类别">
           <Kinds value={tag.kind} />
         </Field>
+        {tag.kind === "school" && <ShortNames value={tag.short_names} />}
         <Button type="submit" name="intent" value="update" disabled={busy}>
           保存
         </Button>
@@ -161,7 +170,12 @@ function EditTag({ tag, tags, busy }: { tag: Tag; tags: Tag[]; busy: boolean }) 
             options={KINDS.flatMap((k) =>
               tags
                 .filter((t) => t.kind === k.value && t.id !== tag.id)
-                .map((t) => ({ value: String(t.id), label: t.name, group: k.label })),
+                .map((t) => ({
+                  value: String(t.id),
+                  label: t.name,
+                  names: t.short_names,
+                  group: k.label,
+                })),
             )}
             className="w-48"
           />
@@ -189,6 +203,28 @@ function EditTag({ tag, tags, busy }: { tag: Tag; tags: Tag[]; busy: boolean }) 
   );
 }
 
-function Kinds({ value }: { value?: string }) {
-  return <Select name="kind" defaultValue={value} options={KINDS} className="w-28" />;
+function Kinds(props: { value?: string; onValueChange?: (kind: string) => void }) {
+  const { value, onValueChange } = props;
+  return (
+    <Select
+      name="kind"
+      defaultValue={value}
+      onValueChange={onValueChange}
+      options={KINDS}
+      className="w-28"
+    />
+  );
+}
+
+function ShortNames({ value = [] }: { value?: string[] }) {
+  return (
+    <>
+      <Field label="简称">
+        <Input name="short_names" defaultValue={value.join("、")} className="w-56" />
+      </Field>
+      <p className="order-last w-full text-meta text-muted-foreground">
+        多个简称以顿号分隔，搜索时等同于全称
+      </p>
+    </>
+  );
 }

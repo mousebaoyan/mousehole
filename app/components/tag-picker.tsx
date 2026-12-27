@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Plus, X } from "~/components/icons";
-import { SearchBox, useDismiss } from "~/components/disclosure";
+import { matching, SearchBox, useDismiss } from "~/components/disclosure";
 import { Button } from "~/components/ui/button";
 import { useTags } from "~/forum";
 
@@ -25,7 +25,12 @@ export function TagPicker({
   const [filter, setFilter] = useState("");
   const root = useRef<HTMLDivElement>(null);
   useDismiss(open, () => setOpen(false), root);
-  const matching = tags.filter((t) => !chosen.includes(t.name) && t.name.includes(filter.trim()));
+  const found = matching(
+    tags
+      .filter((t) => !chosen.includes(t.name))
+      .map((t) => ({ ...t, label: t.name, names: t.short_names })),
+    filter,
+  );
 
   return (
     <div ref={root} className="relative flex flex-wrap items-center gap-1.5">
@@ -62,7 +67,7 @@ export function TagPicker({
           <div className="overflow-y-auto overscroll-contain p-1">
             <SearchBox value={filter} onChange={setFilter} />
             {TAG_GROUPS.map((g) => {
-              const group = matching.filter((t) => t.kind === g.kind);
+              const group = found.filter((t) => t.kind === g.kind);
               return (
                 group.length > 0 && (
                   <div key={g.kind}>
@@ -85,7 +90,7 @@ export function TagPicker({
                 )
               );
             })}
-            {matching.length === 0 && (
+            {found.length === 0 && (
               <p className="px-2.5 py-2 text-muted-foreground">无匹配的标签</p>
             )}
           </div>

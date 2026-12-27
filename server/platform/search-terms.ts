@@ -4,7 +4,7 @@
 // same steps; see design §8.5.
 
 const PIECES = /\p{Script=Han}+|[[\p{L}\p{N}]--\p{Script=Han}]+/gv;
-const HAN = /^\p{Script=Han}/u;
+export const HAN = /\p{Script=Han}/u;
 const LONE_HAN = /^\p{Script=Han}$/u;
 
 function bigrams(run: string) {
@@ -13,11 +13,14 @@ function bigrams(run: string) {
   return chars.slice(1).map((c, i) => chars[i] + c);
 }
 
+// The runs of a text as they are written, for showing where they are.
+export function words(text: string) {
+  return [...text.matchAll(PIECES)].map(([piece]) => piece);
+}
+
 // Each term of the text, as the tokens it is indexed under.
 export function terms(text: string) {
-  return [...text.toLowerCase().matchAll(PIECES)].map(([piece]) =>
-    HAN.test(piece) ? bigrams(piece) : [piece],
-  );
+  return words(text.toLowerCase()).map((piece) => (HAN.test(piece) ? bigrams(piece) : [piece]));
 }
 
 // Nothing but one Han character, which documents only have as part of a pair.
@@ -31,13 +34,27 @@ export function documentTokens(text: string) {
   return terms(text).flat().join(" ");
 }
 
-// For to_tsquery('simple', …): each term a phrase of its tokens, all terms required. Tokens are
-// letters and digits only, so they need no quoting beyond this.
+// Tokens one after the other, for to_tsquery('simple', …). They are letters and digits only, so
+// they need no quoting beyond this. Titles are indexed with weight A. A lone Han character stands
+// for the pairs it begins, as documents have few by themselves.
+function sequence(tokens: string[], titleOnly: boolean) {
+  return tokens
+    .map((token) => {
+      const how = `${LONE_HAN.test(token) ? "*" : ""}${titleOnly ? "A" : ""}`;
+      return how === "" ? `'${token}'` : `'${token}':${how}`;
+    })
+    .join(" <-> ");
+}
+
+// All of the text as one phrase.
+export function phrase(text: string, titleOnly = false) {
+  return sequence(terms(text).flat(), titleOnly);
+}
+
+// Each term a phrase, and all of them required.
 export function phraseQuery(text: string, titleOnly = false) {
-  // Titles are indexed with weight A.
-  const weight = titleOnly ? ":A" : "";
   return terms(text)
-    .map((tokens) => tokens.map((t) => `'${t}'${weight}`).join(" <-> "))
+    .map((tokens) => sequence(tokens, titleOnly))
     .join(" & ");
 }
 
@@ -46,16 +63,17 @@ export function anyQuery(text: string) {
   return [...new Set(terms(text).flat())].map((t) => `'${t}'`).join(" | ");
 }
 
+// Where a word stands in a text: one of letters and digits only as a whole, as it is indexed.
+export function wordPattern(word: string) {
+  const itself = RegExp.escape(word);
+  return HAN.test(word) ? itself : `(?<![a-z\\d])${itself}(?![a-z\\d])`;
+}
+
 // About `width` characters around where the first of the words appears, for a result's snippet;
 // the start of the text when none does.
-export function snippet(text: string, words: string[], width = 120) {
-  const lower = text.toLowerCase();
-  const found = words
-    .map((w) => lower.indexOf(w.toLowerCase()))
-    .filter((i) => i >= 0)
-    .toSorted((a, b) => a - b)
-    .at(0);
-  const start = Math.max(0, (found ?? 0) - width / 3);
+export function snippet(text: string, sought: string[], width = 120) {
+  const found = text.search(new RegExp(sought.map(wordPattern).join("|"), "iu"));
+  const start = Math.max(0, found - width / 3);
   const end = start + width;
   return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
 }

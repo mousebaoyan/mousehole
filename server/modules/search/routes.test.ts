@@ -16,8 +16,11 @@ beforeAll(async () => {
   member = as(await login((await createUser()).id));
 });
 
-async function thread(title: string, markdown: string, board = "s") {
-  const res = await api.threads.$post({ json: { board, title, content: { markdown } } }, member);
+async function thread(title: string, markdown: string, tags: string[] = [], who = member) {
+  const res = await api.threads.$post(
+    { json: { board: "s", title, content: { markdown }, tags } },
+    who,
+  );
   if (!res.ok) throw new Error(`status ${res.status}`);
   return (await res.json()).id;
 }
@@ -68,15 +71,9 @@ describe("搜索", () => {
     await api.tags.$post({ json: { name: "机试", kind: "topic" } }, admin);
     const { id } = await createUser();
     const reader = as(await login(id));
-    const tagged = async (title: string, tags: string[], who = member) => {
-      const json = { board: "s", title, content: { markdown: "难度适中" }, tags };
-      const res = await api.threads.$post({ json }, who);
-      if (!res.ok) throw new Error(`status ${res.status}`);
-      return (await res.json()).id;
-    };
-    const both = await tagged("往年真题一", ["东岭大学", "机试"]);
-    const one = await tagged("往年真题二", ["东岭大学"]);
-    await tagged("往年真题三", ["机试"], reader);
+    const both = await thread("往年真题一", "难度适中", ["东岭大学", "机试"]);
+    const one = await thread("往年真题二", "难度适中", ["东岭大学"]);
+    await thread("往年真题三", "难度适中", ["机试"], reader);
     await db
       .insertInto("thread_users")
       .values([
@@ -102,6 +99,39 @@ describe("搜索", () => {
     expect(await found({ view: "read" })).toBe("三一");
     expect(await found({ view: "bookmarked" })).toBe("二");
     expect(await found({ view: "posted" })).toBe("三");
+  });
+
+  test("学校的全称和几个简称一样搜，带它标签的帖子也算，排在顺带提到的前面", async () => {
+    const short_names = ["岭大", "LNU"];
+    await api.tags.$post({ json: { name: "岭南大学", kind: "school", short_names } }, admin);
+    const poster = as(await login((await createUser()).id));
+    const tagged = await thread("今年几月面试", "求问", ["岭南大学"], poster);
+    await reply(tagged, "面完还有笔试");
+    await thread("LNU 的笔试难吗", "求问", [], poster);
+    await thread("投了哪些学校", "岭大和别的都投了", [], poster);
+    // 岭大 is only a piece of this one's name.
+    await thread("东岭大学的笔试", "求问", [], poster);
+
+    for (const q of ["岭南大学", "岭大", "lnu"]) {
+      const found = await titles(q);
+      expect(found.toSorted()).toEqual(["LNU 的笔试难吗", "今年几月面试", "投了哪些学校"]);
+      expect(found.at(-1)).toBe("投了哪些学校");
+    }
+    expect((await find("岭大")).find((h) => h.thread.id === tagged)?.post.floor).toBe(1);
+    const hits = await find("岭大笔试");
+    expect(hits.map((h) => `${h.thread.title}#${h.post.floor}`).toSorted()).toEqual([
+      "LNU 的笔试难吗#1",
+      "今年几月面试#2",
+    ]);
+
+    const inTitles = await api.search.$get(
+      { query: { q: "岭南大学", title_only: "true" } },
+      member,
+    );
+    if (!inTitles.ok) throw new Error(`status ${inTitles.status}`);
+    const { items, words } = await inTitles.json();
+    expect(items.map((r) => r.thread.title)).toEqual(["LNU 的笔试难吗"]);
+    expect(words).toEqual(["岭南大学", "lnu", "岭大"]);
   });
 
   test("中文按相邻的两个字匹配，多个词都要有；英文不分大小写；命中回复时带那一层和片段", async () => {
@@ -211,6 +241,17 @@ describe("搜索", () => {
     const [best] = await similarTo("请问南大软院的预推免面试一般问些什么？");
     expect(best.thread.id).toBe(id);
     expect(best.score).toBeGreaterThan(0);
+    expect(best.score).toBeLessThan(1);
+  });
+
+  test("相似问题：问的是哪所学校，就先列那所学校的，写的是哪个名字都行", async () => {
+    const short_names = ["临大", "LHU"];
+    await api.tags.$post({ json: { name: "临海大学", kind: "school", short_names } }, admin);
+    const poster = as(await login((await createUser()).id));
+    await thread("北岭大学暑期营什么时候开营", "求问", [], poster);
+    const asked = await thread("临大暑期营开营时间", "求问", ["临海大学"], poster);
+    const [best] = await similarTo("LHU 暑期营什么时候开营");
+    expect(best.thread.id).toBe(asked);
     expect(best.score).toBeLessThan(1);
   });
 

@@ -135,6 +135,23 @@ describe("标签", () => {
     expect(created.status).toBe(201);
   });
 
+  test("院校的简称：改名时留着，单独改也行，每个只能是一个词；改成别的类别就没有了", async () => {
+    const json = { name: "云岭大学", kind: "school" as const, short_names: ["云岭", "YLU"] };
+    const res = await api.tags.$post({ json }, admin);
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    const param = { id: String((await res.json()).id) };
+    const changed = async (change: { name?: string; kind?: "topic"; short_names?: string[] }) => {
+      const patched = await api.tags[":id"].$patch({ param, json: change }, admin);
+      return patched.ok ? (await patched.json()).short_names : patched.status;
+    };
+    expect(await changed({ name: "云岭理工大学" })).toEqual(["云岭", "YLU"]);
+    expect(await changed({ short_names: ["云岭理工"] })).toEqual(["云岭理工"]);
+    for (const wrong of ["云", "云岭 YLU", "Y-LU", ""]) {
+      expect(await changed({ short_names: [wrong] })).toBe(400);
+    }
+    expect(await changed({ kind: "topic", short_names: ["云岭理工"] })).toEqual([]);
+  });
+
   test("改名撞上已有的标签返回 409", async () => {
     await newTag("已有");
     const id = await newTag("新名");

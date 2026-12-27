@@ -21,9 +21,15 @@ export const menuItem =
 // Lists longer than this get a box to narrow them down: tags, schools among them, run to dozens.
 export const SEARCH_FROM = 12;
 
-export function matching<T extends { label: string }>(items: readonly T[], query: string) {
+// Those whose label, or one of the other names they go by, has what was typed.
+export function matching<T extends { label: string; names?: string[] }>(
+  items: readonly T[],
+  query: string,
+) {
   const q = query.trim().toLowerCase();
-  return q === "" ? items : items.filter((item) => item.label.toLowerCase().includes(q));
+  return items.filter(({ label, names = [] }) =>
+    [label, ...names].some((name) => name.toLowerCase().includes(q)),
+  );
 }
 
 // Stays at the top of a scrolling list. Takes the focus only with a mouse: on a phone the
