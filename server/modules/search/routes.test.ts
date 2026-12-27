@@ -124,6 +124,10 @@ describe("搜索", () => {
       "今年几月面试#2",
     ]);
 
+    // Of such a thread, the post that names it is the one to show, once there is one.
+    await reply(tagged, "岭大的老师人很好");
+    expect((await find("岭大")).find((h) => h.thread.id === tagged)?.post.floor).toBe(3);
+
     const inTitles = await api.search.$get(
       { query: { q: "岭南大学", title_only: "true" } },
       member,

@@ -105,6 +105,10 @@ export type SearchFilter = {
   sort: (typeof SORTS)[number];
 };
 
+function has(query: string) {
+  return sql<boolean>`post_search.document @@ to_tsquery('simple', ${query})`;
+}
+
 function hasTag(thread: "posts.thread_id" | "best.thread_id", tagIds: number[]) {
   return sql<boolean>`${sql.ref(thread)} IN (
     SELECT thread_id FROM thread_tags WHERE tag_id = ANY(${tagIds}::integer[]))`;
@@ -113,7 +117,7 @@ function hasTag(thread: "posts.thread_id" | "best.thread_id", tagIds: number[]) 
 // Threads with the best-matching post of each; the cursor is how many were shown. By relevance,
 // older ones gradually behind, or by one of the threads' own orders. A single Han character is
 // too short to index, so it is looked for in titles instead. A post is about a school when it
-// names it or its thread has the tag, which counts as much as a title that does.
+// names it or its thread has the tag.
 export async function search(
   reach: number,
   userId: number,
@@ -123,10 +127,19 @@ export async function search(
 ) {
   if (terms(q).length === 0) return { hits: [], words: [], next_cursor: null };
   const single = isLoneHan(q);
-  const { rest, named, all, words } = readQuery(q, await listSchools(), filter.titleOnly);
-  const query = sql`to_tsquery('simple', ${all})`;
-  const tagged = (filter.titleOnly ? [] : named).map(
-    (n) => sql` + (${hasTag("posts.thread_id", n.tagIds)})::integer`,
+  const { rest, named, words } = readQuery(q, await listSchools(), filter.titleOnly);
+  // A school's tag and its name in the title count as ts_rank_cd counts a word in the title, its
+  // name in the text as one there. Not by ts_rank_cd itself: it clears 32 KB for each operand of
+  // the query, which for all that a school goes by took the server half a millisecond a post.
+  const rank = sql.join(
+    [
+      rest === "" ? sql`0` : sql`ts_rank_cd(post_search.document, to_tsquery('simple', ${rest}))`,
+      ...named.flatMap((n) => [
+        sql`(${hasTag("posts.thread_id", n.tagIds)})::integer`,
+        sql`CASE WHEN ${has(n.inTitle)} THEN 1 WHEN ${has(n.anywhere)} THEN 0.1 ELSE 0 END`,
+      ]),
+    ],
+    sql` + `,
   );
   let matches = visiblePosts(reach).select([
     "posts.thread_id",
@@ -138,29 +151,23 @@ export async function search(
     "threads.reply_count",
     "threads.like_count",
     "threads.view_count",
-    single
-      ? sql<number>`1`.as("rank")
-      : sql<number>`ts_rank_cd(post_search.document, ${query})${sql.join(tagged, sql``)}`.as(
-          "rank",
-        ),
+    single ? sql<number>`1`.as("rank") : sql<number>`${rank}`.as("rank"),
   ]);
   if (single) {
     matches = matches.where("posts.floor", "=", 1).where("threads.title", "ilike", `%${q.trim()}%`);
-  } else if (filter.titleOnly) {
-    matches = matches
-      .where("posts.floor", "=", 1)
-      .where(sql<boolean>`post_search.document @@ ${query}`);
   } else {
-    if (rest !== "") {
-      matches = matches.where(sql<boolean>`post_search.document @@ to_tsquery('simple', ${rest})`);
-    }
-    // A union rather than an "or", which no index serves.
+    if (rest !== "") matches = matches.where(has(rest));
     for (const n of named) {
-      matches = matches.where(sql<boolean>`posts.id IN (
-        SELECT post_id FROM post_search WHERE document @@ to_tsquery('simple', ${n.query})
-        UNION
-        SELECT posts.id FROM thread_tags JOIN posts USING (thread_id)
-        WHERE tag_id = ANY(${n.tagIds}::integer[]))`);
+      // A union rather than an "or", which no index serves.
+      matches = matches.where(
+        filter.titleOnly
+          ? has(n.inTitle)
+          : sql<boolean>`posts.id IN (
+              SELECT post_id FROM post_search WHERE ${has(n.anywhere)}
+              UNION
+              SELECT posts.id FROM thread_tags JOIN posts USING (thread_id)
+              WHERE tag_id = ANY(${n.tagIds}::integer[]))`,
+      );
     }
   }
   matches = matches.where(inScope(filter));
