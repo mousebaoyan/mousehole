@@ -24,7 +24,7 @@ const BOARD = [
   "thread_count",
 ] as const;
 
-const TAG = ["id", "name", "kind", "thread_count"] as const;
+const TAG = ["id", "name", "kind", "short_names", "thread_count"] as const;
 
 export type BoardFields = Pick<
   Updateable<Boards>,
@@ -46,7 +46,7 @@ function readAccess<T extends BoardFields>(fields: T): T {
   return fields;
 }
 
-export type TagFields = Pick<Updateable<Tags>, "name" | "kind">;
+export type TagFields = Pick<Updateable<Tags>, "name" | "kind" | "short_names">;
 
 function boardNotFound() {
   return new AppError(404, "board_not_found", "版块不存在");
@@ -216,11 +216,25 @@ export async function listTags() {
     .execute();
 }
 
+// What schools go by, for the search.
+export async function listSchools() {
+  return db
+    .selectFrom("tags")
+    .select(["id", "name", "short_names"])
+    .where("kind", "=", "school")
+    .execute();
+}
+
+// Only schools have short names.
+function fitting<T extends TagFields>(tag: T): T {
+  return tag.kind === undefined || tag.kind === "school" ? tag : { ...tag, short_names: [] };
+}
+
 export async function createTag(actor: Actor, tag: TagFields & { name: string }) {
   return db.transaction().execute(async (trx) => {
     const created = await trx
       .insertInto("tags")
-      .values(tag)
+      .values(fitting(tag))
       .onConflict((oc) => oc.column("name").doNothing())
       .returning(TAG)
       .executeTakeFirst();
@@ -239,7 +253,7 @@ export async function updateTag(actor: Actor, id: number, change: TagFields) {
   return db.transaction().execute(async (trx) => {
     const updated = await trx
       .updateTable("tags")
-      .set(change)
+      .set(fitting(change))
       .where("id", "=", id)
       .returning(TAG)
       .executeTakeFirst()

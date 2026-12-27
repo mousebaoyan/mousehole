@@ -10,6 +10,8 @@ export const FILTER =
 export type FilterChoice = {
   to: string;
   label: string;
+  // What else it goes by, for finding it.
+  names?: string[];
   chosen: boolean;
   group?: string;
   // A board's dot.

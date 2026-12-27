@@ -517,6 +517,7 @@ export interface Tags {
   id: Generated<number>;
   kind: Generated<"topic" | "school" | "major">;
   name: string;
+  short_names: Generated<string[]>;
   thread_count: Generated<number>;
 }
 

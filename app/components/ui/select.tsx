@@ -12,7 +12,8 @@ import {
   useEdge,
 } from "~/components/disclosure";
 
-export type SelectOption = { value: string; label: string; group?: string };
+// With what else it goes by, for finding it.
+export type SelectOption = { value: string; label: string; names?: string[]; group?: string };
 
 // A dropdown for picking one value: the list is the site's own panel rather than the system's,
 // and it works like the menus in disclosure.tsx, with the focus moving into the list. Forms get

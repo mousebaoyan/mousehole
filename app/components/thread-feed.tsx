@@ -58,7 +58,7 @@ const KINDS = [
 
 // The tags as filter choices, grouped by kind; the lists and search both offer them.
 export function tagChoices(
-  tags: { id: number; name: string; kind: string; thread_count: number }[],
+  tags: { id: number; name: string; kind: string; short_names: string[]; thread_count: number }[],
   chosen: string | null,
   to: (name: string) => string,
 ) {
@@ -68,6 +68,7 @@ export function tagChoices(
       .map((t) => ({
         to: to(t.name),
         label: `#${t.name}`,
+        names: t.short_names,
         chosen: t.name === chosen,
         group: k.label,
         count: t.thread_count,

@@ -120,12 +120,13 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   ]);
   if (res?.status === 401) return toLogin(request);
   if (res && !res.ok) throw await apiError(res);
-  const page = res ? await res.json() : { items: [], next_cursor: null };
+  const page = res ? await res.json() : { items: [], words: [], next_cursor: null };
   return {
     type: "threads" as const,
     filters,
     authorName: author?.ok ? (await author.json()).display_name : null,
     results: page.items,
+    words: page.words,
     next_cursor: page.next_cursor,
     now: unixNow(),
   };
@@ -244,7 +245,7 @@ function Threads({ data: loaded }: { data: Extract<Data, { type: "threads" }> })
         <Pages<typeof loader> kept={kept} first={loaded} next={(page) => page.next_cursor}>
           {(page) =>
             page.type === "threads" && (
-              <Results results={page.results} q={page.filters.q} now={page.now} />
+              <Results results={page.results} words={page.words} now={page.now} />
             )
           }
         </Pages>
@@ -344,6 +345,7 @@ function SearchFilters({ filters, authorName }: { filters: Filters; authorName: 
 
 // Each with what matched when it wasn't the name, and the QQ number, which tells namesakes apart.
 function People({ people, q }: { people: Person[]; q: string }) {
+  const patterns = q.split(/\s+/).filter(Boolean).map(literally);
   return people.map((u) => (
     <li
       key={u.id}
@@ -356,7 +358,7 @@ function People({ people, q }: { people: Person[]; q: string }) {
             to={`/u/${u.id}`}
             className="min-w-0 truncate font-medium after:absolute after:inset-0"
           >
-            <Marked text={u.display_name} q={q} />
+            <Marked text={u.display_name} patterns={patterns} />
           </Link>
           {/* A long name is cut short rather than these. */}
           <span className="flex shrink-0 items-center gap-1.5">
@@ -372,11 +374,12 @@ function People({ people, q }: { people: Person[]; q: string }) {
           {u.match && (
             <span>
               {u.match.field === "card" ? "群名片" : "QQ 昵称"}「
-              <Marked text={u.match.text} q={q} />」{u.match.group && `（${u.match.group}）`}
+              <Marked text={u.match.text} patterns={patterns} />」
+              {u.match.group && `（${u.match.group}）`}
             </span>
           )}
           <span className="tabular-nums">
-            QQ <Marked text={String(u.qq)} q={q} />
+            QQ <Marked text={String(u.qq)} patterns={patterns} />
           </span>
           <span>帖子 {u.thread_count}</span>
           <span>回复 {u.post_count}</span>
@@ -386,7 +389,9 @@ function People({ people, q }: { people: Person[]; q: string }) {
   ));
 }
 
-function Results({ results, q, now }: { results: Result[]; q: string; now: number }) {
+function Results({ results, words, now }: { results: Result[]; words: string[]; now: number }) {
+  // One of letters and digits is only found as a whole.
+  const patterns = words.map((w) => (/^\w+$/.test(w) ? `\\b${w}\\b` : literally(w)));
   return results.map((r) => (
     <li
       key={r.thread.id}
@@ -396,10 +401,10 @@ function Results({ results, q, now }: { results: Result[]; q: string; now: numbe
         to={r.post.floor > 1 ? `/t/${r.thread.id}?floor=${r.post.floor}` : `/t/${r.thread.id}`}
         className="line-clamp-2 font-medium after:absolute after:inset-0"
       >
-        <Marked text={r.thread.title} q={q} />
+        <Marked text={r.thread.title} patterns={patterns} />
       </Link>
       <p className="mt-1 line-clamp-2 text-meta text-foreground/80">
-        <Marked text={r.snippet} q={q} />
+        <Marked text={r.snippet} patterns={patterns} />
       </p>
       <p className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
         <BoardBadge board={r.thread.board} />
@@ -411,15 +416,15 @@ function Results({ results, q, now }: { results: Result[]; q: string; now: numbe
   ));
 }
 
-const ESCAPE = /[.*+?^${}()|[\]\\]/g;
+function literally(word: string) {
+  return word.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
-// The words of the query marked where they appear, ignoring case.
-function Marked({ text, q }: { text: string; q: string }) {
-  const words = q.split(/\s+/).filter((w) => w !== "");
-  if (words.length === 0) return text;
-  const pattern = new RegExp(`(${words.map((w) => w.replaceAll(ESCAPE, "\\$&")).join("|")})`, "gi");
+// What was looked for marked where it appears, ignoring case; the first pattern that fits counts.
+function Marked({ text, patterns }: { text: string; patterns: string[] }) {
+  if (patterns.length === 0) return text;
   return text
-    .split(pattern)
+    .split(new RegExp(`(${patterns.join("|")})`, "gi"))
     .map((part, i) => (
       <Fragment key={i}>
         {i % 2 === 1 ? <mark className="rounded-sm bg-brand/20 text-inherit">{part}</mark> : part}

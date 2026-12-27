@@ -60,6 +60,9 @@ const TagSchema = z
     id: z.number(),
     name: z.string(),
     kind: TagKind.meta({ description: "topic：话题；school：院校；major：方向" }),
+    short_names: z.array(z.string()).meta({
+      description: "院校的简称，搜索和选标签时和全称一样用；其他标签没有",
+    }),
     thread_count: z.number(),
   })
   .openapi("Tag");
@@ -84,9 +87,20 @@ const BoardFields = z.object({
   review_mode: ReviewMode,
 });
 
+// One run of characters each, as a search is taken apart (search/schools.ts).
+const ShortName = z
+  .string()
+  .trim()
+  .max(20)
+  .regex(
+    /^(?:\p{Script=Han}{2,}|[a-z\d]{2,})$/iu,
+    "简称请写两个字以上，只用汉字，或者只用字母和数字",
+  );
+
 const TagFields = z.object({
   name: z.string().trim().min(1).max(20),
   kind: TagKind,
+  short_names: z.array(ShortName).max(10, "简称最多 10 个").optional(),
 });
 
 const SlugParam = z.object({ slug: z.string() });
@@ -226,7 +240,8 @@ export const boardsRoutes = createRouter()
       method: "post",
       path: "/tags",
       summary: "新建标签",
-      description: "`{ name, kind }`；重名返回 `409 tag_exists`",
+      description:
+        "`{ name, kind, short_names? }`，`short_names` 是院校的简称；重名返回 `409 tag_exists`",
       request: { body: jsonBody(TagFields) },
       responses: {
         201: tagResponse,
@@ -243,7 +258,7 @@ export const boardsRoutes = createRouter()
     createRoute(may.moderate, {
       method: "patch",
       path: "/tags/{id}",
-      summary: "修改标签的名字或类别，只改带了的字段",
+      summary: "修改标签的名字、类别或简称，只改带了的字段",
       description: "新名字已有标签在用时返回 `409 tag_exists`",
       request: { params: IdParam, body: jsonBody(changesTo(TagFields)) },
       responses: {

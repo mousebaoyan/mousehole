@@ -80,8 +80,8 @@
 | PATCH | `/boards/{slug}` | 修改版块，只改带了的字段<br>`position` 把版块移到第几位（从 0 开始），其他版块依次顺延 | [Board](#board) | 管理员 / `admin` |
 | DELETE | `/boards/{slug}` | 删除版块<br>有过帖子（包括已删除的）的版块返回 `409 board_not_empty` |  | 管理员 / `admin` |
 | GET | `/tags` | 标签列表<br>话题、院校、方向依次排列，同一类里用得多的在前 | [Tag](#tag) | 访客 |
-| POST | `/tags` | 新建标签<br>`{ name, kind }`；重名返回 `409 tag_exists` | [Tag](#tag) | 版主 / `moderate` |
-| PATCH | `/tags/{id}` | 修改标签的名字或类别，只改带了的字段<br>新名字已有标签在用时返回 `409 tag_exists` | [Tag](#tag) | 版主 / `moderate` |
+| POST | `/tags` | 新建标签<br>`{ name, kind, short_names? }`，`short_names` 是院校的简称；重名返回 `409 tag_exists` | [Tag](#tag) | 版主 / `moderate` |
+| PATCH | `/tags/{id}` | 修改标签的名字、类别或简称，只改带了的字段<br>新名字已有标签在用时返回 `409 tag_exists` | [Tag](#tag) | 版主 / `moderate` |
 | DELETE | `/tags/{id}` | 删除标签<br>帖子上的这个标签一并去掉 |  | 版主 / `moderate` |
 | POST | `/tags/{id}/merge` | 把标签合并到另一个<br>`{ into }`。帖子都改用那个标签，这个标签删除 | [Tag](#tag) | 版主 / `moderate` |
 | GET | `/site` | 页面要用的站点设置<br>`{ banner }`，公告横幅，空字符串不显示 |  | 访客 |
@@ -149,8 +149,8 @@
 
 | 方法 | 路径 | 说明 | 对象 | 权限 |
 | --- | --- | --- | --- | --- |
-| GET | `/search` | 搜索帖子和回复<br>`q`（最多 100 个字），筛选 `board`、`tag`（可以重复带几个，要同时有）、`view`（只搜自己读过、发过或收藏的）、`author`（楼主）、`kind`（`discussion`、`question`）、`solved`（`true` 已解决，`false` 还在等回答的问答帖）、`since`（`week`、`month`、`year` 内发的，或者 Unix 秒）、`until`（Unix 秒，这一刻以前发的）、`title_only=true`（只搜标题）；排序 `sort`：`relevance`（默认，相关度，旧的逐渐靠后）、`created`（最新发布）、`last_post`（最新回复）、`hot`（最热：回复数 × 2 + 赞数 + 浏览数 / 20）；`cursor`。每个帖子一条，带最相关的那一层（`post`：`id`、`floor`）和命中处前后的纯文本 `snippet`，每页 20 个。只有一个汉字时只搜标题。网页上搜的第一页记进数据页的搜索词（总体设计 §10.1） | [Thread](#thread) | 成员 / `read` |
-| GET | `/search/similar` | 相似问题<br>`text` 是一段提问原文（最多 2000 个字）；返回最相似的 5 个帖子和 0 到 1 之间的得分 `score` | [Thread](#thread) | 成员 / `read` |
+| GET | `/search` | 搜索帖子和回复<br>`q`（最多 100 个字；学校写全称或简称都一样），筛选 `board`、`tag`（可以重复带几个，要同时有）、`view`（只搜自己读过、发过或收藏的）、`author`（楼主）、`kind`（`discussion`、`question`）、`solved`（`true` 已解决，`false` 还在等回答的问答帖）、`since`（`week`、`month`、`year` 内发的，或者 Unix 秒）、`until`（Unix 秒，这一刻以前发的）、`title_only=true`（只搜标题）；排序 `sort`：`relevance`（默认，相关度，旧的逐渐靠后）、`created`（最新发布）、`last_post`（最新回复）、`hot`（最热：回复数 × 2 + 赞数 + 浏览数 / 20）；`cursor`。每个帖子一条，带最相关的那一层（`post`：`id`、`floor`）和命中处前后的纯文本 `snippet`，每页 20 个。只有一个汉字时只搜标题。网页上搜的第一页记进数据页的搜索词（总体设计 §10.1） | [Thread](#thread) | 成员 / `read` |
+| GET | `/search/similar` | 相似问题<br>`text` 是一段提问原文（最多 2000 个字）；返回最相似的 5 个帖子和 0 到 1 之间的得分 `score`，提到学校时，带这所学校标签的靠前 | [Thread](#thread) | 成员 / `read` |
 
 ## 上传
 
@@ -564,6 +564,7 @@
 | `id` | `number` |  |
 | `name` | `string` |  |
 | `kind` | `"topic" \| "school" \| "major"` | topic：话题；school：院校；major：方向 |
+| `short_names` | `string[]` | 院校的简称，搜索和选标签时和全称一样用；其他标签没有 |
 | `thread_count` | `number` |  |
 
 ### ListedThread
