@@ -44,8 +44,8 @@ describe("搜索词里的学校", () => {
 
   test("两所学校共用的简称两所都找，搜其中一所时不拿它去找", () => {
     expect(read("东大")).toEqual(["2、3", ""]);
-    expect(readQuery("东大", SCHOOLS).words).toContain("东大");
-    expect(readQuery("东北大学", SCHOOLS).words).toEqual(["东北大学", "neu", "东北"]);
+    expect(readQuery("东大", SCHOOLS).named[0].names).toContain("东大");
+    expect(readQuery("东北大学", SCHOOLS).named[0].names).toEqual(["东北大学", "东北", "neu"]);
   });
 
   test("落在别的校名里面的不算，自己的校区里的算", () => {

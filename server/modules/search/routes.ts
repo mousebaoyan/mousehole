@@ -48,6 +48,12 @@ export const SearchQuery = z.object({
   cursor: z.coerce.number().int().min(0).default(0),
 });
 
+const Hit = z.object({
+  thread: ThreadSchema,
+  post: z.object({ id: z.number(), floor: z.number() }),
+  snippet: z.string().meta({ description: "命中处前后的纯文本" }),
+});
+
 export const searchRoutes = createRouter()
   .openapi(
     createRoute(may.member, {
@@ -55,22 +61,21 @@ export const searchRoutes = createRouter()
       path: "/search",
       summary: "搜索帖子和回复",
       description:
-        "`q`（最多 100 个字；学校写全称或简称都一样），筛选 `board`、`tag`（可以重复带几个，要同时有）、`view`（只搜自己读过、发过或收藏的）、`author`（楼主）、`kind`（`discussion`、`question`）、`solved`（`true` 已解决，`false` 还在等回答的问答帖）、`since`（`week`、`month`、`year` 内发的，或者 Unix 秒）、`until`（Unix 秒，这一刻以前发的）、`title_only=true`（只搜标题）；排序 `sort`：`relevance`（默认，相关度，旧的逐渐靠后）、`created`（最新发布）、`last_post`（最新回复）、`hot`（最热：回复数 × 2 + 赞数 + 浏览数 / 20）；`cursor`。每个帖子一条，带最相关的那一层（`post`：`id`、`floor`）和命中处前后的纯文本 `snippet`，每页 20 个。只有一个汉字时只搜标题。网页上搜的第一页记进数据页的搜索词（总体设计 §10.1）",
+        "`q`（最多 100 个字；学校写全称或简称都一样），筛选 `board`、`tag`（可以重复带几个，要同时有）、`view`（只搜自己读过、发过或收藏的）、`author`（楼主）、`kind`（`discussion`、`question`）、`solved`（`true` 已解决，`false` 还在等回答的问答帖）、`since`（`week`、`month`、`year` 内发的，或者 Unix 秒）、`until`（Unix 秒，这一刻以前发的）、`title_only=true`（只搜标题）；排序 `sort`：`relevance`（默认，相关度，旧的逐渐靠后）、`created`（最新发布）、`last_post`（最新回复）、`hot`（最热：回复数 × 2 + 赞数 + 浏览数 / 20）；`cursor`。每个帖子一条，带最相关的那一层（`post`：`id`、`floor`）和命中处前后的纯文本 `snippet`，每页 20 个。只有一个汉字时只搜标题。一个也没找到时，`near` 里是相近的几个。网页上搜的第一页记进数据页的搜索词（总体设计 §10.1）",
       request: {
         query: SearchQuery,
       },
       responses: {
         200: jsonResponse(
           "结果",
-          pageOf(
-            z.object({
-              thread: ThreadSchema,
-              post: z.object({ id: z.number(), floor: z.number() }),
-              snippet: z.string().meta({ description: "命中处前后的纯文本" }),
+          pageOf(Hit).extend({
+            near: z.array(Hit).meta({
+              description:
+                "一个也没找到时，列出相近的，最多 5 个：同样的筛选里，搜索词中多数的词都有的",
             }),
-          ).extend({
             words: z.array(z.string()).meta({
-              description: "找的是哪些词，用来标出命中处：学校的全称和简称都在内，长的在前",
+              description:
+                "找的是哪些词，用来标出命中处：学校的全称和简称都在内，长的在前；`near` 按拆开的词找",
             }),
           }),
         ),
@@ -90,29 +95,32 @@ export const searchRoutes = createRouter()
         tagIds: await Promise.all(tag.map(getTagId)),
         authorId: author === undefined ? undefined : await findUserId(author),
       };
-      const { hits, words, next_cursor } = await search(reach, viewer.id, q, filter, cursor);
+      const found = await search(reach, viewer.id, q, filter, cursor);
       const threads = await threadsByIds(
         reach,
         viewer.id,
-        hits.map((h) => h.thread_id),
+        [...found.hits, ...found.near].map((h) => h.thread_id),
       );
-      const items = hits.flatMap((h) => {
-        const thread = threads.get(h.thread_id);
-        return thread
-          ? [
-              {
-                thread: threadJson(thread, true),
-                post: { id: h.post_id, floor: h.floor },
-                snippet: h.snippet,
-              },
-            ]
-          : [];
-      });
+      const listed = (hits: typeof found.hits) =>
+        hits.flatMap((h) => {
+          const thread = threads.get(h.thread_id);
+          return thread
+            ? [
+                {
+                  thread: threadJson(thread, true),
+                  post: { id: h.post_id, floor: h.floor },
+                  snippet: h.snippet,
+                },
+              ]
+            : [];
+        });
+      const items = listed(found.hits);
       // Searches people start on the site; not bots, Agents or the owner.
       if (inPerson(viewer, token) && cursor === 0 && viewer.role !== "owner") {
         await recordSearch(viewer.id, q, items.length === 0);
       }
-      return c.json({ items, words, next_cursor }, 200);
+      const { near, words, next_cursor } = found;
+      return c.json({ items, near: listed(near), words, next_cursor }, 200);
     },
   )
   .openapi(
