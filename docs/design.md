@@ -1135,7 +1135,7 @@ QQ 群的 2000 人规模、服务器、域名和 bot 用的模型都要花钱，
 - **响应头**（`platform/security-headers.ts`）：HSTS；CSP 只允许本站和 Umami（访问统计）的脚本，内联脚本带 nonce，样式允许内联（组件会设 `style` 属性），图片只能来自本站；`X-Content-Type-Options: nosniff`；`Referrer-Policy: strict-origin-when-cross-origin`；`Cross-Origin-Resource-Policy: same-site`，同一个域名下的自家网站（比如鼠钟）能显示头像，别的网站不能嵌入；`frame-ancestors 'none'` 防止页面被嵌入别的网站做点击劫持。本地开发走 HTTP，不发 CSP 和 HSTS，免得挡住 Vite 热更新的内联脚本。
 - **容器**：用非 root 用户运行，根文件系统只读，只有图片目录和临时目录可写；开启 `no-new-privileges`，去掉不需要的 capabilities。
 - **依赖和 CI**：pnpm 只安装发布满 1 天的版本，避开刚被投毒的包；只有白名单里的依赖能执行安装脚本。CI 按锁文件安装。GitHub Actions 按最小权限运行，第三方 Action 固定到具体的提交。仓库开启了 secret 扫描、推送拦截、依赖漏洞提醒和 Dependabot 安全更新：依赖出了已知漏洞，Dependabot 自动提升级的 PR，照常过 CI、审核后合并。
-- **大流量攻击**：攻击流量很容易占满 25Mbps。应急办法是把域名临时切到 Cloudflare 代理，防火墙只放行 Cloudflare 的 IP 段，攻击过去后再切回仅 DNS。
+- **大流量攻击**：攻击流量很容易占满 25Mbps。应急办法是把域名临时切到 Cloudflare 代理，防火墙只放行 Cloudflare 的 IP 段，攻击过去后再切回仅 DNS。这时请求都从 Cloudflare 的地址来，反代按 `CF-Connecting-IP` 认出原来的 IP，按 IP 的限速、限流和登录记录照常；只有从 Cloudflare 的地址段来的请求才认这个头，平时别人自己带上它不起作用。
 - **访问统计**：Umami 不用 Cookie，不存 IP 原文。统计的网址和来源都去掉查询串和 `#` 后面的部分，登录链接里的 token 和搜索词不会进统计。
 - **访问记录**（第 10.1 节）：论坛自己按天记下每个"IP + User-Agent"的浏览数，成员的留 400 天，访客的留 90 天，只有站长能看到 IP。记的来源只留域名，最先打开的页面只留路径，都不带查询串，登录链接里的 token 和搜索词不会进去。
 - **鼠兜的使用数据**（第 6.8 节）：对应到账号，只有管理员能看，而且只能在网页上看，留 90 天；开放了关闭的，本人关掉就全部删除。接口只收固定的几类：次数、用时、开关的名字和代码位置，名字只能是小写英文，写不进标题、学校和搜索的词。
