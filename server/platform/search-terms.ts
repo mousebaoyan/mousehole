@@ -13,14 +13,14 @@ function bigrams(run: string) {
   return chars.slice(1).map((c, i) => chars[i] + c);
 }
 
-// The runs of a text as they are written, for showing where they are.
-export function words(text: string) {
+// The runs of a text as they are written.
+export function runs(text: string) {
   return [...text.matchAll(PIECES)].map(([piece]) => piece);
 }
 
 // Each term of the text, as the tokens it is indexed under.
 export function terms(text: string) {
-  return words(text.toLowerCase()).map((piece) => (HAN.test(piece) ? bigrams(piece) : [piece]));
+  return runs(text.toLowerCase()).map((run) => (HAN.test(run) ? bigrams(run) : [run]));
 }
 
 // Nothing but one Han character, which documents only have as part of a pair.
@@ -56,6 +56,29 @@ export function phraseQuery(text: string, titleOnly = false) {
   return terms(text)
     .map((tokens) => sequence(tokens, titleOnly))
     .join(" & ");
+}
+
+const BREAKER = new Intl.Segmenter("zh", { granularity: "word" });
+// By themselves they say nothing: 师范 with 大学 is every other one than the one looked for.
+const EMPTY = new Set(["大学", "学院", "学校"]);
+
+// The words of a text by the dictionary Node has, 校外 and 导师 of 校外导师, for when nothing has
+// all of a run. The characters it makes nothing of go in pairs, as 四非 and 进组 would.
+export function wordsIn(text: string) {
+  return runs(text.toLowerCase())
+    .flatMap((run) => {
+      if (!HAN.test(run)) return [run];
+      const found: string[] = [];
+      let lone = "";
+      for (const { segment } of BREAKER.segment(run)) {
+        const single = LONE_HAN.test(segment);
+        if (!single) found.push(segment);
+        else if (lone !== "") found.push(lone + segment);
+        lone = single ? segment : "";
+      }
+      return found;
+    })
+    .filter((word) => !EMPTY.has(word));
 }
 
 // Any token at all, for finding what a question is like rather than what contains it.

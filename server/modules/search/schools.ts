@@ -1,7 +1,7 @@
 // What schools are called (design §8.5). People write 北邮 a hundred times for each 北京邮电大学, so
 // a school's name in a search stands for all it goes by: its tag's name and short names.
 
-import { HAN, phrase, phraseQuery, wordPattern, words } from "../../platform/search-terms.ts";
+import { HAN, phrase, phraseQuery, runs, wordPattern } from "../../platform/search-terms.ts";
 
 export type School = { id: number; name: string; short_names: string[] };
 
@@ -11,7 +11,7 @@ type Names = Map<string, School[]>;
 // A tag's name may be anything, but one without a letter in it can't be looked for.
 function namesOf(school: School) {
   const names = [school.name, ...school.short_names].map((name) => name.toLowerCase());
-  return [...new Set(names)].filter((name) => words(name).length > 0);
+  return [...new Set(names)].filter((name) => runs(name).length > 0);
 }
 
 function namesOfAll(schools: School[]) {
@@ -78,9 +78,8 @@ function nameQuery(name: string, names: Names, titleOnly: boolean) {
   return [...not(before), phrase(name, titleOnly), ...not(after)].join(" <-> ");
 }
 
-// What a search looks for: the words in `rest`, and each school in `named` by any of its names,
-// `inTitle` as well as anywhere, or by its tag. `words` are what to mark in what it finds, the
-// longest first.
+// What a search looks for: what was `typed` besides schools, all of it by the query `rest`, and
+// each school in `named` by any of its names, `inTitle` as well as anywhere, or by its tag.
 export function readQuery(q: string, schools: School[], titleOnly = false) {
   const names = namesOfAll(schools);
   const parts = takeApart(q, names, false);
@@ -105,11 +104,9 @@ export function readQuery(q: string, schools: School[], titleOnly = false) {
       };
     });
   return {
+    typed: typed.flatMap(runs),
     rest,
     named,
-    words: [...new Set([...typed.flatMap(words), ...named.flatMap((n) => n.names)])].toSorted(
-      (a, b) => b.length - a.length,
-    ),
   };
 }
 

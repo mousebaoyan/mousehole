@@ -120,12 +120,13 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   ]);
   if (res?.status === 401) return toLogin(request);
   if (res && !res.ok) throw await apiError(res);
-  const page = res ? await res.json() : { items: [], words: [], next_cursor: null };
+  const page = res ? await res.json() : { items: [], near: [], words: [], next_cursor: null };
   return {
     type: "threads" as const,
     filters,
     authorName: author?.ok ? (await author.json()).display_name : null,
     results: page.items,
+    near: page.near,
     words: page.words,
     next_cursor: page.next_cursor,
     now: unixNow(),
@@ -212,12 +213,12 @@ export default function Search({ loaderData }: Route.ComponentProps) {
 }
 
 function Threads({ data: loaded }: { data: Extract<Data, { type: "threads" }> }) {
-  const { filters, authorName, results } = loaded;
+  const { filters, authorName, results, near } = loaded;
   const { q } = filters;
   return (
     <>
       <SearchFilters filters={filters} authorName={authorName} />
-      {q !== "" && (
+      {results.length > 0 && (
         <nav
           aria-label="排序"
           className="-mx-1 mb-1 flex gap-1 overflow-x-auto px-1 [scrollbar-width:none]"
@@ -238,8 +239,18 @@ function Threads({ data: loaded }: { data: Extract<Data, { type: "threads" }> })
           ))}
         </nav>
       )}
-      {q !== "" && results.length === 0 && (
+      {q !== "" && results.length === 0 && near.length === 0 && (
         <p className="py-16 text-center text-sm text-muted-foreground">未找到相关内容</p>
+      )}
+      {near.length > 0 && (
+        <>
+          <p className="px-3 pt-2 text-sm text-muted-foreground sm:px-4">
+            未找到完全匹配的内容，以下为相近的帖子
+          </p>
+          <ul className="stagger">
+            <Results results={near} words={loaded.words} now={loaded.now} />
+          </ul>
+        </>
       )}
       <ul className="stagger">
         <Pages<typeof loader> kept={kept} first={loaded} next={(page) => page.next_cursor}>

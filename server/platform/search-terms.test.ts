@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { anyQuery, documentTokens, phraseQuery, snippet, terms } from "./search-terms.ts";
+import { anyQuery, documentTokens, phraseQuery, snippet, terms, wordsIn } from "./search-terms.ts";
 
 describe("搜索分词", () => {
   test("汉字两两切分，英文和数字按词，统一小写，标点去掉", () => {
@@ -25,6 +25,13 @@ describe("搜索分词", () => {
   test("和别的词一起的单个汉字，找以它开头的词", () => {
     expect(phraseQuery("导师 刘")).toBe("'导师' & '刘':*");
     expect(phraseQuery("导师 刘", true)).toBe("'导师':A & '刘':*A");
+  });
+
+  test("连着写的拆成词：词典里没有的字两两一组，单独没有意义的不要", () => {
+    expect(wordsIn("校外导师")).toEqual(["校外", "导师"]);
+    expect(wordsIn("四非实习 GPA")).toEqual(["四非", "实习", "gpa"]);
+    expect(wordsIn("曲阜师范大学")).toEqual(["曲阜", "师范"]);
+    expect(wordsIn("聊")).toEqual([]);
   });
 
   test("片段从最先命中的词附近开始，字母和数字的词要整个对上", () => {

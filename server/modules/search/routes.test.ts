@@ -65,6 +65,18 @@ async function similarTo(text: string) {
   return (await res.json()).items;
 }
 
+async function nearTo(query: {
+  q: string;
+  kind?: "question";
+  title_only?: "true";
+  cursor?: string;
+}) {
+  const res = await api.search.$get({ query }, member);
+  if (!res.ok) throw new Error(`status ${res.status}`);
+  const { items, near, words } = await res.json();
+  return { found: items.length, near: near.map((r) => r.thread.title), words };
+}
+
 describe("搜索", () => {
   test("可以只在几个标签都有的、自己读过发过或收藏的帖子里搜", async () => {
     await api.tags.$post({ json: { name: "东岭大学", kind: "school" } }, admin);
@@ -238,6 +250,69 @@ describe("搜索", () => {
     expect(await spanned({ since: String(now - 40 * day), until: String(now - 10 * day) })).toEqual(
       ["40"],
     );
+  });
+
+  describe("一个也没找到时，列出相近的", () => {
+    let poster = as("");
+    beforeAll(async () => {
+      poster = as(await login((await createUser()).id));
+      await thread("套磁哪里的都行", "校外的老师，也算导师", [], poster);
+      await thread("校外的那位导师回了", "求问", [], poster);
+      await thread("导师人很好", "求问", [], poster);
+    });
+
+    test("多数的词都有的，标题里有的在前；找到了就不列", async () => {
+      expect(await nearTo({ q: "校外导师" })).toEqual({
+        found: 0,
+        near: ["校外的那位导师回了", "套磁哪里的都行"],
+        words: ["校外", "导师"],
+      });
+      expect(await nearTo({ q: "校外的那位" })).toMatchObject({ found: 1, near: [] });
+      expect((await nearTo({ q: "校外导师", cursor: "20" })).near).toEqual([]);
+      expect((await nearTo({ q: "校外食堂" })).near).toEqual([]);
+    });
+
+    test("标题里有的词算双倍；同样多的，写法更接近的在前", async () => {
+      await thread("随便问问", "食堂好吃，宿舍也近，校区不大", [], poster);
+      await thread("食堂离宿舍远吗", "求问", [], poster);
+      expect((await nearTo({ q: "食堂宿舍校区" })).near).toEqual(["食堂离宿舍远吗", "随便问问"]);
+
+      await thread("怎么找相关的论文", "求问", [], poster);
+      await thread("论文怎么样才算写完", "求问", [], poster);
+      expect((await nearTo({ q: "怎么找论文" })).near).toEqual([
+        "怎么找相关的论文",
+        "论文怎么样才算写完",
+      ]);
+    });
+
+    test("在同样的筛选里找；说到学校的，只列这所学校的", async () => {
+      expect((await nearTo({ q: "校外导师", kind: "question" })).near).toEqual([]);
+      expect((await nearTo({ q: "校外导师", title_only: "true" })).near).toEqual([
+        "校外的那位导师回了",
+      ]);
+
+      const short_names = ["湖大"];
+      await api.tags.$post({ json: { name: "平湖大学", kind: "school", short_names } }, admin);
+      await thread("听说要找校外的", "求问", ["平湖大学"], poster);
+      expect((await nearTo({ q: "湖大校外导师" })).near).toEqual(["听说要找校外的"]);
+    });
+
+    test("只搜标题时，正文里有的词不加分", async () => {
+      await thread("导师招生联系实习项目成绩", "求问", [], poster);
+      await thread("导师招生联系实习项目", "成绩排名英语", [], poster);
+      const q = "导师 招生 联系 实习 项目 成绩 排名 英语";
+      expect((await nearTo({ q, title_only: "true" })).near).toEqual([
+        "导师招生联系实习项目成绩",
+        "导师招生联系实习项目",
+      ]);
+    });
+
+    test("看不了的版块里的不列", async () => {
+      const id = await thread("内部的校外名单和导师", "求问", [], poster);
+      const board_id = db.selectFrom("boards").select("id").where("slug", "=", "in");
+      await db.updateTable("threads").set({ board_id }).where("id", "=", id).execute();
+      expect((await nearTo({ q: "校外导师" })).near).not.toContain("内部的校外名单和导师");
+    });
   });
 
   test("相似问题：用提问原文找到最像的帖子", async () => {

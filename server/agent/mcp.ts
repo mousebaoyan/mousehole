@@ -130,7 +130,7 @@ function mcpServer(call: (request: ApiCall) => Promise<CallToolResult>) {
     {
       title: "搜索帖子",
       description:
-        "按关键词搜索帖子和回复，每个帖子一条，带最相关的那一层和命中的片段；每页 20 个。学校写全称或简称都一样，不用换着搜",
+        "按关键词搜索帖子和回复，每个帖子一条，带最相关的那一层和命中的片段；每页 20 个。学校写全称或简称都一样，不用换着搜；一个也没找到时，near 里是相近的帖子",
       inputSchema: SearchQuery.extend({
         author: UserRef.optional().meta({ description: "楼主：论坛用户 ID，或 qq:QQ号" }),
       }),
