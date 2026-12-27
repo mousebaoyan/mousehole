@@ -13,8 +13,8 @@ const SCHOOLS: School[] = [
 ];
 
 // The schools read in a query, and the words besides.
-function read(q: string) {
-  const { named, rest } = readQuery(q, SCHOOLS);
+function read(q: string, schools = SCHOOLS) {
+  const { named, rest } = readQuery(q, schools);
   return [named.map((n) => n.tagIds.join("、")).join(" "), rest];
 }
 
@@ -49,20 +49,22 @@ describe("搜索词里的学校", () => {
   });
 
   test("落在别的校名里面的不算，自己的校区里的算", () => {
-    expect(readQuery("PKU", SCHOOLS).named[0].query).toBe(
-      "('pku' | '北京' <-> '京大' <-> '大学' | !('东北') <-> '北大')",
+    expect(readQuery("PKU", SCHOOLS).named[0].anywhere).toBe(
+      "'pku' | '北京' <-> '京大' <-> '大学' | !('东北') <-> '北大'",
     );
-    expect(readQuery("NEU", SCHOOLS).named[0].query).toBe(
-      "('neu' | '东北' <-> '北大' <-> '大学' | '东北' <-> !('北师'))",
+    expect(readQuery("NEU", SCHOOLS).named[0].anywhere).toBe(
+      "'neu' | '东北' <-> '北大' <-> '大学' | '东北' <-> !('北师')",
     );
-    expect(readQuery("北师", SCHOOLS).named[0].query).toBe(
-      "(!('东北') <-> '北师' | '北京' <-> '京师' <-> '师范' <-> '范大' <-> '大学' | '北师' <-> '师大')",
+    expect(readQuery("北师", SCHOOLS).named[0].anywhere).toBe(
+      "!('东北') <-> '北师' | '北京' <-> '京师' <-> '师范' <-> '范大' <-> '大学' | '北师' <-> '师大'",
     );
   });
 
   test("只搜标题时每个词都只在标题里找", () => {
-    expect(readQuery("NJU 机试", SCHOOLS, true).all).toBe(
-      "'机试':A & ('nju':A | '南京':A <-> '京大':A <-> '大学':A | !('东南':A) <-> '南大':A)",
+    const { rest, named } = readQuery("NJU 机试", SCHOOLS, true);
+    expect(rest).toBe("'机试':A");
+    expect(named[0].inTitle).toBe(
+      "'nju':A | '南京':A <-> '京大':A <-> '大学':A | !('东南':A) <-> '南大':A",
     );
   });
 
@@ -81,12 +83,14 @@ describe("搜索词里的学校", () => {
     ];
     expect(readQuery("去𠮷大", odd).named).toEqual([]);
     expect(readQuery("𠮷大 机试", odd).named[0].tagIds).toEqual([1]);
-    expect(readQuery("!!! 机试", odd).all).toBe("'机试'");
-    expect(readQuery("北岭大学(珠海)", odd).all).toBe("('北岭' <-> '岭大' <-> '大学' <-> '珠海')");
-    expect(readQuery("（云岭大学）", odd).all).toBe("('云岭' <-> '岭大' <-> '大学')");
+    expect(read("!!! 机试", odd)).toEqual(["", "'机试'"]);
+    expect(readQuery("北岭大学(珠海)", odd).named[0].anywhere).toBe(
+      "'北岭' <-> '岭大' <-> '大学' <-> '珠海'",
+    );
+    expect(readQuery("（云岭大学）", odd).named[0].anywhere).toBe("'云岭' <-> '岭大' <-> '大学'");
   });
 
   test("没有学校时和原来一样", () => {
-    expect(readQuery("保研 夏令营", []).all).toBe("'保研' & '夏令' <-> '令营'");
+    expect(read("保研 夏令营", [])).toEqual(["", "'保研' & '夏令' <-> '令营'"]);
   });
 });

@@ -78,9 +78,9 @@ function nameQuery(name: string, names: Names, titleOnly: boolean) {
   return [...not(before), phrase(name, titleOnly), ...not(after)].join(" <-> ");
 }
 
-// What a search looks for: the words in `rest`, and each school in `named` by any of its names or
-// by its tag. `all` is both, for one text to have; `words` are what to mark in it, the longest
-// first.
+// What a search looks for: the words in `rest`, and each school in `named` by any of its names,
+// `inTitle` as well as anywhere, or by its tag. `words` are what to mark in what it finds, the
+// longest first.
 export function readQuery(q: string, schools: School[], titleOnly = false) {
   const names = namesOfAll(schools);
   const parts = takeApart(q, names, false);
@@ -95,16 +95,18 @@ export function readQuery(q: string, schools: School[], titleOnly = false) {
       // A name two schools share is looked for only when it is what was typed.
       const own = part.schools.flatMap(namesOf).filter((name) => names.get(name)?.length === 1);
       const known = [...new Set([part.text, ...own])];
+      const any = (inTitle: boolean) =>
+        known.map((name) => nameQuery(name, names, inTitle)).join(" | ");
       return {
         tagIds: part.schools.map((s) => s.id),
         names: known,
-        query: `(${known.map((name) => nameQuery(name, names, titleOnly)).join(" | ")})`,
+        anywhere: any(false),
+        inTitle: any(true),
       };
     });
   return {
     rest,
     named,
-    all: [rest, ...named.map((n) => n.query)].filter((query) => query !== "").join(" & "),
     words: [...new Set([...typed.flatMap(words), ...named.flatMap((n) => n.names)])].toSorted(
       (a, b) => b.length - a.length,
     ),
