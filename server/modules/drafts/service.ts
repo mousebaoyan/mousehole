@@ -182,26 +182,47 @@ export async function discardDraft(trx: Transaction<DB>, userId: number, threadI
   await trx.deleteFrom("drafts").where("user_id", "=", userId).where(ofThread(threadId)).execute();
 }
 
-// Replies being written to a thread merged into another (design §8.20) go on there, unless their
-// writer has one for that thread already, which is kept.
-export async function moveDrafts(trx: Transaction<DB>, threadId: number, intoId: number) {
+// Replies being written to a thread merged into another (design §8.20) go on there, those to its
+// author answering `openingId`, their floor. Someone who was writing one in each has that of the
+// thread kept go on with the words of the other below its own, or as the longer where that holds
+// the shorter. The app takes exactly this apart again (mousepocket's Drafts.kt).
+export async function moveDrafts(
+  trx: Transaction<DB>,
+  threadId: number,
+  intoId: number,
+  openingId: number,
+) {
   await trx
-    .updateTable("drafts")
-    .set({ thread_id: intoId })
-    .where("thread_id", "=", threadId)
-    .where((eb) =>
-      eb.not(
-        eb.exists(
-          eb
-            .selectFrom("drafts as kept")
-            .select("kept.user_id")
-            .whereRef("kept.user_id", "=", "drafts.user_id")
-            .where("kept.thread_id", "=", intoId),
-        ),
-      ),
+    .with("gone", (qc) =>
+      qc
+        .deleteFrom("drafts")
+        .where("thread_id", "=", threadId)
+        .returning(["user_id", "reply_to_id", "author_anonymous", "body", "updated_at"]),
+    )
+    .insertInto("drafts")
+    .columns(["user_id", "thread_id", "reply_to_id", "author_anonymous", "body", "updated_at"])
+    .expression((eb) =>
+      eb
+        .selectFrom("gone")
+        .select([
+          "user_id",
+          sql<number>`${intoId}::integer`.as("thread_id"),
+          sql<number>`coalesce(reply_to_id, ${openingId})`.as("reply_to_id"),
+          "author_anonymous",
+          "body",
+          "updated_at",
+        ]),
+    )
+    .onConflict((oc) =>
+      oc.columns(["user_id", "thread_id"]).doUpdateSet({
+        body: sql<string>`CASE
+          WHEN strpos(drafts.body, excluded.body) > 0 THEN drafts.body
+          WHEN strpos(excluded.body, drafts.body) > 0 THEN excluded.body
+          ELSE drafts.body || E'\\n\\n' || excluded.body END`,
+        updated_at: sql<Date>`greatest(drafts.updated_at, excluded.updated_at)`,
+      }),
     )
     .execute();
-  await trx.deleteFrom("drafts").where("thread_id", "=", threadId).execute();
 }
 
 export async function clearOldDrafts() {

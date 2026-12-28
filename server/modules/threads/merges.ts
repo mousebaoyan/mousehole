@@ -150,7 +150,7 @@ export async function mergeThread(
       .execute();
     await moveLinks(trx, gone.id, kept.id);
     await moveNotifications(trx, gone.id, kept.id);
-    await moveDrafts(trx, gone.id, kept.id);
+    await moveDrafts(trx, gone.id, kept.id, opening);
     await dropSummary(trx, gone.id);
     await dropSummary(trx, kept.id);
 

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { data, Form, Link, redirect, useFetcher } from "react-router";
 import { ArrowLeft, ExternalLink, Merge, Search } from "~/components/icons";
+import { useComposer } from "~/components/composer";
 import { Field } from "~/components/form-parts";
 import { MAX_TAGS, TagPicker } from "~/components/tag-picker";
 import { Button, buttonVariants } from "~/components/ui/button";
@@ -143,6 +144,7 @@ function MergeForm({
   now: number;
 }) {
   const merging = useFetcher<{ message: string }>();
+  const { shelve } = useComposer();
   const boards = usePostableBoards();
   // The earlier one is kept by default: its opening post stays the first floor.
   const [keptId, setKeptId] = useState(other.created_at < thread.created_at ? other.id : thread.id);
@@ -167,9 +169,9 @@ function MergeForm({
       onSubmit={async (e) => {
         e.preventDefault();
         const form = e.currentTarget;
-        if (await confirmDialog("合并后不能撤销，确定合并这两个帖子吗？", "合并")) {
-          void merging.submit(form, { method: "post" });
-        }
+        if (!(await confirmDialog("合并后不能撤销，确定合并这两个帖子吗？", "合并"))) return;
+        // Left open, it would be saved over the draft the two become.
+        if (await shelve([thread.id, other.id])) void merging.submit(form, { method: "post" });
       }}
     >
       <input type="hidden" name="other" value={other.id} />
