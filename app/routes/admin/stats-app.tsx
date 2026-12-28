@@ -42,6 +42,8 @@ const PAGES: Words = {
   badges: "徽章",
   coins: "鼠币",
   requests: "求收录",
+  duties: "管理",
+  merge: "合并帖子",
   snapshot: "通知原文",
   web: "网页",
 };
@@ -67,6 +69,9 @@ const USES: Words = {
   request: "提交求收录",
   plan: "加入计划、更新进度",
   mistake: "反馈项目信息有误",
+  emoji: "插入表情",
+  format: "使用格式",
+  expand: "展开整页编辑",
   alarm: "添加提醒时间",
   later: "稍后提醒",
   settle: "逐项更新进度",
