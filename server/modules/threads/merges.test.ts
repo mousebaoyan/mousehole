@@ -291,7 +291,7 @@ describe("合并帖子", () => {
     });
   });
 
-  test("读过的楼层换成新的楼层号；收藏、草稿、通知和群消息都跟过去", async () => {
+  test("读过的楼层换成新的楼层号；收藏、通知和群消息都跟过去", async () => {
     const reader = await person();
     const kept = await thread(asker, 10);
     await reply(answerer, kept.id, 30);
@@ -309,14 +309,6 @@ describe("合并帖子", () => {
     }
     await api.threads[":id"].bookmark.$put({ param: { id: String(gone.id) } }, reader.who);
     await db
-      .insertInto("drafts")
-      .values([
-        { user_id: reader.id, thread_id: gone.id, body: "写到一半的回复" },
-        { user_id: answerer.id, thread_id: gone.id, body: "这份不留" },
-        { user_id: answerer.id, thread_id: kept.id, body: "这份留着" },
-      ])
-      .execute();
-    await db
       .insertInto("qq_message_links")
       .values({
         chat_type: "group",
@@ -332,25 +324,64 @@ describe("合并帖子", () => {
     // Floors now: the kept opening post, the other's (20), the reply (30), the answer (40).
     const mine = await api.threads[":id"].$get({ param: { id: String(kept.id) } }, reader.who);
     expect(await mine.json()).toMatchObject({ read_floors: [[1, 3]], bookmarked: true });
-    const drafts = await db
-      .selectFrom("drafts")
-      .select(["user_id", "thread_id", "body"])
-      .where("user_id", "in", [reader.id, answerer.id])
-      .where("thread_id", "in", [kept.id, gone.id])
-      .orderBy("user_id")
-      .execute();
-    expect(drafts).toEqual(
-      [
-        { user_id: reader.id, thread_id: kept.id, body: "写到一半的回复" },
-        { user_id: answerer.id, thread_id: kept.id, body: "这份留着" },
-      ].toSorted((a, b) => a.user_id - b.user_id),
-    );
     const link = await db
       .selectFrom("qq_message_links")
       .select("thread_id")
       .where("message_id", "=", 9001)
       .executeTakeFirstOrThrow();
     expect(link.thread_id).toBe(kept.id);
+  });
+
+  test("写了一半的回复跟过去；两边都写了的拼成一份，留下的帖子的在前，相同的只留一次", async () => {
+    const kept = await thread(asker, 10);
+    const gone = await thread(other, 20);
+    const inKept = await reply(answerer, kept.id, 30);
+    const inGone = await reply(answerer, gone.id, 40);
+    // What each was writing in the one kept and in the other, and what they find after.
+    const writers = [
+      {
+        kept: null,
+        gone: { body: "只有这一份" },
+        after: { body: "只有这一份", reply_to: { id: gone.opening, floor: 2 } },
+      },
+      {
+        kept: { body: "先看这句", reply_to_id: inKept },
+        gone: { body: "再看这句", reply_to_id: inGone },
+        after: { body: "先看这句\n\n再看这句", reply_to: { id: inKept, floor: 3 } },
+      },
+      {
+        kept: { body: "说给大家的" },
+        gone: { body: "说给他的", reply_to_id: inGone },
+        after: { body: "说给大家的\n\n说给他的", reply_to: null },
+      },
+      {
+        kept: { body: "两边都写了，这边多一句" },
+        gone: { body: "两边都写了" },
+        after: { body: "两边都写了，这边多一句" },
+      },
+      {
+        kept: { body: "两边都写了" },
+        gone: { body: "两边都写了，那边多一句" },
+        after: { body: "两边都写了，那边多一句" },
+      },
+    ];
+    const people = await Promise.all(writers.map(() => person()));
+    for (const [i, { who }] of people.entries()) {
+      for (const [id, json] of [
+        [kept.id, writers[i].kept],
+        [gone.id, writers[i].gone],
+      ] as const) {
+        if (json) await api.me.drafts[":key"].$put({ param: { key: String(id) }, json }, who);
+      }
+    }
+    await merge(gone.id, { into: kept.id });
+
+    for (const [i, { who }] of people.entries()) {
+      const all = await api.me.drafts.$get({}, who);
+      expect(await all.json()).toMatchObject({ items: [{ thread: { id: kept.id } }] });
+      const draft = await api.me.drafts[":key"].$get({ param: { key: String(kept.id) } }, who);
+      expect(await draft.json()).toMatchObject(writers[i].after);
+    }
   });
 
   test("关注的两个帖子合并，没读的新回复通知合成一条，之后的回复接着合进去", async () => {

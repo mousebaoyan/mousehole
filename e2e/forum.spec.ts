@@ -425,6 +425,35 @@ test("刚写的草稿，马上退出登录或者发布中关掉标签页，都�
   await expect(page.getByText("发布中关掉的")).toBeVisible();
 });
 
+test("合并两个写了一半回复的帖子，存下的和正开着的拼成一份，停在合并后的帖子底部", async ({
+  page,
+}) => {
+  await signIn(page, ["--qq", "10001"]);
+  const kept = await threadWithTypos(20006, "kept");
+  const gone = await threadWithTypos(20007, "gone");
+  const writing = page.getByLabel("回复内容");
+  const composer = page.getByRole("region", { name: "回复" });
+  await page.goto(`/t/${gone.thread_id}`);
+  await page.locator("#floor-1").getByRole("button", { name: "回复", exact: true }).click();
+  await writing.fill("存下的");
+  await composer.getByRole("button", { name: "关闭" }).click();
+  await page.getByRole("button", { name: "保存草稿" }).click();
+  await expect(composer).toHaveCount(0);
+
+  await page.goto(`/t/${kept.thread_id}`);
+  await page.locator("#floor-1").getByRole("button", { name: "回复", exact: true }).click();
+  await writing.fill("正开着的");
+  await page.getByRole("button", { name: "管理帖子" }).click();
+  await page.getByRole("link", { name: "合并帖子…" }).click();
+  await page.getByLabel("另一个帖子").fill(String(gone.thread_id));
+  await page.getByRole("button", { name: "查找" }).click();
+  await page.getByRole("button", { name: "合并", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "合并" }).click();
+  await page.waitForURL(/\?floor=/);
+  await composer.getByRole("button", { name: "展开" }).click();
+  await expect(writing).toHaveValue("正开着的\n\n存下的");
+});
+
 // As the rules do of whoever reads as no person does.
 async function askEveryone() {
   const db = new Client({ connectionString: SERVER_ENV.DATABASE_URL });

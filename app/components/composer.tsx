@@ -107,8 +107,16 @@ const ComposerContext = createContext<{
   // For what has to be fetched first: what this returns opens it, unless something else was asked
   // for meanwhile.
   openLater: () => (target: ComposerTarget) => void;
+  // Saves and closes what replies to one of these threads, whose drafts the server is about to
+  // change; whether it could be saved.
+  shelve: (threadIds: number[]) => Promise<boolean>;
   drafts: Map<string, ThreadRef | null>;
-}>({ open: () => {}, openLater: () => () => {}, drafts: new Map() });
+}>({
+  open: () => {},
+  openLater: () => () => {},
+  shelve: () => Promise.resolve(true),
+  drafts: new Map(),
+});
 
 export function useComposer() {
   return use(ComposerContext);
@@ -251,6 +259,15 @@ export function ComposerProvider({
     if (!collapsed) focus();
   }
 
+  async function shelve(threadIds: number[]) {
+    const target = latest.current.writing?.target;
+    if (target?.mode !== "reply" || !threadIds.includes(target.thread.id)) return true;
+    if (!(await savedAll())) return false;
+    setRestoring(null);
+    setWriting(null);
+    return true;
+  }
+
   // Nothing else is opened, and nothing closed, over what couldn't be saved.
   async function savedAll() {
     const now = latest.current.writing;
@@ -333,12 +350,13 @@ export function ComposerProvider({
     return () => closed.abort();
   }, [restoring, saver, latest, textarea]);
 
-  // Arriving at a thread with a reply among the drafts, the composer waits at the bottom, folded;
-  // in the browser only, so the page still hydrates as the server rendered it.
-  const threadId = /^\/t\/(\d+)/.exec(pathname)?.[1];
+  // Arriving at a thread with a reply among the drafts, as listed by then, the composer waits at
+  // the bottom, folded; in the browser only, so the page still hydrates as the server rendered it.
+  // Its merge page is not the thread yet: what became of the draft shows on leaving that.
+  const threadId = /^\/t\/(\d+)(?!\d|\/merge\/?$)/.exec(pathname)?.[1];
   const [arrivedAt, setArrivedAt] = useState<string>();
   const hydrated = useHydrated();
-  if (hydrated && threadId !== arrivedAt) {
+  if (hydrated && threadId !== arrivedAt && drafts.listed === listed) {
     setArrivedAt(threadId);
     const thread = threadId === undefined ? undefined : drafts.keys.get(threadId);
     if (writing === null && thread) {
@@ -384,7 +402,7 @@ export function ComposerProvider({
   }
 
   return (
-    <ComposerContext value={{ open, openLater, drafts: drafts.keys }}>
+    <ComposerContext value={{ open, openLater, shelve, drafts: drafts.keys }}>
       {children}
       {writing && (
         <ComposerPanel
