@@ -26,7 +26,7 @@ export const DEMO_THREADS: DemoThread[] = [
     title: "鼠洞内测说明：账号、三种登录方式和发帖规则",
     tags: ["必读"],
     by: 1,
-    body: `欢迎来到鼠洞！这里是四非计算机保研鼠群的论坛。
+    body: `欢迎来到鼠洞！这里是计算机保研鼠群的论坛。
 
 ## 账号
 

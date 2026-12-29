@@ -1,7 +1,7 @@
 // Who the forum is, the same in page titles, share cards, the header and emails (design §9).
 // Constants rather than settings: only a rebrand would change them.
 export const SITE_NAME = "鼠洞";
-export const SITE_DESCRIPTION = "四非计算机保研鼠群的论坛";
+export const SITE_DESCRIPTION = "计算机保研鼠群的论坛";
 // The bot in the groups, by name wherever members are told about it; never "机器人".
 export const BOT_NAME = "鼬鼬bot";
 // 鼠群's own site, which links back to the forum from its header.
