@@ -1,6 +1,6 @@
 # AGENTS.md
 
-鼠洞（mousehole）是四非计算机保研鼠群的论坛：一个 QQ 号就是一个账号，群里的 AstrBot 插件通过接口使用论坛的几乎全部功能。这份文件是参与开发的规矩和文档索引，人和编码 agent 都适用：前面是鼠洞自己的，末尾是鼠群各项目共用的通用约定。
+鼠洞（mousehole）是计算机保研鼠群的论坛：一个 QQ 号就是一个账号，群里的 AstrBot 插件通过接口使用论坛的几乎全部功能。这份文件是参与开发的规矩和文档索引，人和编码 agent 都适用：前面是鼠洞自己的，末尾是鼠群各项目共用的通用约定。
 
 ## 文档索引
 
@@ -44,6 +44,7 @@
 | `pnpm mock-bot <命令>` | 模拟 bot 插件：`setup` 建 token 并推送演示群，`seed` 建演示用的版块和标签，`demo` 跑一遍 bot 的完整流程；不带命令列出全部 |
 | `pnpm e2e` | 构建（含旧浏览器的兼容检查）后用 Playwright 在浏览器里跑关键流程（登录、发帖、回复、后台设置），和 CI 的 e2e 一项相同；第一次先 `pnpm exec playwright install chromium` |
 | `pnpm load-test [--base URL]` | 压测：100 个并发读者跑 150 秒，输出各类请求的 p50、p95；先 `mock-bot setup` 和 `seed`，只对本地或预发的服务器跑 |
+| `pnpm pictures` | 重拍 README 的截图（`docs/images/`）：先 `pnpm dev`，`mock-bot setup` 和 `seed`；界面有明显变化后运行 |
 | `pnpm check-counts` | 重新数一遍帖子、楼层、版块、标签和用户上存的计数，以及帖子的最后活动，列出和实际对不上的；只读，可以把 `DATABASE_URL` 指向恢复出来的备份跑 |
 | `pnpm phone-check [路径…]` | 按 360px 宽的手机打开页面，报告超出屏幕的元素和展开后超出屏幕的菜单，截图存到 `test-results/phone/`；改了界面后运行 |
 
