@@ -141,3 +141,8 @@ test("页面引用的服务端文件不带上任何包", () => {
     }
   }
 });
+
+test("向外部网站取东西都经过 platform/outside.ts", () => {
+  const asking = sources.filter(({ text }) => /(?<![.\w])fetch\(/.test(text));
+  expect(asking.map(({ file }) => file)).toEqual(["platform/outside.ts"]);
+});

@@ -13,3 +13,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     solved: thread.solved,
   }));
 }
+
+// Only suggestions: when they can't be had there are none, rather than an error in the place of
+// the thread being written.
+export function clientLoader({ serverLoader }: Route.ClientLoaderArgs) {
+  return serverLoader().catch(() => []);
+}

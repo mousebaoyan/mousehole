@@ -29,28 +29,46 @@ type Mail = {
   unsubscribe?: string | null;
 };
 
-function send(account: SmtpAccount, { to, subject, text, html, unsubscribe }: Mail) {
+// A mail server that isn't reached, or breaks off, is tried again at once: the next connection
+// often gets through where one didn't (outside.ts). Not for long, as someone may be waiting for a
+// login code.
+const TRIES = 3;
+const TRY_AGAIN_WITHIN_MS = 12_000;
+
+async function send(account: SmtpAccount, { to, subject, text, html, unsubscribe }: Mail) {
   const transport = createTransport({
     host: account.host,
     port: account.port,
     secure: account.secure,
     auth: { user: account.user, pass: account.password },
-    connectionTimeout: 10_000,
-    socketTimeout: 20_000,
+    connectionTimeout: 5_000,
+    socketTimeout: 10_000,
   });
-  return transport.sendMail({
-    from: { name: SITE_NAME, address: account.user },
-    to,
-    subject,
-    text,
-    html,
-    // RFC 8058: mail apps that show their own unsubscribe button post to the link, which the page
-    // there takes as pressing its button.
-    ...(unsubscribe && {
-      list: { unsubscribe },
-      headers: { "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
-    }),
-  });
+  const until = Date.now() + TRY_AGAIN_WITHIN_MS;
+  for (let left = TRIES; ; left -= 1) {
+    try {
+      return await transport.sendMail({
+        from: { name: SITE_NAME, address: account.user },
+        to,
+        subject,
+        text,
+        html,
+        // RFC 8058: mail apps that show their own unsubscribe button post to the link, which the
+        // page there takes as pressing its button.
+        ...(unsubscribe && {
+          list: { unsubscribe },
+          headers: { "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+        }),
+      });
+    } catch (error) {
+      if (left === 1 || answered(error) || Date.now() > until) throw error;
+    }
+  }
+}
+
+// The mail server said why, rather than not being reached or breaking off.
+function answered(error: unknown) {
+  return error instanceof Error && "responseCode" in error;
 }
 
 // The server turned the address down, rather than this mailbox failing to send.
@@ -65,11 +83,12 @@ function refused(error: unknown) {
 }
 
 // "refused" when every mailbox tried turned the address down: sending again won't help.
-// "resting" when no mailbox could try.
+// "unreached" when none of their servers answered, "resting" when no mailbox could try.
 async function deliver(mail: Mail) {
   const { smtp } = await getSettings();
   let tried = 0;
   let refusals = 0;
+  let unreached = 0;
   for (const account of smtp.accounts) {
     const rest = resting.get(account.user);
     if (rest && rest.until > Date.now()) continue;
@@ -84,13 +103,19 @@ async function deliver(mail: Mail) {
         refusals += 1;
         continue;
       }
+      // The line's fault, not the mailbox's, which needs no rest.
+      if (!answered(error)) {
+        unreached += 1;
+        continue;
+      }
       const failures = (rest?.failures ?? 0) + 1;
       const ms = Math.min(FIRST_REST_MS * 2 ** (failures - 1), MAX_REST_MS);
       resting.set(account.user, { until: Date.now() + ms, failures });
     }
   }
   if (tried === 0) return "resting";
-  return refusals === tried ? "refused" : "failed";
+  if (refusals === tried) return "refused";
+  return unreached === tried ? "unreached" : "failed";
 }
 
 // Mails sent without the queue, into the log as sent or dropped.
@@ -196,7 +221,8 @@ export async function queueMail(trx: Transaction<DB>, mails: QueuedMail[]) {
 }
 
 // A mail that fails waits 5, 10, 20 and 40 minutes before trying again, then is dropped: one the
-// mail servers keep failing on must not keep sending the mailboxes to rest.
+// mail servers keep failing on must not keep sending the mailboxes to rest. While no server is
+// reached at all, that isn't counted.
 const RETRY_MINUTES = 5;
 const MAX_ATTEMPTS = 5;
 
@@ -234,14 +260,14 @@ async function drain() {
       unsubscribe: mail.unsubscribe,
     });
     if (outcome === "resting") return;
+    if (outcome === "unreached") {
+      // The next run starts with the others, should it be this one that breaks the connections off.
+      await putOff(mail.id, mail.attempts, RETRY_MINUTES);
+      return;
+    }
     const attempts = mail.attempts + 1;
     if (outcome === "failed" && attempts < MAX_ATTEMPTS) {
-      const minutes = RETRY_MINUTES * 2 ** (attempts - 1);
-      await db
-        .updateTable("mail_queue")
-        .set({ attempts, next_at: sql<Date>`now() + make_interval(mins => ${minutes})` })
-        .where("id", "=", mail.id)
-        .execute();
+      await putOff(mail.id, attempts, RETRY_MINUTES * 2 ** (attempts - 1));
       continue;
     }
     if (outcome === "failed")
@@ -249,6 +275,14 @@ async function drain() {
     if (outcome === "refused") log("warn", "Mail refused", { address: mail.address });
     await settle(sql`id = ${mail.id}`, outcome === "sent" ? "sent_at" : "dropped_at");
   }
+}
+
+async function putOff(id: number, attempts: number, minutes: number) {
+  await db
+    .updateTable("mail_queue")
+    .set({ attempts, next_at: sql<Date>`now() + make_interval(mins => ${minutes})` })
+    .where("id", "=", id)
+    .execute();
 }
 
 // Takes mails off the queue, noting in the log that they were sent or dropped; how many.

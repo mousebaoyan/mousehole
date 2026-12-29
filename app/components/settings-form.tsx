@@ -51,9 +51,12 @@ export function SettingsForm({
   }
   // What the form holds when it opens, and after each save, is what's saved.
   useEffect(() => {
-    if (!form.current || (result && !result.ok)) return;
+    if (form.current) saved.current = snapshot(form.current);
+  }, []);
+  useEffect(() => {
+    if (!form.current || !result?.ok) return;
     saved.current = snapshot(form.current);
-    if (result) toast(result.message);
+    toast(result.message);
   }, [result]);
 
   useLeaveGuard(dirty, anotherPage);

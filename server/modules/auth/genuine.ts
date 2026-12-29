@@ -2,6 +2,8 @@ import { z } from "@hono/zod-openapi";
 import { X509Certificate } from "node:crypto";
 import assetlinks from "../../../public/.well-known/assetlinks.json" with { type: "json" };
 import { AppError } from "../../platform/errors.ts";
+import { log } from "../../platform/log.ts";
+import { fetchOutside } from "../../platform/outside.ts";
 
 // Whether a login is in the phone app itself (design §6.8). Whatever the app knows, someone can read
 // out of it and have a program say, so it isn't the app that says so but the phone: its secure
@@ -199,16 +201,19 @@ const DAY_MS = 86_400_000;
 const Revocations = z.object({ entries: z.record(z.string(), z.unknown()) });
 let list: { revoked: Set<string>; at: number } | undefined;
 
-// By the serial numbers of their certificates. Google asks to look once a day.
+// By the serial numbers of their certificates. Google asks to look once a day; while it can't be
+// reached, the last one it gave does.
 async function revokedNow() {
   if (list && Date.now() - list.at < DAY_MS) return list.revoked;
-  const res = await fetch("https://android.googleapis.com/attestation/status", {
-    redirect: "error",
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) throw new Error(`Revocation list request answered ${res.status}`);
-  const { entries } = Revocations.parse(await res.json());
-  list = { revoked: new Set(Object.keys(entries)), at: Date.now() };
+  try {
+    const res = await fetchOutside("https://android.googleapis.com/attestation/status", 10_000);
+    if (!res.ok) throw new Error(`Revocation list request answered ${res.status}`);
+    const { entries } = Revocations.parse(await res.json());
+    list = { revoked: new Set(Object.keys(entries)), at: Date.now() };
+  } catch (error) {
+    if (!list) throw error;
+    log("warn", "The revocation list could not be renewed", { error });
+  }
   return list.revoked;
 }
 

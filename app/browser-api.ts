@@ -1,6 +1,7 @@
 import { hc } from "hono/client";
 import type { ApiType } from "../server/app.ts";
 import { isUnsaid, whoPath } from "./login.ts";
+import { UNREACHED } from "./unreached.ts";
 
 // A thread opened by a link from the bot has a pass at the end of its address, which what the page
 // asks for next needs too (design §8.10).
@@ -27,7 +28,7 @@ async function send(input: RequestInfo | URL, init?: RequestInit) {
     if (await isUnsaid(res)) location.assign(whoPath(location));
     return res;
   }
-  const error = { code: "unreachable", message: "网络异常，请稍后重试" };
+  const error = { code: "unreachable", message: UNREACHED };
   return new Response(JSON.stringify({ error }), {
     status: 503,
     headers: { "content-type": "application/json" },

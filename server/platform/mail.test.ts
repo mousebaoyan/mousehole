@@ -4,17 +4,25 @@ import { db } from "./db.ts";
 import { queueMail, sendMail, sendQueued, testMailboxes } from "./mail.ts";
 import { saveSettings } from "./settings.ts";
 
-// Which mailboxes tried to send, what went out, and what sending from or to an address fails with.
+// Which mailboxes tried to send, what went out, what sending from or to an address fails with, and
+// how many more connections get no answer.
 const smtp = vi.hoisted(() => {
   const tries: string[] = [];
   const sent: string[] = [];
-  return { tries, sent, failures: new Map<string, Error>() };
+  return { tries, sent, failures: new Map<string, Error>(), silent: 0 };
 });
 
 vi.mock("nodemailer", () => ({
   createTransport: ({ auth }: { auth: { user: string } }) => ({
     sendMail: async ({ to }: { to: string }) => {
       smtp.tries.push(auth.user);
+      if (smtp.silent > 0) {
+        smtp.silent -= 1;
+        throw Object.assign(new Error("Connection timeout"), {
+          code: "ETIMEDOUT",
+          command: "CONN",
+        });
+      }
       const failure = smtp.failures.get(auth.user) ?? smtp.failures.get(to);
       if (failure) throw failure;
       smtp.sent.push(`${auth.user} → ${to}`);
@@ -27,7 +35,11 @@ vi.mock("node:timers/promises", () => ({ setTimeout: async () => {} }));
 
 // As nodemailer reports them.
 const loginFailed = () =>
-  Object.assign(new Error("Invalid login: 535 Login fail"), { code: "EAUTH", command: "AUTH" });
+  Object.assign(new Error("Invalid login: 535 Login fail"), {
+    code: "EAUTH",
+    command: "AUTH PLAIN",
+    responseCode: 535,
+  });
 const refused = () =>
   Object.assign(
     new Error("Can't send mail - all recipients were rejected: 550 Mailbox not found"),
@@ -50,6 +62,7 @@ async function mailboxes(...users: string[]) {
   await saveSettings({ smtp: { accounts } }, async () => {});
   smtp.tries.length = 0;
   smtp.sent.length = 0;
+  smtp.silent = 0;
 }
 
 async function queue(...addresses: string[]) {
@@ -65,6 +78,14 @@ async function queue(...addresses: string[]) {
       })),
     ),
   );
+}
+
+function waiting() {
+  return db
+    .selectFrom("mail_queue")
+    .select(["address", "attempts", sql<boolean>`next_at > now()`.as("later")])
+    .orderBy("id")
+    .execute();
 }
 
 describe("发信", () => {
@@ -87,6 +108,41 @@ describe("发信", () => {
     await expect(sendMail("1@qq.com", "验证码", "123456", "<p>123456</p>")).rejects.toMatchObject({
       code: "email_failed",
     });
+  });
+
+  test("连不上邮件服务器时当场再试；一直连不上也不怪邮箱，下一封照常用它", async () => {
+    await mailboxes("k@qq.com");
+    smtp.silent = 2;
+    await sendMail("1@qq.com", "验证码", "123456", "<p>123456</p>");
+    expect(smtp.sent).toEqual(["k@qq.com → 1@qq.com"]);
+
+    smtp.silent = 3;
+    await expect(sendMail("2@qq.com", "验证码", "123456", "<p>123456</p>")).rejects.toMatchObject({
+      code: "email_failed",
+    });
+    await sendMail("3@qq.com", "验证码", "123456", "<p>123456</p>");
+    expect(smtp.sent.at(-1)).toBe("k@qq.com → 3@qq.com");
+  });
+
+  test("一直连不上时，排队的邮件不计次数，轮流试着发，连上后都发出去", async () => {
+    await mailboxes("l@qq.com");
+    await queue("1@qq.com", "2@qq.com");
+    smtp.silent = Infinity;
+    await sendQueued();
+    expect(await waiting()).toEqual([
+      { address: "1@qq.com", attempts: 0, later: true },
+      { address: "2@qq.com", attempts: 0, later: false },
+    ]);
+    await sendQueued();
+    expect((await waiting()).map((m) => m.later)).toEqual([true, true]);
+
+    smtp.silent = 0;
+    await db
+      .updateTable("mail_queue")
+      .set({ next_at: sql<Date>`now()` })
+      .execute();
+    await sendQueued();
+    expect(smtp.sent).toEqual(["l@qq.com → 1@qq.com", "l@qq.com → 2@qq.com"]);
   });
 
   test("待发的邮件按顺序发，发出去的删掉；放了一天还没发出去的不再发", async () => {

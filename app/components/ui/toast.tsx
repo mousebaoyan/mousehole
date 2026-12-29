@@ -15,7 +15,8 @@ function set(next: Toast[]) {
 
 export function toast(message: string) {
   const id = ++lastId;
-  set([...toasts, { id, message }]);
+  // One that says the same takes the last one's place.
+  set([...toasts.filter((t) => t.message !== message), { id, message }]);
   setTimeout(() => set(toasts.filter((t) => t.id !== id)), 4000);
 }
 

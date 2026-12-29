@@ -53,14 +53,14 @@ export const uploadsRoutes = createRouter()
       path: "/uploads/fetch",
       summary: "转存 QQ 的图片",
       description:
-        "`{ url }`。论坛下载并转存，只接受 QQ 的图片域名（`multimedia.nt.qq.com.cn`、`gchat.qpic.cn`、`gxh.vip.qq.com`），不跟随跳转，15 秒超时；下载失败返回 `502 fetch_failed`",
+        "`{ url }`。论坛下载并转存，只接受 QQ 的图片域名（`multimedia.nt.qq.com.cn`、`gchat.qpic.cn`、`gxh.vip.qq.com`），不跟随跳转；连不上 QQ 或者下载失败返回 `502 fetch_failed`",
       request: {
         body: jsonBody(z.object({ url: z.string().max(2000) })),
       },
       responses: {
         201: jsonResponse("同上传", UploadSchema),
         400: errorResponse("不是 QQ 的图片地址，或者不是图片"),
-        502: errorResponse("下载失败，链接可能已经过期"),
+        502: errorResponse("连不上 QQ，或者链接已经过期"),
       },
     }),
     async (c) => {

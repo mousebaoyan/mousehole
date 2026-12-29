@@ -14,10 +14,12 @@ import { browserApi } from "./browser-api.ts";
 import { LeavingContext, useLeaveQuestion } from "./leave-guard.ts";
 import { Nonce } from "./nonce.ts";
 import { SITE_URL } from "./site.server.ts";
+import { Button } from "~/components/ui/button";
 import { DialogHost } from "~/components/ui/dialog";
 import { Toaster } from "~/components/ui/toast";
 import { pageTitle } from "~/share-meta";
 import { sendReading } from "./routes/reading.ts";
+import { keepPage, useRouterForKeepPage } from "./unreached.ts";
 import "./app.css";
 import { SITE_NAME, UMAMI } from "../server/platform/site.ts";
 
@@ -38,6 +40,7 @@ export const clientMiddleware: Route.ClientMiddlewareFunction[] = [
   async () => {
     await sendReading();
   },
+  keepPage,
 ];
 
 // The site's address doesn't change.
@@ -47,6 +50,7 @@ export function shouldRevalidate() {
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const nonce = use(Nonce);
+  useRouterForKeepPage();
   // Missing when the page failed before the root loader ran.
   const site = useRouteLoaderData<typeof loader>("root")?.site;
   return (
@@ -118,6 +122,7 @@ const TITLES: Partial<Record<number, string>> = {
   403: "无访问权限",
   404: "页面不存在",
   429: "暂时无法查看",
+  503: "无法打开页面",
 };
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
@@ -135,6 +140,11 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
       <title>{pageTitle(title)}</title>
       <h1 className="text-2xl font-semibold">{title}</h1>
       <p className="mt-2 text-muted-foreground">{detail}</p>
+      {response?.status === 503 && (
+        <Button variant="outline" className="mt-4" onClick={() => location.reload()}>
+          重新加载
+        </Button>
+      )}
     </main>
   );
 }

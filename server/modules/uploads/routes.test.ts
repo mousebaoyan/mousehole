@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { testClient } from "hono/testing";
 import sharp from "sharp";
-import { beforeAll, describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 import { as, createUser, login } from "../../../test/fixtures.ts";
 import { app } from "../../app.ts";
 import { db } from "../../platform/db.ts";
@@ -38,6 +38,10 @@ async function upload(data: Buffer, name = "图.png") {
   );
   if (!res.ok) throw new Error(`status ${res.status}: ${await res.text()}`);
   return res.json();
+}
+
+function fromQq() {
+  return api.uploads.fetch.$post({ json: { url: "https://gchat.qpic.cn/1" } }, member);
 }
 
 function file(url: string) {
@@ -104,6 +108,24 @@ describe("上传图片", () => {
     expect([width, height]).toEqual([120, 80]);
     expect((await sharp(file(url)).metadata()).pages).toBe(3);
     expect(existsSync(file(url.replace(".webp", "-960.webp")))).toBe(false);
+  });
+
+  test("转存 QQ 的图片；读到一半断开的和连不上一样，说明下载失败", async () => {
+    const png = await picture(20, 10, "#5a7fa6").png().toBuffer();
+    const cutOff = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(png.subarray(0, 20)));
+        controller.error(new TypeError("terminated"));
+      },
+    });
+    const qq = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(cutOff));
+    const failed = await fromQq();
+    expect(failed.status).toBe(502);
+    expect(await failed.json()).toMatchObject({ error: { code: "fetch_failed" } });
+
+    qq.mockResolvedValue(new Response(new Uint8Array(png)));
+    expect((await fromQq()).status).toBe(201);
+    qq.mockRestore();
   });
 
   test("不是图片的文件被拒绝", async () => {
