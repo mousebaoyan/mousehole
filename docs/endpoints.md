@@ -157,7 +157,7 @@
 | 方法 | 路径 | 说明 | 对象 | 权限 |
 | --- | --- | --- | --- | --- |
 | POST | `/uploads` | 上传图片<br>multipart 的 `file` 字段（JPEG、PNG、WebP、GIF、AVIF，最大 20MB）。返回的 `url` 是大图的地址，写进正文用它，同一张图再传返回同一个。不是能识别的图片返回 `400 invalid_image`；每人 10 分钟最多 30 张 | [Upload](#upload) | 没被禁言的成员 / `act` |
-| POST | `/uploads/fetch` | 转存 QQ 的图片<br>`{ url }`。论坛下载并转存，只接受 QQ 的图片域名（`multimedia.nt.qq.com.cn`、`gchat.qpic.cn`、`gxh.vip.qq.com`），不跟随跳转，15 秒超时；下载失败返回 `502 fetch_failed` | [Upload](#upload) | 没被禁言的成员 / `act` |
+| POST | `/uploads/fetch` | 转存 QQ 的图片<br>`{ url }`。论坛下载并转存，只接受 QQ 的图片域名（`multimedia.nt.qq.com.cn`、`gchat.qpic.cn`、`gxh.vip.qq.com`），不跟随跳转；连不上 QQ 或者下载失败返回 `502 fetch_failed` | [Upload](#upload) | 没被禁言的成员 / `act` |
 
 ## 通知
 

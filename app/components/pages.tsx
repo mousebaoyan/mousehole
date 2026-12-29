@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { useFetcher, useLocation } from "react-router";
+import { type useFetcher, useLocation } from "react-router";
 import { useMe } from "~/forum";
 import { useNearView } from "~/near-view";
+import { usePart } from "~/unreached";
 
 // A page of a list as the route's loader `L` gives it.
 export type Loaded<L> = NonNullable<ReturnType<typeof useFetcher<L>>["data"]>;
@@ -36,7 +37,7 @@ function EntryPages<L>({ kept, first, next, children }: Props<L>) {
   const entry = `${useMe()?.id ?? "guest"} ${key}`;
   const [restored] = useState(() => kept.get(entry));
   const [more, setMore] = useState(() => restored?.slice(1) ?? []);
-  const { load, state, data } = useFetcher<L>();
+  const { load, loading, data, failed } = usePart<L>();
   const [added, setAdded] = useState(data);
   if (data !== added) {
     setAdded(data);
@@ -56,7 +57,8 @@ function EntryPages<L>({ kept, first, next, children }: Props<L>) {
   const href = `${pathname}?${params}`;
   // The home page is an index route, which fetchers reach only with ?index.
   const url = pathname === "/" ? `/?index&${params}` : href;
-  useNearView(link, cursor !== null && state === "idle", () => void load(url));
+  // One that couldn't be had is asked for again only by a click.
+  useNearView(link, cursor !== null && !loading && !failed, () => load(url));
 
   return (
     <>
@@ -65,8 +67,17 @@ function EntryPages<L>({ kept, first, next, children }: Props<L>) {
       ))}
       {cursor !== null && (
         <li className="py-4 text-center text-meta">
-          <a ref={link} href={href} className="text-muted-foreground hover:text-foreground">
-            {state === "loading" ? "加载中…" : "加载更多"}
+          <a
+            ref={link}
+            href={href}
+            onClick={(e) => {
+              if (!failed) return;
+              e.preventDefault();
+              load(url);
+            }}
+            className="text-muted-foreground hover:text-foreground"
+          >
+            {loading ? "加载中…" : failed ? "无法加载，点击重试" : "加载更多"}
           </a>
         </li>
       )}

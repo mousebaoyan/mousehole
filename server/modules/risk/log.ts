@@ -50,8 +50,7 @@ function inTurn<T>(work: () => Promise<T>) {
 }
 
 // Asked for by the pages and the app of their own accord, all day long.
-const UNASKED =
-  /^\/(?:__manifest|api\/v1\/(?:stream|threads\/\d+\/stream|notifications\/unread-count|me))$/;
+const UNASKED = /^\/api\/v1\/(?:stream|threads\/\d+\/stream|notifications\/unread-count|me)$/;
 
 export function recordAccess(
   who: { viewer: Viewer | null; sessionId: number | null; token: Token | null },

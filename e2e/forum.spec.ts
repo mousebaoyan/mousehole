@@ -16,6 +16,21 @@ async function signIn(page: Page, args: string[]) {
   await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 }
 
+// What a list asks for its next page by.
+function nextPage(url: URL) {
+  return url.searchParams.has("cursor");
+}
+
+// Does `act` while what asks for `path` is cut off, till something was.
+async function cutOff(page: Page, path: string, act: () => Promise<unknown>) {
+  const asks = (url: URL) => url.pathname === path;
+  await page.route(asks, (route) => route.abort());
+  const cut = page.waitForEvent("requestfailed", (request) => asks(new URL(request.url())));
+  await act();
+  await cut;
+  await page.unroute(asks);
+}
+
 // Two floors by someone else in a new board: the thread's ID and the opening floor's.
 async function threadWithTypos(qq: number, board: string) {
   const db = new Client({ connectionString: SERVER_ENV.DATABASE_URL });
@@ -108,7 +123,9 @@ test("站长设公告，管理员建版块、发帖再回复，从通知打开�
   await expect(row).not.toContainText("层未读");
 });
 
-test("成员翻过的列表，退出后后退，访客看不到只对成员开放的帖子", async ({ page }) => {
+test("列表的下一页没取到时点一下重试；成员翻过的列表，退出后后退，访客看不到只对成员开放的帖子", async ({
+  page,
+}) => {
   // More questions than a page holds in a board guests aren't told of, and one anyone reads.
   const db = new Client({ connectionString: SERVER_ENV.DATABASE_URL });
   await db.connect();
@@ -131,8 +148,13 @@ test("成员翻过的列表，退出后后退，访客看不到只对成员开�
   await db.end();
 
   await signIn(page, ["--qq", "10003"]);
+  // The next page can't be had at first: the list stays, and a click asks for it again.
+  await page.route(nextPage, (route) => route.abort());
   await page.goto("/?view=unsolved");
-  await page.getByRole("link", { name: "加载更多" }).scrollIntoViewIfNeeded();
+  await page.locator("a", { hasText: /加载更多|无法加载/ }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("link", { name: "无法加载，点击重试" })).toBeVisible();
+  await page.unroute(nextPage);
+  await page.getByRole("link", { name: "无法加载，点击重试" }).click();
   await expect(page.getByRole("link", { name: /内部的提问/ })).toHaveCount(31);
   await page.getByRole("button", { name: "我的账号" }).click();
   await page.getByRole("button", { name: "退出" }).click();
@@ -461,6 +483,95 @@ async function askEveryone() {
   await db.query("UPDATE sessions SET reader = 'asked'");
   await db.end();
 }
+
+test("连不上服务器时：填好的表单还在并说明原因，打不开的页面能重新加载，列表和退出时的页面还在，等着确认的登录口令不受影响", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page, ["--qq", "10001"]);
+  await page.goto("/settings");
+  const bio = page.getByLabel("个性签名");
+  const save = page.getByRole("button", { name: "保存" });
+  await bio.fill("断网时写的签名");
+  await cutOff(page, "/settings.data", () => save.click());
+  await expect(page.getByText("网络异常，请稍后重试")).toBeVisible();
+  await expect(bio).toHaveValue("断网时写的签名");
+  await save.click();
+  await expect(page.getByText("已保存")).toBeVisible();
+  // Once more after one that was saved: it is still not saved, whatever else is changed and put back.
+  await bio.fill("没存上的签名");
+  await cutOff(page, "/settings.data", () => save.click());
+  await bio.fill("没存上的签名，又改了");
+  await bio.fill("没存上的签名");
+  await expect(page.getByText("有未保存的修改")).toBeVisible();
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect(bio).toHaveValue("断网时写的签名");
+
+  const unopened = page.getByRole("heading", { name: "无法打开页面" });
+  const reload = page.getByRole("button", { name: "重新加载" });
+  await cutOff(page, "/notifications.data", () =>
+    page.getByRole("link", { name: "通知" }).first().click(),
+  );
+  await expect(unopened).toBeVisible();
+  await reload.click();
+  await expect(page.getByRole("heading", { name: "通知" })).toBeVisible();
+  // On the way back the address is there before the page is.
+  await cutOff(page, "/settings.data", () => page.goBack());
+  await expect(unopened).toBeVisible();
+  await reload.click();
+  await expect(bio).toHaveValue("断网时写的签名");
+
+  // The third page of a list is cut off after the second came, then the second as all are read.
+  const db = new Client({ connectionString: SERVER_ENV.DATABASE_URL });
+  await db.connect();
+  await db.query(
+    `INSERT INTO notifications (user_id, type, data)
+    SELECT id, 'level', '{"level": 5}' FROM users, generate_series(1, 61) WHERE qq = 10001`,
+  );
+  await page.goto("/notifications");
+  const levels = page.getByText("你已升级到");
+  const more = page.locator("a", { hasText: /加载更多|无法加载/ });
+  let asked = 0;
+  await page.route(nextPage, (route) => {
+    asked += 1;
+    return asked === 1 ? route.continue() : route.abort();
+  });
+  await more.scrollIntoViewIfNeeded();
+  await expect(levels).toHaveCount(60);
+  await more.scrollIntoViewIfNeeded();
+  await expect(more).toHaveText("无法加载，点击重试");
+  expect(asked).toBe(2);
+  const readAll = page.getByRole("button", { name: "全部标为已读" });
+  await readAll.click();
+  await expect.poll(() => asked).toBeGreaterThan(2);
+  await expect(readAll).toBeEnabled();
+  await expect(levels).toHaveCount(30);
+
+  // Signing out posts to an address of its own.
+  await page.getByRole("button", { name: "我的账号" }).click();
+  await cutOff(page, "/logout.data", () => page.getByRole("button", { name: "退出" }).click());
+  await expect(readAll).toBeEnabled();
+  await expect(page).toHaveURL("/notifications");
+
+  const guest = await browser.newPage({ baseURL: BASE });
+  await guest.goto("/login?next=/settings");
+  const code = guest.getByText(/^\d{6}$/);
+  await expect(code).toBeVisible();
+  const said = await code.innerText();
+  for (const tab of ["链接", "口令"]) {
+    await cutOff(guest, "/api/v1/auth/code", () => guest.getByRole("tab", { name: tab }).click());
+  }
+  await expect(code).toHaveText(said);
+  // As the bot confirms it.
+  await db.query(
+    "UPDATE login_tickets SET user_id = (SELECT id FROM users WHERE qq = 10001) WHERE code = $1",
+    [said],
+  );
+  await db.end();
+  await guest.waitForURL("/settings");
+  await expect(guest.getByLabel("个性签名")).toHaveValue("断网时写的签名");
+  await guest.close();
+});
 
 test("翻得不像真人的先确认：说是本人的回到原来的页面，说是 AI 助手的按上限接着看", async ({
   page,

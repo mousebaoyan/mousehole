@@ -6,6 +6,7 @@ import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { processAvatar } from "../../platform/images.ts";
 import { log } from "../../platform/log.ts";
+import { fetchOutside, Unreached } from "../../platform/outside.ts";
 import { recordAudit } from "../audit/service.ts";
 import { MOVING_AVATAR_MAX } from "./customization.ts";
 
@@ -25,10 +26,7 @@ export function avatarUrl(id: number, version: number) {
 }
 
 async function fetchAvatar(qq: number) {
-  const res = await fetch(`https://q1.qlogo.cn/g?b=qq&nk=${qq}&s=100`, {
-    redirect: "error",
-    signal: AbortSignal.timeout(10_000),
-  });
+  const res = await fetchOutside(`https://q1.qlogo.cn/g?b=qq&nk=${qq}&s=100`, 10_000);
   if (!res.ok || !res.body) throw new Error(`QQ avatar request answered ${res.status}`);
   const data = await readCapped(res.body, MAX_AVATAR, () => {
     throw new Error("QQ avatar too large");
@@ -94,9 +92,10 @@ export async function restoreQqAvatar(actor: Actor) {
   return saveAvatar(actor.userId, avatar, false, actor);
 }
 
-// One at a time: a daily trickle to QQ rather than a burst. A picture that didn't change only
-// has its copy's time renewed; one that couldn't be fetched is tried again next hour. Uploaded
-// avatars are left alone.
+// One at a time: a daily trickle to QQ rather than a burst, members without one yet first. A
+// picture that didn't change only has its copy's time renewed; one that couldn't be fetched is
+// tried again in the next run, as are all the rest once QQ can't be reached. Uploaded avatars are
+// left alone.
 export async function refreshAvatars() {
   const users = await db
     .selectFrom("users")
@@ -104,6 +103,7 @@ export async function refreshAvatars() {
     .where("avatar_custom", "=", false)
     // The owner has no QQ, so no QQ avatar.
     .where("qq", "is not", null)
+    .orderBy((eb) => eb("avatar_version", ">", 0))
     .$narrowType<{ qq: NotNull }>()
     .execute();
   const failed: { id: number; error: unknown }[] = [];
@@ -121,6 +121,7 @@ export async function refreshAvatars() {
       await saveAvatar(id, avatar, false);
     } catch (error) {
       failed.push({ id, error });
+      if (error instanceof Unreached) break;
     }
   }
   if (failed.length > 0) {

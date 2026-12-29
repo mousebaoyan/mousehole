@@ -17,13 +17,13 @@ export function meta() {
 export async function loader({ request, context }: Route.LoaderArgs) {
   const me = await context.get(apiContext).me.$get();
   if (!me.ok) return toLogin(request);
-  return (await me.json()).by === "unsaid" ? null : redirect(nextPath(request));
+  return (await me.json()).by === "unsaid" ? null : redirect(nextPath(request.url));
 }
 
 export async function action({ request, context }: Route.ActionArgs) {
   const reader = (await request.formData()).get("reader") === "person" ? "person" : "agent";
   const res = await context.get(apiContext).me.reader.$put({ json: { reader } });
-  return res.ok ? redirect(nextPath(request)) : data(await failure(res), res.status);
+  return res.ok ? redirect(nextPath(request.url)) : data(await failure(res), res.status);
 }
 
 export default function Who({ actionData }: Route.ComponentProps) {

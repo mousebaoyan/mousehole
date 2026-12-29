@@ -7,9 +7,11 @@ import {
   Smartphone,
 } from "~/components/icons";
 import { pageTitle } from "~/share-meta";
-import { useEffect, useState } from "react";
-import { data, Form, redirect, useFetcher, useNavigation, useRevalidator } from "react-router";
+import { useEffect, useEffectEvent, useState } from "react";
+import { data, redirect } from "react-router";
 import { apiContext, cookiesFrom } from "../api.server.ts";
+import { browserApi } from "../browser-api.ts";
+import { answered, useSending } from "../requests.ts";
 import { AgentHint } from "~/components/agent-hint";
 import { LogoMark } from "~/components/logo";
 import { Button } from "~/components/ui/button";
@@ -17,14 +19,13 @@ import { Input } from "~/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { nextPath } from "~/login";
 import type { Route } from "./+types/login.ts";
-import type { action as codeAction } from "./login-code.ts";
 import { BOT_NAME, SITE_NAME } from "../../server/platform/site.ts";
 
 export function meta() {
   return [{ title: pageTitle("登录") }];
 }
 
-// Also the code login's poll: it shows this browser's code until a bot confirms it, then logs in.
+// The code this browser has, if it is still good. Confirmed while the page was away, it logs in.
 export async function loader({ request, context }: Route.LoaderArgs) {
   const api = context.get(apiContext);
   const methods = await (await api.auth.methods.$get()).json();
@@ -36,30 +37,11 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   if (!res.ok) return { methods, code: null, codeError: (await res.json()).error.message };
   const state = await res.json();
   if (state.status === "confirmed")
-    return redirect(nextPath(request), { headers: cookiesFrom(res) });
+    return redirect(nextPath(request.url), { headers: cookiesFrom(res) });
   return { methods, code: state, codeError: null };
 }
 
-// The QQ mailbox form: one step sends the code, the next logs in with it.
-export async function action({ request, context }: Route.ActionArgs) {
-  const form = await request.formData();
-  const field = (name: string) => {
-    const value = form.get(name);
-    return typeof value === "string" ? value.trim() : "";
-  };
-  const api = context.get(apiContext);
-  const qq = Number(field("qq"));
-  if (field("intent") === "send") {
-    const res = await api.auth.email.$post({ json: { qq } });
-    if (res.ok) return { qq, sent: true, error: null };
-    return { qq, sent: false, error: (await res.json()).error.message };
-  }
-  const res = await api.auth.email.verify.$post({ json: { qq, code: field("code") } });
-  if (res.ok) return redirect(nextPath(request), { headers: cookiesFrom(res) });
-  return { qq, sent: true, error: (await res.json()).error.message };
-}
-
-export default function Login({ loaderData, actionData }: Route.ComponentProps) {
+export default function Login({ loaderData }: Route.ComponentProps) {
   const { methods } = loaderData;
   const first = methods.code ? "code" : methods.link ? "link" : "email";
   return (
@@ -68,7 +50,7 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
       <h1 className="mt-4 text-xl font-semibold">登录{SITE_NAME}</h1>
       <p className="mt-1 text-sm text-muted-foreground">仅限鼠群成员，使用 QQ 号登录</p>
       <div className="mt-6 w-full max-w-sm rounded-2xl border bg-card p-5 shadow-sm sm:p-6">
-        <Tabs defaultValue={actionData ? "email" : first}>
+        <Tabs defaultValue={first}>
           <TabsList className="w-full">
             {methods.code && (
               <TabsTrigger value="code">
@@ -87,12 +69,13 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
             )}
           </TabsList>
 
-          <TabsContent value="code" className="pt-4">
-            <CodeLogin code={loaderData.code} error={loaderData.codeError} />
+          {/* Kept while another way is looked at: its code, and whom one was mailed to. */}
+          <TabsContent value="code" keepMounted className="pt-4">
+            <CodeLogin current={loaderData.code} refusal={loaderData.codeError} />
           </TabsContent>
 
-          <TabsContent value="email" className="pt-4">
-            <EmailLogin state={actionData} />
+          <TabsContent value="email" keepMounted className="pt-4">
+            <EmailLogin />
           </TabsContent>
 
           <TabsContent value="link" className="pt-4">
@@ -123,44 +106,65 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
   );
 }
 
-type CodeState = Route.ComponentProps["loaderData"]["code"];
+// Where to go on, logged in: loaded whole, as every page shows something else then.
+function goOn() {
+  location.replace(nextPath(location.href));
+}
 
-// Shows this browser's code and polls until a bot confirms it. With no live code (first visit,
-// or the last one expired) it asks for one, unless asking just failed.
-function CodeLogin({ code, error }: { code: CodeState; error: string | null }) {
-  const fetcher = useFetcher<typeof codeAction>();
-  const { revalidate } = useRevalidator();
+type Code = { code: string; expires_at: number; hint: string };
+
+// Shows this browser's code and asks whether a bot confirmed it. With no live code (first visit, or
+// the last one expired) it gets one, unless that just failed.
+function CodeLogin({ current, refusal }: { current: Code | null; refusal: string | null }) {
+  const [code, setCode] = useState(current);
+  const { busy, problem, send } = useSending();
   // Unknown while rendering on the server, so the countdown appears once mounted.
   const [now, setNow] = useState<number | null>(null);
-  const askFailed = fetcher.data?.error;
+  const message = problem ?? refusal;
+  const missing = !code && !message && !busy;
 
+  function getCode() {
+    void send(
+      () => answered(browserApi.auth.code.$post()),
+      async (res) => setCode(await res.json()),
+    );
+  }
+
+  const onMissing = useEffectEvent(getCode);
   useEffect(() => {
-    if (!code && !error && !askFailed && fetcher.state === "idle") {
-      void fetcher.submit(null, { method: "post", action: "/login/code" });
-    }
-  }, [code, error, askFailed, fetcher]);
+    if (missing) onMissing();
+  }, [missing]);
 
   useEffect(() => {
     if (!code) return undefined;
     let ticks = 0;
+    let asking = false;
+    async function ask() {
+      const res = await browserApi.auth.code.$get();
+      if (res.status === 200 && (await res.json()).status === "confirmed") goOn();
+      if (res.status === 410) setCode(null);
+      // Banned: loaded again, the page says so.
+      if (res.status === 403) location.reload();
+    }
     const timer = setInterval(() => {
       setNow(Date.now());
-      if (++ticks % 2 === 0 && document.visibilityState === "visible") void revalidate();
+      if (asking || ++ticks % 2 !== 0 || document.visibilityState !== "visible") return;
+      // One at a time: that it was confirmed is said once only, and logs in whoever hears it.
+      asking = true;
+      void ask().finally(() => {
+        asking = false;
+      });
     }, 1000);
     return () => clearInterval(timer);
-  }, [code, revalidate]);
+  }, [code]);
 
-  const message = error ?? askFailed;
-  if (message) {
+  if (!code && message) {
     return (
       <div className="flex flex-col items-start gap-3">
         <p role="alert" className="text-sm text-destructive">
           {message}
         </p>
-        <Button
-          variant="outline"
-          onClick={() => void fetcher.submit(null, { method: "post", action: "/login/code" })}
-        >
+        <Button variant="outline" disabled={busy} onClick={getCode}>
           重新获取
         </Button>
       </div>
@@ -195,33 +199,52 @@ function CodeLogin({ code, error }: { code: CodeState; error: string | null }) {
   );
 }
 
-function EmailLogin({ state }: { state: Route.ComponentProps["actionData"] }) {
-  const busy = useNavigation().state !== "idle";
+// A code to the QQ mailbox, then logging in with it: two forms, so that Enter in the second doesn't
+// send another code.
+function EmailLogin() {
+  const [qq, setQq] = useState("");
+  // Whose mailbox the last code went to, where it stays good when another can't be sent.
+  const [sentTo, setSentTo] = useState<number | null>(null);
+  const [code, setCode] = useState("");
+  const { busy, problem, send } = useSending();
   return (
-    <Form method="post" className="flex flex-col gap-3">
-      <div className="flex gap-2">
+    <div className="flex flex-col gap-3">
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const to = Number(qq);
+          void send(
+            () => answered(browserApi.auth.email.$post({ json: { qq: to } })),
+            () => setSentTo(to),
+          );
+        }}
+      >
         <Input
           name="qq"
           inputMode="numeric"
           autoComplete="username"
           placeholder="QQ 号"
           aria-label="QQ 号"
-          defaultValue={state?.qq || undefined}
+          value={qq}
+          onChange={(e) => setQq(e.target.value)}
           required
         />
-        <Button
-          type="submit"
-          name="intent"
-          value="send"
-          variant="outline"
-          className="shrink-0"
-          disabled={busy}
-        >
-          {state?.sent ? "重新发送" : "发送验证码"}
+        <Button type="submit" variant="outline" className="shrink-0" disabled={busy}>
+          {sentTo ? "重新发送" : "发送验证码"}
         </Button>
-      </div>
-      {state?.sent && (
-        <>
+      </form>
+      {sentTo && (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send(
+              () => answered(browserApi.auth.email.verify.$post({ json: { qq: sentTo, code } })),
+              goOn,
+            );
+          }}
+        >
           <Input
             name="code"
             inputMode="numeric"
@@ -229,22 +252,25 @@ function EmailLogin({ state }: { state: Route.ComponentProps["actionData"] }) {
             placeholder="6 位验证码"
             aria-label="验证码"
             maxLength={6}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            required
           />
-          <Button type="submit" name="intent" value="verify" className="w-full" disabled={busy}>
+          <Button type="submit" className="w-full" disabled={busy}>
             登录
           </Button>
-        </>
+        </form>
       )}
-      {state?.error && (
+      {problem && (
         <p role="alert" className="text-meta text-destructive">
-          {state.error}
+          {problem}
         </p>
       )}
       <p className="text-meta text-muted-foreground">
-        {state?.sent
-          ? `验证码已发送至 ${state.qq}@qq.com，10 分钟内有效`
+        {sentTo
+          ? `验证码已发送至 ${sentTo}@qq.com，10 分钟内有效`
           : "验证码会发到你的 QQ 邮箱，10 分钟内有效"}
       </p>
-    </Form>
+    </div>
   );
 }

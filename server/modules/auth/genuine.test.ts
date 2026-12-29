@@ -189,7 +189,10 @@ async function whoIsAt(who: { headers: Record<string, string> }) {
 }
 
 describe("登录后的证明", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
 
   test("通过的登录按鼠兜算，同一个人别的登录不变", async () => {
     const { id, who } = await phone();
@@ -217,5 +220,10 @@ describe("登录后的证明", () => {
     expect(await res.json()).toEqual({ genuine: false, refused: "chain" });
     expect(await whoIsAt(who)).toBe("person");
     expect((await prove([Buffer.from("not a certificate").toString("base64")])).status).toBe(400);
+
+    // A day later the list is due again, and the last one does while there is no other.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 25 * 3_600_000 });
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
+    expect((await prove(chain)).status).toBe(200);
   });
 });

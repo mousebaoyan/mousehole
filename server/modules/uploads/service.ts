@@ -7,6 +7,7 @@ import { db } from "../../platform/db.ts";
 import { AppError } from "../../platform/errors.ts";
 import { isLong, processImage, TALLEST } from "../../platform/images.ts";
 import type { ShownImage } from "../../platform/markdown.ts";
+import { fetchOutside } from "../../platform/outside.ts";
 
 // Files live under data/uploads/{first two hex digits}/{SHA-256 of the original}.webp, with the
 // page's copy beside it for still images, -960.webp. The name never changes, so they can be cached
@@ -94,7 +95,7 @@ export const MAX_UPLOAD = 20 * 1024 * 1024;
 // which is why they are copied here as soon as a bot passes them on.
 const QQ_IMAGE_HOSTS = new Set(["multimedia.nt.qq.com.cn", "gchat.qpic.cn", "gxh.vip.qq.com"]);
 
-function fetchFailed(cause?: unknown) {
+function fetchFailed(cause: unknown) {
   return new AppError(502, "fetch_failed", "图片下载失败，链接可能已过期", { cause });
 }
 
@@ -109,16 +110,19 @@ export async function fetchUpload(userId: number, url: string) {
   ) {
     throw new AppError(400, "invalid_request", "url：只能转存 QQ 的图片");
   }
-  const res = await fetch(target, { redirect: "error", signal: AbortSignal.timeout(15_000) }).catch(
-    (error: unknown) => {
-      throw fetchFailed(error);
-    },
-  );
-  if (!res.ok || !res.body) throw fetchFailed();
-  const data = await readCapped(res.body, MAX_UPLOAD, () => {
-    throw new AppError(413, "payload_too_large", "图片超过 20MB");
-  });
-  return storeUpload(userId, data);
+  return storeUpload(userId, await fetchImage(target));
+}
+
+async function fetchImage(address: URL) {
+  try {
+    const res = await fetchOutside(address, 15_000);
+    if (!res.ok || !res.body) throw new Error(`QQ image request answered ${res.status}`);
+    return await readCapped(res.body, MAX_UPLOAD, () => {
+      throw new AppError(413, "payload_too_large", "图片超过 20MB");
+    });
+  } catch (error) {
+    throw error instanceof AppError ? error : fetchFailed(error);
+  }
 }
 
 // How the uploaded images among these addresses appear in a post: still images load the page's copy

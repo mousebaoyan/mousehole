@@ -70,6 +70,37 @@ describe("头像", () => {
     expect(await avatarUrl()).toBe(`/avatars/${user.id}.webp?v=2`);
   });
 
+  test("连不上 QQ 时这一轮就停下，下一轮再拉；还没有头像的成员排在前面", async () => {
+    const [old, newcomer] = [await createUser(), await createUser()];
+    qqAvatar("#e07b53");
+    await refreshAvatars();
+    await aDayLater(`${AVATARS_DIR}/${old.id}.webp`);
+    await db
+      .updateTable("users")
+      .set({ avatar_version: 0 })
+      .where("id", "=", newcomer.id)
+      .execute();
+    await rm(`${AVATARS_DIR}/${newcomer.id}.webp`);
+
+    const asked = new Set<string>();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (typeof url === "string") asked.add(url);
+      throw new TypeError("fetch failed");
+    });
+    await refreshAvatars();
+    expect([...asked]).toEqual([expect.stringContaining(`nk=${newcomer.qq}&`)]);
+
+    qqAvatar("#5a7fa6");
+    await refreshAvatars();
+    const versions = await db
+      .selectFrom("users")
+      .select("avatar_version")
+      .where("id", "in", [old.id, newcomer.id])
+      .orderBy("id")
+      .execute();
+    expect(versions.map((u) => u.avatar_version)).toEqual([2, 1]);
+  });
+
   test("上传的头像不再被 QQ 头像刷新覆盖；改回 QQ 头像时立刻拉一次", async () => {
     const user = await createUser();
     const me = as(await login(user.id));

@@ -90,11 +90,12 @@ test/                   Vitest 的全局准备：测试用的数据库；整个�
 - 改帖子或里面的东西，凡是看帖子现在的状态的，事务里第一步是 `threads/lock.ts` 的 `lockThread`，权限和计数按它返回的那一行判断，不用事务前读到的。
 - 公开、被采纳和北京时间各只有一处写法：帖子和楼层是否公开、算不算作者的、算不算回答，用 `threads/visibility.ts` 的 `isPublic`、`isShown`、`isCredited`、`isAnswer`；日期用 `platform/beijing.ts`。查询里不自己写条件，`server/conventions.test.ts` 会检查。
 - 计数和事件跟业务数据在同一个事务里写。事务里不做网络请求（发邮件、拉头像、下载图片），等事务提交以后再做。
+- 向外部网站取东西用 `platform/outside.ts` 的 `fetchOutside`，不直接用 `fetch`：服务器的出口线路不稳（[总体设计 §12](design.md#12-部署与运维)），它在几秒没有回音时换一条连接再试；都没有回音才抛 `Unreached`，和对方答了但不给区分开。
 
 ## 4. 前端
 
-- 页面打开时要显示的数据走 loader；自成一页的表单（登录、设置、后台、合并帖子）走 action，提交用 `<Form>` 或 `useFetcher`。
-- 页面上点一下、输入时发生的事（回应、关注、投票、发帖、往后的楼层、资料卡、预览、上传图片）在事件处理里用 `app/browser-api.ts` 的 `browserApi` 直接调 `/api/v1`，不为它们另写转一手的路由。等待、失败和先显示后保存由 `app/requests.ts` 的 `useSending`、`useLoaded`、`useSavedValue` 统一处理，出错时显示接口给的 `message`。
+- 页面打开时要显示的数据走 loader；自成一页的表单（设置、后台、合并帖子）走 action，提交用 `<Form>` 或 `useFetcher`。没连上服务器的由根路由的 `keepPage`（`app/unreached.ts`）统一处理：提交表单或刷新当前页的，页面原样留着，用 `toast` 说明；打不开的页面显示原因和「重新加载」。页面上自己加载的一部分（列表的下一页）用 `usePart`，不直接用 `useFetcher` 的 `load`：没取到时不影响整页，由那一处自己说明、可以重试。
+- 页面上点一下、输入时发生的事（登录、回应、关注、投票、发帖、往后的楼层、资料卡、预览、上传图片）在事件处理里用 `app/browser-api.ts` 的 `browserApi` 直接调 `/api/v1`，不为它们另写转一手的路由。等待、失败和先显示后保存由 `app/requests.ts` 的 `useSending`、`useLoaded`、`useSavedValue` 统一处理，出错时显示接口给的 `message`。
 - 不用 `useEffect` 拉数据或同步派生状态（编辑器随输入取预览和提及的名单是例外），不引入全局状态库和请求库（Redux、Zustand、TanStack Query 等）。GET 的 `<Form>` 写明 `action`：不写时用当前地址，服务端会把查询串重新编码，地址里有空格、冒号这类字符时和浏览器里的对不上，页面激活时报不一致；查询串本来就会被表单字段换掉。
 - React Compiler 已开启，不手写 `useMemo`、`useCallback`、`memo`。
 - 组件先用 shadcn/ui（用 `pnpm dlx shadcn add` 加进仓库再改）；样式写 Tailwind 工具类，除了主题变量不写单独的 CSS。

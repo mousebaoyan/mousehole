@@ -27,7 +27,6 @@ export default [
   ]),
   // For fetchers on the forum's pages.
   route("similar", "routes/similar.ts"),
-  route("login/code", "routes/login-code.ts"),
   route("logout", "routes/logout.ts"),
   route("admin", "routes/admin/layout.tsx", [
     index("routes/admin/overview.tsx"),
