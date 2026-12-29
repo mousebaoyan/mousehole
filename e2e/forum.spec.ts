@@ -507,18 +507,18 @@ test("连不上服务器时：填好的表单还在并说明原因，打不开�
   await page.getByRole("button", { name: "撤销" }).click();
   await expect(bio).toHaveValue("断网时写的签名");
 
+  const notices = page.getByRole("link", { name: "通知" }).first();
   const unopened = page.getByRole("heading", { name: "无法打开页面" });
-  const reload = page.getByRole("button", { name: "重新加载" });
-  await cutOff(page, "/notifications.data", () =>
-    page.getByRole("link", { name: "通知" }).first().click(),
-  );
+  await cutOff(page, "/notifications.data", () => notices.click());
   await expect(unopened).toBeVisible();
-  await reload.click();
-  await expect(page.getByRole("heading", { name: "通知" })).toBeVisible();
+  await page.goBack();
+  await expect(bio).toHaveValue("断网时写的签名");
+  await notices.click();
+  await page.waitForURL("/notifications");
   // On the way back the address is there before the page is.
   await cutOff(page, "/settings.data", () => page.goBack());
   await expect(unopened).toBeVisible();
-  await reload.click();
+  await page.getByRole("button", { name: "重新加载" }).click();
   await expect(bio).toHaveValue("断网时写的签名");
 
   // The third page of a list is cut off after the second came, then the second as all are read.
